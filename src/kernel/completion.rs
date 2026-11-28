@@ -1456,6 +1456,7 @@ mod tests {
                 "timer-1",
                 command::What::StartTimer(StartTimer {
                     duration: seconds(3600),
+                    ..Default::default()
                 }),
             ),
             call(
@@ -1535,6 +1536,7 @@ mod tests {
         let mut calls = checkout_calls();
         calls[1].what = Some(command::What::StartTimer(StartTimer {
             duration: seconds(60),
+            ..Default::default()
         }));
         let violations = checked(calls);
         assert_eq!(violations.len(), 1, "{violations:?}");
