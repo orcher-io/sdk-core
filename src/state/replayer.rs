@@ -39,6 +39,7 @@
 //! may stop the code short on cancellation.
 
 use crate::error::{Error, Result};
+use crate::protocol::result::AnsweredKind;
 use crate::protocol::{Command, ExecutionResult};
 use crate::state::journal::JournalSequence;
 use crate::types::WorkflowExecution;
@@ -440,12 +441,59 @@ impl JournalSteps {
     pub(crate) fn check_activation(&self, result: &ExecutionResult) -> Vec<DeterminismViolation> {
         let mut violations = self.check(&result.commands, CommandCoverage::Activation);
         if violations.is_empty() {
+            violations.extend(self.answered_for_other_work(result));
+        }
+        if violations.is_empty() {
             violations.extend(self.out_of_order(result));
         }
         if violations.is_empty() {
             violations.extend(self.left_behind(result));
         }
         violations
+    }
+
+    /// A recorded step whose outcome the code took for other work than the
+    /// journal recorded there.
+    ///
+    /// A call the journal already answered issues no command, so the commands
+    /// do not show it: the language SDK says what each such call was for
+    /// instead. Code that gained a task ahead of a recorded one calls the new
+    /// task where the recorded one stood; without this it is handed the
+    /// recorded task's result, and the recorded task, pushed one step on, runs
+    /// a second time as new work. A call that does not say what it was for is
+    /// not held against the code.
+    fn answered_for_other_work(&self, result: &ExecutionResult) -> Option<DeterminismViolation> {
+        result.answered_calls.iter().find_map(|call| {
+            let kind = match call.kind {
+                AnsweredKind::Task => StepKind::Task,
+                AnsweredKind::Timer => StepKind::Timer,
+                AnsweredKind::Child => StepKind::ChildWorkflow,
+            };
+            let recorded = self.by_id.get(&(kind, call.step_id.clone()))?;
+            let called = Step {
+                kind,
+                id: call.step_id.clone(),
+                work_type: call.work_type.clone(),
+                duration: call.duration,
+                entry_id: 0,
+            };
+            let difference = recorded.first_difference(&called)?;
+            Some(
+                DeterminismViolation::non_determinism(
+                    recorded.entry_id,
+                    &recorded.id,
+                    format!(
+                        "Non-deterministic workflow: step {:?} (journal entry {}) is {recorded}, \
+                         and the workflow code now calls {called} there, which would be handed \
+                         the recorded step's outcome: its {difference} differs",
+                        recorded.id, recorded.entry_id
+                    ),
+                    recorded.to_string(),
+                    called.to_string(),
+                )
+                .with_difference(difference),
+            )
+        })
     }
 
     /// A recorded step the code reached out of the order the journal recorded

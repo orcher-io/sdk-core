@@ -62,6 +62,37 @@ pub struct ExecutionResult {
     /// the wire) when the SDK does not report it, and then only the commands are checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reached_steps: Option<Vec<String>>,
+
+    /// What the workflow code said of each call the journal already answered: the work it
+    /// called for there, to compare with the work the journal recorded. Filled by the
+    /// kernel from the language SDK's answer and never sent on.
+    #[serde(skip)]
+    pub(crate) answered_calls: Vec<AnsweredCall>,
+}
+
+/// A call the workflow code made that the journal already answered, as far as the language
+/// SDK said what the call was for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AnsweredCall {
+    /// The kind of step called for.
+    pub(crate) kind: AnsweredKind,
+    /// The step's id: a task's or timer's step id, a child's workflow id.
+    pub(crate) step_id: String,
+    /// The task type or child workflow type called for, when the SDK said.
+    pub(crate) work_type: Option<String>,
+    /// The timer's length, when the SDK said.
+    pub(crate) duration: Option<Duration>,
+}
+
+/// The kind of step an [`AnsweredCall`] called for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AnsweredKind {
+    /// A task.
+    Task,
+    /// A timer.
+    Timer,
+    /// A child workflow.
+    Child,
 }
 
 impl ExecutionResult {
@@ -76,6 +107,7 @@ impl ExecutionResult {
             error: None,
             restart_fresh: None,
             reached_steps: None,
+            answered_calls: Vec::new(),
         }
     }
 
@@ -90,6 +122,7 @@ impl ExecutionResult {
             error: Some(error),
             restart_fresh: None,
             reached_steps: None,
+            answered_calls: Vec::new(),
         }
     }
 

@@ -42,11 +42,12 @@ use crate::proto::kernel::v1::{
 };
 use crate::proto::prost_types;
 use crate::protocol::result::{
-    CancelChildWorkflowCommand, CancelTimerCommand, CancelWorkflowCommand, Command,
-    CompleteWorkflowCommand, ExecutionError, ExecutionResult, FailWorkflowCommand, OrphanPolicy,
-    QueryResponse, QueryResult, RecordStepResultCommand, RestartFreshCommand, ScheduleTaskCommand,
-    SendEventCommand, StartChildWorkflowCommand, StartTimerCommand, StepFailure, TaskRetryPolicy,
-    UpdateResponse, UpdateResult, WaitForEventCommand, WorkflowRetryPolicy,
+    AnsweredCall, AnsweredKind, CancelChildWorkflowCommand, CancelTimerCommand,
+    CancelWorkflowCommand, Command, CompleteWorkflowCommand, ExecutionError, ExecutionResult,
+    FailWorkflowCommand, OrphanPolicy, QueryResponse, QueryResult, RecordStepResultCommand,
+    RestartFreshCommand, ScheduleTaskCommand, SendEventCommand, StartChildWorkflowCommand,
+    StartTimerCommand, StepFailure, TaskRetryPolicy, UpdateResponse, UpdateResult,
+    WaitForEventCommand, WorkflowRetryPolicy,
 };
 
 /// How long a task attempt may run when the command does not say.
@@ -91,6 +92,7 @@ pub(crate) fn execution_result(
         match answer.outcome {
             Some(run_activation_result::Outcome::Commands(commands)) => {
                 let reached = reached_steps(&commands.commands);
+                let answered = answered_calls(&commands.commands);
                 // Satisfied calls send nothing; new calls become commands.
                 let issued = commands
                     .commands
@@ -100,6 +102,7 @@ pub(crate) fn execution_result(
                     .collect::<Result<Vec<_>>>()?;
                 let mut result = ExecutionResult::success(run_id.to_string(), issued);
                 result.set_reached_steps(reached);
+                result.answered_calls = answered;
                 result
             }
             Some(run_activation_result::Outcome::WorkflowFailed(failure)) => {
@@ -117,6 +120,7 @@ pub(crate) fn execution_result(
                 // calls the code made leaves the failure unchecked.
                 if let Some(calls) = &answer.calls_before_failure {
                     result.set_reached_steps(reached_steps(&calls.commands));
+                    result.answered_calls = answered_calls(&calls.commands);
                 }
                 result
             }
@@ -234,6 +238,49 @@ fn reached_step(command: &KernelCommand) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// What each call answered from history said it was for; see
+/// [`AnsweredCall`]. A satisfied call carries no payloads, but it does say
+/// what it called: the determinism check holds that to the journal, so code
+/// that now calls other work where a recorded step stood is not handed that
+/// step's outcome.
+fn answered_calls(calls: &[KernelCommand]) -> Vec<AnsweredCall> {
+    calls
+        .iter()
+        .filter(|call| call.satisfied)
+        .filter_map(|call| {
+            let said = |text: &str| Some(text.to_string()).filter(|text| !text.is_empty());
+            let (kind, step_id, work_type, length) = match call.what.as_ref()? {
+                command::What::RunTask(task) => (
+                    AnsweredKind::Task,
+                    &call.step_id,
+                    said(&task.task_type),
+                    None,
+                ),
+                command::What::StartTimer(timer) => (
+                    AnsweredKind::Timer,
+                    &call.step_id,
+                    None,
+                    timer.duration.map(duration),
+                ),
+                command::What::StartChild(child) => (
+                    AnsweredKind::Child,
+                    &child.workflow_id,
+                    said(&child.workflow_type),
+                    None,
+                ),
+                _ => return None,
+            };
+            Some(AnsweredCall {
+                kind,
+                step_id: step_id.clone(),
+                work_type,
+                duration: length,
+            })
+            .filter(|call| !call.step_id.is_empty())
+        })
+        .collect()
 }
 
 /// The engine command for a new call.
@@ -1339,5 +1386,178 @@ mod tests {
             matches!(&other, Err(Error::Protocol(message)) if message.contains("task-0")),
             "{other:?}"
         );
+    }
+
+    /// A journal of a checkout that charged, waited an hour, started a child
+    /// and shipped, every step finished.
+    fn checkout_journal() -> Vec<orcher_proto::orcher::v1::JournalEntry> {
+        use orcher_proto::orcher::v1::{
+            journal_entry::Attributes, ChildWorkflowExecutionStartedEventAttributes, EntryType,
+            JournalEntry, TaskScheduledEventAttributes, TimerStartedEventAttributes,
+        };
+        let entry = |entry_id: i64, entry_type: EntryType, attributes: Attributes| JournalEntry {
+            entry_id,
+            entry_type: entry_type as i32,
+            attributes: Some(attributes),
+            ..Default::default()
+        };
+        let scheduled = |task_id: &str, task_type: &str| {
+            Attributes::TaskScheduled(TaskScheduledEventAttributes {
+                task_id: task_id.into(),
+                task_type: task_type.into(),
+                ..Default::default()
+            })
+        };
+        vec![
+            entry(1, EntryType::TaskScheduled, scheduled("task-0", "charge")),
+            entry(
+                2,
+                EntryType::TimerStarted,
+                Attributes::TimerStarted(TimerStartedEventAttributes {
+                    timer_id: "timer-1".into(),
+                    start_to_fire_timeout: seconds(3600),
+                    ..Default::default()
+                }),
+            ),
+            entry(
+                3,
+                EntryType::ChildWorkflowExecutionStarted,
+                Attributes::ChildWorkflowExecutionStarted(
+                    ChildWorkflowExecutionStartedEventAttributes {
+                        workflow_id: "order-7-receipt".into(),
+                        workflow_type: "receipt".into(),
+                        ..Default::default()
+                    },
+                ),
+            ),
+            entry(4, EntryType::TaskScheduled, scheduled("task-3", "ship")),
+        ]
+    }
+
+    /// The calls of code that replays `checkout_journal` as recorded, each
+    /// answered from history and saying what it called, then one new task.
+    fn checkout_calls() -> Vec<KernelCommand> {
+        let task = |seq, step_id: &str, satisfied, task_type: &str| {
+            call(
+                seq,
+                satisfied,
+                step_id,
+                command::What::RunTask(RunTask {
+                    task_type: task_type.into(),
+                    ..Default::default()
+                }),
+            )
+        };
+        vec![
+            task(0, "task-0", true, "charge"),
+            call(
+                1,
+                true,
+                "timer-1",
+                command::What::StartTimer(StartTimer {
+                    duration: seconds(3600),
+                }),
+            ),
+            call(
+                2,
+                true,
+                "",
+                command::What::StartChild(StartChild {
+                    workflow_id: "order-7-receipt".into(),
+                    workflow_type: "receipt".into(),
+                    ..Default::default()
+                }),
+            ),
+            task(3, "task-3", true, "ship"),
+            task(4, "task-4", false, "notify"),
+        ]
+    }
+
+    fn checked(calls: Vec<KernelCommand>) -> Vec<crate::state::replayer::DeterminismViolation> {
+        let result = execution_result("run-1", answered(calls)).unwrap();
+        crate::state::replayer::Replayer::check_activation(&checkout_journal(), &result)
+    }
+
+    /// Code that replays its journal as recorded and then goes on is not
+    /// held up: each answered call says the work the journal recorded.
+    #[test]
+    fn answered_calls_for_the_recorded_work_pass() {
+        let result = execution_result("run-1", answered(checkout_calls())).unwrap();
+        assert_eq!(
+            result.answered_calls[0],
+            AnsweredCall {
+                kind: AnsweredKind::Task,
+                step_id: "task-0".into(),
+                work_type: Some("charge".into()),
+                duration: None,
+            }
+        );
+        assert_eq!(result.answered_calls.len(), 4);
+        let violations = checked(checkout_calls());
+        assert!(violations.is_empty(), "{violations:?}");
+    }
+
+    /// A task added ahead of a recorded one calls for other work where the
+    /// recorded step stood. It would be handed that step's result, and the
+    /// recorded task, pushed one call on, would run again as new work
+    /// (sdk-core#182).
+    #[test]
+    fn a_task_added_before_a_recorded_one_is_not_handed_its_result() {
+        use crate::state::replayer::Difference;
+        let mut calls = checkout_calls();
+        // `audit` now stands where `ship` was recorded; `ship` moves on to be
+        // issued as new work.
+        let Some(command::What::RunTask(task)) = &mut calls[3].what else {
+            panic!()
+        };
+        task.task_type = "audit".into();
+        let Some(command::What::RunTask(task)) = &mut calls[4].what else {
+            panic!()
+        };
+        task.task_type = "ship".into();
+
+        let violations = checked(calls);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert_eq!(violations[0].step_id.as_deref(), Some("task-3"));
+        assert_eq!(violations[0].difference, Some(Difference::TaskType));
+        let said = violations[0].to_string();
+        assert!(
+            said.contains("\"ship\"") && said.contains("\"audit\""),
+            "{said}"
+        );
+    }
+
+    /// A timer answered from history for another length, and a child answered
+    /// for another workflow type, are other work too.
+    #[test]
+    fn an_answered_timer_or_child_for_other_work_is_a_violation() {
+        use crate::state::replayer::Difference;
+        let mut calls = checkout_calls();
+        calls[1].what = Some(command::What::StartTimer(StartTimer {
+            duration: seconds(60),
+        }));
+        let violations = checked(calls);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert_eq!(violations[0].difference, Some(Difference::Duration));
+
+        let mut calls = checkout_calls();
+        let Some(command::What::StartChild(child)) = &mut calls[2].what else {
+            panic!()
+        };
+        child.workflow_type = "invoice".into();
+        let violations = checked(calls);
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert_eq!(violations[0].difference, Some(Difference::WorkflowType));
+    }
+
+    /// An SDK that does not say what an answered call was for (one from
+    /// before it did) is not held to it: nothing is known to differ.
+    #[test]
+    fn an_answered_call_that_does_not_say_what_it_called_is_not_compared() {
+        let mut calls = checkout_calls();
+        calls[3].what = Some(command::What::RunTask(RunTask::default()));
+        calls[1].what = Some(command::What::StartTimer(StartTimer::default()));
+        let violations = checked(calls);
+        assert!(violations.is_empty(), "{violations:?}");
     }
 }
