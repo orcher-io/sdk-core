@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.4](https://github.com/orcher-io/sdk-core/compare/v0.23.3...v0.23.4) (2026-11-29)
+
+
+### Features
+
+* let the workflow and task drivers share one work budget ([#179](https://github.com/orcher-io/sdk-core/issues/179)) ([5c03eba](https://github.com/orcher-io/sdk-core/commit/5c03ebab32c8e071a612f8ba2b18113c08af4547))
+
+
+### Bug Fixes
+
+* compare a call answered from history with the step the journal recorded ([#183](https://github.com/orcher-io/sdk-core/issues/183)) ([3aff3b3](https://github.com/orcher-io/sdk-core/commit/3aff3b387d118d5543fea00b7d078b8686dd0405))
+
 ## [0.23.3](https://github.com/orcher-io/sdk-core/compare/v0.23.2...v0.23.3) (2026-11-22)
 
 
