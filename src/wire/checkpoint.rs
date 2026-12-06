@@ -1,0 +1,139 @@
+//! `CheckpointWorkflowExecution`: renewing the claims of the activations a
+//! worker is running (see [`crate::worker::claim_renewal`]), and the claim
+//! term a poll carries for them.
+
+use std::time::Duration;
+
+use tonic::Code;
+
+use crate::transport::channel::{Breaker, ChannelManager};
+use crate::worker::claim_renewal::Checkpoint;
+use crate::worker::poll::completion::{note_connection_failure, Caller};
+use orcher_proto::orcher::v1::{
+    execution_service_client::ExecutionServiceClient, ActivationCheckpoint,
+    CheckpointWorkflowExecutionRequest, PollWorkflowExecutionResponse,
+};
+
+/// The term of the claim on the activation `response` carries, when the
+/// engine sent one: `None` from an engine that does not renew claims.
+pub(crate) fn claim_term(response: &PollWorkflowExecutionResponse) -> Option<Duration> {
+    let term = response.claim_term.as_ref()?;
+    if term.seconds < 0 || term.nanos < 0 {
+        return None;
+    }
+    let term = Duration::new(term.seconds as u64, term.nanos as u32);
+    (!term.is_zero()).then_some(term)
+}
+
+/// Send `batch` in one call as `caller`, from the worker process
+/// `worker_instance_id`, and answer each checkpoint with the
+/// code it was refused with (`Code::Ok` when its claim was renewed), in the
+/// batch's order; `Err` with the code the whole call failed with.
+pub(crate) async fn send(
+    caller: &Caller,
+    worker_instance_id: &str,
+    channel_manager: &ChannelManager,
+    batch: Vec<Checkpoint>,
+    timeout: Duration,
+) -> std::result::Result<Vec<Code>, Code> {
+    let (channel, generation) = channel_manager
+        .connection(Breaker::Respect)
+        .await
+        .map_err(|_| Code::Unavailable)?;
+    let sent = batch.len();
+    let body = CheckpointWorkflowExecutionRequest {
+        namespace: caller.namespace.clone(),
+        identity: caller.identity.clone(),
+        worker_instance_id: worker_instance_id.to_string(),
+        checkpoints: batch
+            .into_iter()
+            .map(|checkpoint| ActivationCheckpoint {
+                workflow_id: checkpoint.workflow_id,
+                execution_id: checkpoint.run_id,
+                stream_entry_id: checkpoint.stream_entry_id,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let mut request = crate::transport::credentials::credentialed_request(
+        body,
+        caller.api_key.as_deref(),
+        caller.organization_id.as_deref(),
+    );
+    request.set_timeout(timeout);
+    match crate::transport::limits::sized!(
+        ExecutionServiceClient::new(channel),
+        channel_manager.max_message_bytes()
+    )
+    .checkpoint_workflow_execution(request)
+    .await
+    {
+        Ok(response) => Ok(response
+            .into_inner()
+            .answers
+            .into_iter()
+            .map(|answer| {
+                let code = Code::from(answer.refused_code);
+                if code != Code::Ok {
+                    tracing::debug!(
+                        workflow_id = %answer.workflow_id,
+                        run_id = %answer.execution_id,
+                        code = ?code,
+                        error = %answer.refused_message,
+                        "Checkpoint refused"
+                    );
+                }
+                code
+            })
+            .collect()),
+        Err(status) => {
+            let status = crate::transport::clarify(status);
+            if status.code() != Code::Unimplemented {
+                note_connection_failure(channel_manager, &status, generation);
+                tracing::debug!(
+                    checkpoints = sent,
+                    code = ?status.code(),
+                    error = %status.message(),
+                    "Checkpoint call failed"
+                );
+            }
+            Err(status.code())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_term(term: Option<prost_types::Duration>) -> PollWorkflowExecutionResponse {
+        PollWorkflowExecutionResponse {
+            claim_term: term,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_poll_without_a_claim_term_is_not_renewed() {
+        assert_eq!(claim_term(&with_term(None)), None);
+        assert_eq!(
+            claim_term(&with_term(Some(prost_types::Duration::default()))),
+            None
+        );
+        assert_eq!(
+            claim_term(&with_term(Some(prost_types::Duration {
+                seconds: -1,
+                nanos: 0
+            }))),
+            None
+        );
+        assert_eq!(
+            claim_term(&with_term(Some(prost_types::Duration {
+                seconds: 5,
+                nanos: 0
+            }))),
+            Some(Duration::from_secs(5))
+        );
+    }
+}

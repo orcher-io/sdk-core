@@ -523,6 +523,26 @@ impl Report {
             Report::Release(leftover) | Report::Retry { leftover, .. } => &leftover.token,
         }
     }
+
+    /// The run whose activation it answers: its workflow id, as the engine
+    /// knows it, and its run id.
+    pub(crate) fn run(&self) -> (&str, &str) {
+        match self {
+            Report::Complete {
+                workflow_id,
+                run_id,
+                ..
+            }
+            | Report::Fail {
+                workflow_id,
+                run_id,
+                ..
+            } => (workflow_id, run_id),
+            Report::Release(leftover) | Report::Retry { leftover, .. } => {
+                (&leftover.workflow_id, &leftover.run_id)
+            }
+        }
+    }
 }
 
 /// One task attempt's outcome, ready to send.

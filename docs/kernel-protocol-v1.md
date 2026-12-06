@@ -160,6 +160,16 @@ An activation is identified by `activation_id`, which today's activation token a
 | `workflow_failed`, `calls_before_failure` leaves a recorded step behind | **determinism violation**: the code failed on a path its history never took | as for `commands` that violate history; none of the calls is sent | release; the run stays open |
 | `protocol_error` | SDK cannot process it (unknown resolution, decode error, version mismatch) | do not fail the run; release it so another worker can take it, and report loudly | release |
 | no result (SDK crash, timeout) | **transient** | nothing was sent | the activation's claim times out and the run is handed out again |
+| result for an activation whose claim a renewal found gone | **superseded** | send nothing; drop it with a log line, and only then give its credit back | nothing; the run is with another worker, which replays it |
+
+While the SDK holds an activation, the kernel renews the engine's claim on it (`CheckpointWorkflowExecution`), from when the poll brings it until its result is sent. The engine gives a claim a term (the run's task timeout, or its claim timeout) and sends it on the poll as `claim_term`; the kernel renews every third of the term, at most every 30 s, with every renewal due about the same time in one call. A renewal never applies anything: the result is still the only thing that does. Without renewals, an activation that ran longer than its term was handed out again while it still ran, and the two ran side by side, the first one's result discarded. What a renewal is answered with:
+
+- renewed: the credit spent on the activation now lapses a term after this renewal, as the engine's claim does;
+- claim gone (`FAILED_PRECONDITION`, `NOT_FOUND`): the activation was handed out again. It is marked superseded; its credit is held until the SDK returns, since the SDK is still running it, and its result is then dropped (the row above). One found gone while its result is being sent is that result having been applied;
+- run longer than the engine allows (`DEADLINE_EXCEEDED`), or refused as malformed: no more renewals; the claim runs out with its term, as before renewals;
+- anything else, a failed call included: tried again at the next renewal, still inside the term.
+
+An engine that sends no `claim_term` gets no renewals, and the credit lapses after the default claim timeout, as before. One that sends it but answers the call `UNIMPLEMENTED` (a replica not yet upgraded) has that activation's renewals stopped.
 
 Cases that must stay safe:
 - **SDK dies after running user code, before returning.** Nothing was sent; the run is replayed from history by whoever gets it next. Commands are only ever sent once, by the kernel, after validation.
@@ -263,6 +273,7 @@ Additive `orcher.v1` fields, each its own engine change; none is needed for the 
 | bind the step-id scheme and history lineage at first activation; route runs only to workers supporting their scheme | §8.3 | planned |
 | `max_items` on polls; batch claim | credits | 0.6.0 |
 | batched heartbeat with capacity report | §10 | 0.6.0 |
+| `claim_term` on the poll; `CheckpointWorkflowExecution` renewing the claims of held activations, counted as sightings of the worker; renewals capped by `max_activation_secs` | §7: an activation longer than its claim's term keeps its run | planned |
 | next activation in the completion response | one round trip per hot step | planned |
 | priority on starts, tasks, children, actor calls | §10 | planned |
 | a `RunActivation` payload on the poll response | engine-side resolution (§12) | planned |

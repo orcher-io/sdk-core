@@ -6,6 +6,7 @@
 //! place, and the rest of the crate speaks its own types. `scripts/
 //! check-wire-boundary.sh` keeps generated types from spreading elsewhere.
 
+pub(crate) mod checkpoint;
 pub(crate) mod client;
 pub(crate) mod client_protocol;
 pub(crate) mod engine;
