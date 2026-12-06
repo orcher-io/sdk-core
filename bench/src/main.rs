@@ -13,6 +13,7 @@
 //! ```
 
 mod gate;
+mod idle;
 mod pg;
 mod program;
 mod proxy;
@@ -229,6 +230,20 @@ async fn suite(args: &[String]) -> Result<(), String> {
         json_path.display(),
         md_path.display()
     );
+    // A worker whose cost climbs while it does nothing leaks; the results
+    // are written, and the run fails.
+    let climbing: Vec<String> = results
+        .scenarios
+        .iter()
+        .filter(|s| !s.result.idle_climbing.is_empty())
+        .map(|s| format!("{} ({})", s.result.name, s.result.idle_climbing.join(", ")))
+        .collect();
+    if !climbing.is_empty() {
+        return Err(format!(
+            "the idle worker's cost kept climbing across the idle windows: {}",
+            climbing.join("; ")
+        ));
+    }
     Ok(())
 }
 

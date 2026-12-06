@@ -137,11 +137,41 @@ Each scenario runs on a fresh task queue with a fresh worker (100
 workflow and 100 task slots, 4 pollers each: the host's defaults), against
 one engine and database for the whole run, in a fixed order.
 
+## The idle phase
+
+A worker's first seconds are not idle. A runtime with a garbage collector
+spends them collecting what loading the program left behind: the
+TypeScript worker spends several milliseconds of CPU a second on V8's
+collections for its first ten seconds or so, and almost nothing after.
+That is a one-off start-up cost, not a cost of waiting, so the idle phase
+does not start until the worker has settled:
+
+1. **Warm-up.** From 1 s after the worker is up, its CPU rate is read
+   over windows of 5 s. It has settled when the last three agree: their
+   rates are within 250 µs/s of each other, or within 10% of the highest,
+   whichever is larger. The warm-up ends there, or after 60 s, settled or
+   not; a worker that did not settle is recorded as `startup.settled:
+   false`, and the summary says its idle numbers include start-up. The
+   worker's CPU from ready to the end of the warm-up is `startup_cpu_ms`,
+   and each window's rate is in the results (`startup.warmup_cpu_us_per_s`).
+2. **Idle windows.** The Postgres statistics are reset, then the worker is
+   measured over six consecutive windows of 10 s (`idle_windows`, with each
+   window's CPU time, resident set, live heap and tokio tasks). The idle
+   metrics are the six together.
+3. **Leak check.** A value that rises in at least four of the five steps
+   between windows, and whose last window is above its first by more than a
+   floor, is climbing: the CPU rate by at least 200 µs/s and a doubling, the
+   resident set by 2 MiB and 5%, the live heap by 256 KiB and 5%, tokio
+   tasks by 8. Noise rises and falls; a leak rises. What climbed is listed
+   as `idle_climbing`, the scenario is listed under "Not clean" in the
+   summary, and the suite exits 1 once every scenario has run and the
+   results are written.
+
 ## Workloads
 
 | scenario | what runs | what it is for |
 |---|---|---|
-| `idle` | a worker with a workflow and a task type registered, nothing to do, 10 s | the cost of waiting: polls, heartbeats, CPU, heap, tokio tasks, connections |
+| `idle` | a worker with a workflow and a task type registered, nothing to do: settled after start-up (see "The idle phase"), then 60 s in six windows of 10 s | the cost of waiting: polls, heartbeats, CPU, memory, tokio tasks, connections; start-up cost apart; a leak, as cost that climbs window after window |
 | `sequential-10/100/300/1000` | one run of n no-op tasks in sequence | the O(n²) journal reads: every activation reads and ships the whole journal (#36) |
 | `payload-1k/10k/100k/1m` | one run of 5 tasks in sequence, each returning a result of that size | boundary encoding and payload shipping per activation (#37) |
 | `timers` | 20 runs of 10 timers of 1 s in sequence | timer-heavy runs: activations with no task. The timers are 1 s, not shorter: on engines up to 0.5.5, a timer shorter than the engine's delay in storing it failed the completion |
@@ -149,7 +179,7 @@ one engine and database for the whole run, in a fixed order.
 | `fanout-1000`, `fanout-10000` | one run issuing n no-op tasks at once and waiting for all | one run's activations as its tasks complete; eager dispatch; claims in bulk (#33) |
 | `concurrent-100x10` | 100 runs at once of 10 tasks each | many runs at once against 100 slots |
 | `processes-1-10x100`, `processes-4-10x100` | 10 runs at once of 100 tasks each, on 1 or on 4 worker processes serving the queue | how often a run's next activation reaches the process that holds its journal (#36): `partial_activation_share`, and the journal rows it saves |
-| `footprint-task-worker` | a task-only worker, 10 s idle, then 1,000 tasks of 20 ms through 100 slots | a task-only worker's footprint idle and busy, and claimed-but-not-started tasks (#33) |
+| `footprint-task-worker` | a task-only worker, settled after start-up, 60 s idle, then 1,000 tasks of 20 ms through 100 slots | a task-only worker's footprint idle and busy, and claimed-but-not-started tasks (#33) |
 | `heartbeat-100/1000` | k tasks running at once for 15 s, heartbeat timeout 3 s, on a task-only worker | heartbeat RPC rate and Postgres writes per heartbeat against concurrency (#35) |
 | `throughput-1`, `throughput-10` | sustained load: 100 (or 50) runs kept in flight for 60 s, each of 1 (or 10) no-op tasks, a new run started as each ends | runs/s and tasks/s at saturation, end-to-end p50/p99 from the client, and schedule-to-start p50/p99 from the engine's task rows (#108). Rates are a laptop's wall clock: compare them only on a hosted runner |
 
@@ -187,7 +217,10 @@ Postgres numbers, the top statements, the phase's worker cost).
 | `claimed_waiting_peak_tasks`, `claimed_waiting_peak_activations` | the most work sampled that the engine had handed the worker and its language had not started: claimed and waiting in the worker's buffers (#33) |
 | `heartbeat_rpcs`, `heartbeat_rpcs_per_s` | `RecordTaskHeartbeat` calls, in all and per second (#35) |
 | `task_updates_per_heartbeat` | `update task_executions` statements per heartbeat RPC: the Postgres writes heartbeats cost (#35) |
-| `idle_rpc_per_s`, `idle_cpu_us_per_s`, `idle_heap_bytes`, `idle_tokio_tasks` | the idle phase of `idle` and `footprint-task-worker` |
+| `idle_rpc_per_s`, `idle_cpu_us_per_s` | RPCs and worker CPU time per second over the idle phase of `idle` and `footprint-task-worker`: the six idle windows together, after the worker settled. Results without `idle_windows`, the committed `baseline-2026-10-18` among them, measured 10 s from 1 s after the worker was ready, which included start-up: do not compare the two |
+| `idle_rss_bytes`, `idle_heap_bytes`, `idle_tokio_tasks` | the worker's resident set (read with `ps`, every worker), live heap and tokio tasks (the Rust worker alone) at the end of the idle phase |
+| `idle_climbing` | how many of CPU rate, resident set, live heap and tokio tasks kept climbing across the idle windows: 0, or a leak (see "The idle phase") |
+| `startup_cpu_ms`, `startup_secs` | the worker's CPU time, and the time, from saying it was ready until it settled. CPU spent before ready is in the results as `startup.before_ready_cpu_us`, not here |
 
 ## Regression gate
 

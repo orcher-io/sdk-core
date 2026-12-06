@@ -5,7 +5,8 @@
 //! worker's counters read, so registration is not counted; the workload then
 //! runs to its end (or deadline), and everything is read again. The worker is
 //! sampled a few times a second meanwhile, for the claimed-but-not-started
-//! work and the peaks of memory and tasks.
+//! work and the peaks of memory and tasks. A scenario with an idle phase
+//! first waits for the worker to settle after start-up (`idle.rs`).
 
 use std::process::Stdio;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::Mutex;
 
+use crate::idle::{self, IdleWindow, Startup};
 use crate::pg::{Percentiles, Pg, PgStats};
 use crate::program::{self, Program, TaskSpec};
 use crate::proxy::{Proxy, ProxyStats, Upstream};
@@ -31,7 +33,9 @@ const SAMPLE_EVERY: Duration = Duration::from_millis(200);
 pub struct Scenario {
     pub name: &'static str,
     pub about: &'static str,
-    /// How long the worker sits idle, measured on its own, before any run.
+    /// How long the worker sits idle, measured on its own, before any run,
+    /// once it has settled after start-up; measured in
+    /// [`idle::IDLE_WINDOWS`] consecutive windows.
     pub idle_secs: u64,
     /// Runs started together, each running `program`.
     pub runs: u64,
@@ -148,11 +152,11 @@ pub fn all() -> Vec<Scenario> {
     };
     vec![
         Scenario {
-            idle_secs: 10,
+            idle_secs: 60,
             runs: 0,
             ..Scenario::new(
                 "idle",
-                "a worker with workflows and tasks registered, and nothing to do, for 10 s",
+                "a worker with workflows and tasks registered, and nothing to do: settled after start-up, then 60 s",
                 Program::Sequence { n: 0, task: noop() },
             )
         },
@@ -229,11 +233,11 @@ pub fn all() -> Vec<Scenario> {
         .runs(10)
         .worker_processes(4),
         Scenario {
-            idle_secs: 10,
+            idle_secs: 60,
             split_tasks: true,
             ..Scenario::new(
                 "footprint-task-worker",
-                "a task-only worker: 10 s idle, then 1,000 tasks of 20 ms through 100 slots",
+                "a task-only worker: settled after start-up, 60 s idle, then 1,000 tasks of 20 ms through 100 slots",
                 Program::FanOut {
                     n: 1000,
                     task: TaskSpec {
@@ -285,7 +289,19 @@ pub struct ScenarioResult {
     pub success_rate: f64,
     /// Recorded for rates only: it is a laptop's wall clock.
     pub wall_ms: u64,
+    /// The idle phase as a whole: every idle window together.
     pub idle: Option<Phase>,
+    /// What the worker spent from ready until it settled, before the idle
+    /// phase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup: Option<Startup>,
+    /// The idle phase window by window.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub idle_windows: Vec<IdleWindow>,
+    /// What kept climbing across the idle windows (`idle::climbing_metrics`):
+    /// a leak, which makes the scenario not clean.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub idle_climbing: Vec<String>,
     pub busy: Phase,
     /// The RPCs of the unmeasured workflow worker of a split scenario.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -552,6 +568,10 @@ impl Bench {
 
         // Let registration and the first polls settle, then start counting.
         tokio::time::sleep(Duration::from_secs(1)).await;
+        // An idle phase measures a worker that has settled after start-up.
+        if scenario.idle_secs > 0 {
+            result.startup = Some(worker.settle().await?);
+        }
         self.pg.reset().await?;
 
         if scenario.idle_secs > 0 {
@@ -559,13 +579,30 @@ impl Bench {
             let rpc = proxy.stats();
             let before = worker.snapshot().await?;
             let started = Instant::now();
-            tokio::time::sleep(Duration::from_secs(scenario.idle_secs)).await;
-            let after = worker.snapshot().await?;
+            let window = Duration::from_secs(scenario.idle_secs) / idle::IDLE_WINDOWS as u32;
+            let mut ends = Vec::new();
+            let mut last = (before, Instant::now());
+            for _ in 0..idle::IDLE_WINDOWS {
+                tokio::time::sleep(window).await;
+                let end = worker.snapshot().await?;
+                let at = Instant::now();
+                result.idle_windows.push(IdleWindow {
+                    secs: (at - last.1).as_secs_f64(),
+                    cpu_us: end.process.cpu_us() - last.0.process.cpu_us(),
+                    rss_bytes: worker.rss_bytes().await,
+                    live_heap_bytes: end.process.live_heap_bytes,
+                    tokio_alive_tasks: end.process.tokio_alive_tasks,
+                });
+                ends.push(end);
+                last = (end, at);
+            }
+            let after = last.0;
             result.idle = Some(Phase {
                 secs: started.elapsed().as_secs_f64(),
                 rpc: proxy.stats().since(&rpc),
-                worker: cost(&before, &after, &[after]),
+                worker: cost(&before, &after, &ends),
             });
+            result.idle_climbing = idle::climbing_metrics(&result.idle_windows);
         }
 
         proxy.reset_peaks();
@@ -832,6 +869,10 @@ fn short_id() -> String {
 #[derive(Clone)]
 struct Worker {
     inner: Arc<Mutex<WorkerIo>>,
+    /// What the worker said when it was ready, and when it said it.
+    ready: Snapshot,
+    ready_at: Instant,
+    pid: Option<u32>,
 }
 
 struct WorkerIo {
@@ -879,17 +920,66 @@ impl Worker {
             .map_err(|e| format!("the worker did not start: {e}"))?;
         let stdin = child.stdin.take().ok_or("no worker stdin")?;
         let stdout = child.stdout.take().ok_or("no worker stdout")?;
+        let pid = child.id();
         let mut io = WorkerIo {
             child,
             stdin,
             lines: BufReader::new(stdout).lines(),
         };
-        tokio::time::timeout(Duration::from_secs(30), io.expect("ready"))
+        let ready = tokio::time::timeout(Duration::from_secs(30), io.expect("ready"))
             .await
             .map_err(|_| "the worker did not get ready in 30 s".to_string())??;
         Ok(Self {
             inner: Arc::new(Mutex::new(io)),
+            ready,
+            ready_at: Instant::now(),
+            pid,
         })
+    }
+
+    /// Waits until the worker's CPU rate is flat over consecutive windows,
+    /// or the cap, and returns what it spent from ready until then.
+    async fn settle(&self) -> Result<Startup, String> {
+        let begun = Instant::now();
+        let mut rates = Vec::new();
+        let mut last = (self.snapshot().await?, Instant::now());
+        loop {
+            tokio::time::sleep(Duration::from_secs(idle::SETTLE_WINDOW_SECS)).await;
+            let now = (self.snapshot().await?, Instant::now());
+            let secs = (now.1 - last.1).as_secs_f64().max(f64::EPSILON);
+            rates.push((now.0.process.cpu_us() - last.0.process.cpu_us()) as f64 / secs);
+            last = now;
+            let settled = idle::settled(&rates);
+            if settled || begun.elapsed() >= Duration::from_secs(idle::SETTLE_MAX_SECS) {
+                return Ok(Startup {
+                    secs: (last.1 - self.ready_at).as_secs_f64(),
+                    cpu_us: last.0.process.cpu_us() - self.ready.process.cpu_us(),
+                    before_ready_cpu_us: self.ready.process.cpu_us(),
+                    settled,
+                    warmup_cpu_us_per_s: rates,
+                });
+            }
+        }
+    }
+
+    /// The worker's resident set now, from `ps` (in kilobytes on Linux and
+    /// macOS alike), or 0 when it cannot be read. Read from outside, so it
+    /// is the same for every language and costs the worker nothing.
+    async fn rss_bytes(&self) -> u64 {
+        let Some(pid) = self.pid else {
+            return 0;
+        };
+        let Ok(output) = tokio::process::Command::new("ps")
+            .args(["-o", "rss=", "-p", &pid.to_string()])
+            .output()
+            .await
+        else {
+            return 0;
+        };
+        String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse::<u64>()
+            .map_or(0, |kib| kib * 1024)
     }
 
     async fn snapshot(&self) -> Result<Snapshot, String> {

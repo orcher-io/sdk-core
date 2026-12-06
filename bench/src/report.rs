@@ -186,6 +186,16 @@ pub fn derive(result: &ScenarioResult) -> BTreeMap<String, f64> {
             "idle_tokio_tasks".into(),
             idle.worker.tokio_alive_tasks as f64,
         );
+        if let Some(last) = result.idle_windows.last().filter(|w| w.rss_bytes > 0) {
+            d.insert("idle_rss_bytes".into(), last.rss_bytes as f64);
+        }
+        if !result.idle_windows.is_empty() {
+            d.insert("idle_climbing".into(), result.idle_climbing.len() as f64);
+        }
+    }
+    if let Some(startup) = &result.startup {
+        d.insert("startup_cpu_ms".into(), startup.cpu_us as f64 / 1000.0);
+        d.insert("startup_secs".into(), startup.secs);
     }
     if let Some(t) = &result.throughput {
         d.insert("runs_per_s".into(), t.runs_per_s);
@@ -284,13 +294,36 @@ pub fn summary(results: &Results) -> String {
         out.push_str(&table(
             &idle,
             &[
+                ("startup_cpu_ms", "start-up CPU ms"),
+                ("startup_secs", "start-up s"),
                 ("idle_rpc_per_s", "RPCs/s"),
                 ("idle_cpu_us_per_s", "CPU µs/s"),
+                ("idle_rss_bytes", "RSS bytes"),
                 ("idle_heap_bytes", "heap bytes"),
                 ("idle_tokio_tasks", "tokio tasks"),
                 ("worker_connections", "connections"),
             ],
         ));
+        out.push_str("\nCPU µs/s by idle window:\n\n");
+        for s in &idle {
+            let rates: Vec<String> = s
+                .result
+                .idle_windows
+                .iter()
+                .map(|w| format_number(w.cpu_us_per_s()))
+                .collect();
+            let unsettled = match &s.result.startup {
+                Some(startup) if !startup.settled => {
+                    " (did not settle before the cap: the idle numbers include start-up)"
+                }
+                _ => "",
+            };
+            out.push_str(&format!(
+                "- **{}**: {}{unsettled}\n",
+                s.result.name,
+                rates.join(", ")
+            ));
+        }
     }
     out.push_str("\n## Postgres by statement class (rows / blocks touched)\n\n");
     for scenario in &results.scenarios {
@@ -310,14 +343,18 @@ pub fn summary(results: &Results) -> String {
     let failed: Vec<_> = results
         .scenarios
         .iter()
-        .filter(|s| s.result.error.is_some() || s.result.success_rate < 1.0)
+        .filter(|s| {
+            s.result.error.is_some()
+                || s.result.success_rate < 1.0
+                || !s.result.idle_climbing.is_empty()
+        })
         .collect();
     if !failed.is_empty() {
         out.push_str("\n## Not clean\n\n");
         for s in failed {
             let r = &s.result;
             out.push_str(&format!(
-                "- **{}**: {} of {} runs completed, {} failed, {} unfinished{}\n",
+                "- **{}**: {} of {} runs completed, {} failed, {} unfinished{}{}\n",
                 r.name,
                 r.runs_completed,
                 r.runs_started,
@@ -326,7 +363,15 @@ pub fn summary(results: &Results) -> String {
                 r.error
                     .as_ref()
                     .map(|e| format!("; error: {e}"))
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                if r.idle_climbing.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "; kept climbing across the idle windows: {}",
+                        r.idle_climbing.join(", ")
+                    )
+                }
             ));
         }
     }
@@ -452,7 +497,74 @@ pub fn compare(a: &Results, b: &Results) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_number;
+    use super::*;
+    use crate::idle::{IdleWindow, Startup};
+    use crate::scenarios::Phase;
+
+    /// Results written before the idle phase was measured in windows still
+    /// read, and compare with new ones.
+    #[test]
+    fn earlier_results_still_read() {
+        let old: Results =
+            serde_json::from_str(include_str!("../results/baseline-2026-10-18.json")).unwrap();
+        let idle = old
+            .scenarios
+            .iter()
+            .find(|s| s.result.name == "idle")
+            .unwrap();
+        assert!(idle.result.idle_windows.is_empty() && idle.result.startup.is_none());
+        assert!(idle.derived.contains_key("idle_cpu_us_per_s"));
+        assert!(!summary(&old).contains("kept climbing"));
+    }
+
+    /// Start-up is its own metric, and a climbing idle worker is not clean.
+    #[test]
+    fn startup_and_a_climbing_idle_worker_are_reported() {
+        let mut result = ScenarioResult {
+            name: "idle".into(),
+            success_rate: 1.0,
+            idle: Some(Phase {
+                secs: 60.0,
+                ..Default::default()
+            }),
+            startup: Some(Startup {
+                secs: 21.0,
+                cpu_us: 48_000,
+                settled: true,
+                ..Default::default()
+            }),
+            idle_windows: vec![
+                IdleWindow {
+                    secs: 10.0,
+                    cpu_us: 1000,
+                    ..Default::default()
+                };
+                6
+            ],
+            ..Default::default()
+        };
+        let d = derive(&result);
+        assert_eq!(d["startup_cpu_ms"], 48.0);
+        assert_eq!(d["idle_climbing"], 0.0);
+        let clean = Results {
+            scenarios: vec![Scenario {
+                derived: d,
+                result: result.clone(),
+            }],
+            ..Default::default()
+        };
+        assert!(!summary(&clean).contains("Not clean"));
+        result.idle_climbing = vec!["cpu_us_per_s".into()];
+        let leaking = Results {
+            scenarios: vec![Scenario {
+                derived: derive(&result),
+                result,
+            }],
+            ..Default::default()
+        };
+        assert_eq!(leaking.scenarios[0].derived["idle_climbing"], 1.0);
+        assert!(summary(&leaking).contains("kept climbing across the idle windows: cpu_us_per_s"));
+    }
 
     #[test]
     fn numbers_are_grouped() {
