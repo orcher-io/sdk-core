@@ -12,6 +12,7 @@ use crate::protocol::{validate_execution_result, ExecutionErrorType, ExecutionRe
 use crate::state::replayer::{JournalSteps, ReplayConfig, Replayer, NON_DETERMINISM_FAILURE_TYPE};
 use crate::transport::channel::ChannelManager;
 use crate::types::WorkflowExecution;
+use crate::worker::claim_renewal::ClaimRenewals;
 use crate::worker::governor::{Credits, InFlight, SlotBudget, SlotPermit};
 use crate::worker::lifecycle::Leftover;
 use crate::worker::poll::completion::{
@@ -346,6 +347,9 @@ pub struct WorkflowDriver {
     completion_retry: CompletionRetryConfig,
     /// The activations this driver may have claimed, shared with its pollers.
     credits: Arc<Credits>,
+    /// Renews the claim of each activation the pollers bring until its
+    /// report is sent; see [`crate::worker::claim_renewal`].
+    renewals: ClaimRenewals,
 }
 
 impl WorkflowDriver {
@@ -374,6 +378,7 @@ impl WorkflowDriver {
             .get()
             .await
             .map_err(|e| Error::connection(format!("Failed to create channel: {}", e)))?;
+        let channel_manager = Arc::new(channel_manager);
 
         // Channels to and from the language SDK.
         let (work_sender, work_receiver) = mpsc::channel(config.max_concurrent_executions);
@@ -394,6 +399,11 @@ impl WorkflowDriver {
             config.max_concurrent_executions,
             config.budget_share.clone(),
         ));
+        let renewals = ClaimRenewals::new(
+            Arc::new(Caller::from(&*config)),
+            Arc::clone(&channel_manager),
+            Arc::clone(&credits),
+        );
         tracing::info!(
             poller_count = poller_count,
             namespace = %config.namespace,
@@ -429,7 +439,8 @@ impl WorkflowDriver {
             )
             .await?
             .with_scaler(std::sync::Arc::clone(&scaler), poller_idx)
-            .with_credits(Arc::clone(&credits));
+            .with_credits(Arc::clone(&credits))
+            .with_renewals(renewals.clone());
 
             let poller_id = poller_idx;
             tokio::spawn(async move {
@@ -447,7 +458,7 @@ impl WorkflowDriver {
 
         let driver = Self {
             config,
-            channel_manager: Arc::new(channel_manager),
+            channel_manager,
             replay_config,
             journal_steps: Default::default(),
             non_deterministic: Default::default(),
@@ -460,6 +471,7 @@ impl WorkflowDriver {
             metrics: None,
             completion_retry: CompletionRetryConfig::default(),
             credits,
+            renewals,
         };
 
         Ok((driver, work_receiver, result_sender))
@@ -556,7 +568,12 @@ impl WorkflowDriver {
         let metrics = self.metrics.clone();
         let wire = Arc::clone(&self.config.wire);
         let credits = Arc::clone(&self.credits);
+        let renewals = self.renewals.clone();
         let send = |report: Report, succeeded: bool| {
+            // The engine gave the activation to another worker while this one
+            // ran it, and will not apply this report: it is dropped, not
+            // sent. Its claim is renewed until the report is sent otherwise.
+            let superseded = renewals.reporting(report.token());
             // The activation's credit is given back once its report has been
             // sent, or given up on: until then it is still this driver's
             // work. One held to be tried again later is not run meanwhile,
@@ -567,7 +584,23 @@ impl WorkflowDriver {
             let completer = completer.clone();
             let metrics = metrics.clone();
             let wire = Arc::clone(&wire);
+            let renewals = renewals.clone();
             async move {
+                if superseded {
+                    let (workflow_id, run_id) = report.run();
+                    tracing::warn!(
+                        workflow_id = %workflow_id,
+                        run_id = %run_id,
+                        "Dropping the answer to an activation the engine handed out again while \
+                         this worker ran it; the engine would not apply it"
+                    );
+                    renewals.forget(report.token());
+                    if let Some(metrics) = metrics {
+                        metrics.workflow_finished(false);
+                    }
+                    drop(credit);
+                    return;
+                }
                 // An activation released or held to be retried is handed back, not
                 // reported.
                 // A run its commands end will not be activated again: what
@@ -589,7 +622,9 @@ impl WorkflowDriver {
                     Report::Fail { .. } => Some((0, true)),
                     Report::Release(_) | Report::Retry { .. } => None,
                 };
+                let token = report.token().to_vec();
                 completer.send(report).await;
+                renewals.forget(&token);
                 if let Some((commands, failed)) = reported {
                     wire.record_workflow_report(commands, failed);
                 }
@@ -775,6 +810,7 @@ impl WorkflowDriver {
         let stop_by = draining
             .unwrap_or_else(|| tokio::time::Instant::now() + self.completion_retry.shutdown_grace);
         in_flight.finish(stop_by).await;
+        self.renewals.stop_all();
 
         tracing::info!("Workflow driver stopped");
         Ok(())
@@ -800,6 +836,7 @@ impl WorkflowDriver {
             let completer = completer.clone();
             let release = Report::Release(leftover(task));
             drop(self.credits.give_back(release.token()));
+            self.renewals.forget(release.token());
             in_flight.spawn(async move { completer.send(release).await }, None);
         }
     }

@@ -15,8 +15,20 @@ use crate::worker::governor::{Credit, Credits};
 use crate::worker::poll::scaler::PollerScaler;
 
 /// How long the engine holds an activation claimed by a worker before giving
-/// it to another: its default claim timeout.
+/// it to another: its default claim timeout. What a credit spent on an
+/// activation lapses after when the engine sends no claim term with it.
 const ACTIVATION_CLAIM: Duration = Duration::from_secs(300);
+
+/// How long the credit spent on an activation lasts unless its claim is
+/// renewed: the claim's term, when the engine sends one, and otherwise the
+/// engine's default claim timeout.
+fn activation_lapse(claim_term: Option<Duration>) -> Duration {
+    claim_term.unwrap_or(ACTIVATION_CLAIM)
+}
+
+/// An activation a poll brought, with the term of its claim when the engine
+/// sent one (see [`crate::worker::claim_renewal`]).
+type Polled = (WorkflowExecutionTask, Option<Duration>);
 
 /// How long the engine waits for an actor operation's result before it
 /// fails the call: it waits from when it queued the operation, so by this
@@ -378,6 +390,10 @@ pub struct WorkflowExecutionPoller {
     /// on the work it brings.
     credits: Option<Arc<Credits>>,
 
+    /// Shared with the driver: renews the claim of each activation this
+    /// poller brings, from when it arrives until its report is sent.
+    renewals: Option<crate::worker::claim_renewal::ClaimRenewals>,
+
     /// Whether to ask for several items in one poll. Cleared for good once
     /// the engine answers that it hands out only one.
     batch_polls: bool,
@@ -493,6 +509,7 @@ impl WorkflowExecutionPoller {
             poll_request_template,
             scaler: None,
             credits: None,
+            renewals: None,
             batch_polls: true,
             histories,
             index: 0,
@@ -518,6 +535,16 @@ impl WorkflowExecutionPoller {
     /// poll brings. Without credits it polls whatever the driver has in hand.
     pub(crate) fn with_credits(mut self, credits: Arc<Credits>) -> Self {
         self.credits = Some(credits);
+        self
+    }
+
+    /// Have `renewals` renew the claim of each activation this poller brings
+    /// with a claim term. Without them no claim is renewed.
+    pub(crate) fn with_renewals(
+        mut self,
+        renewals: crate::worker::claim_renewal::ClaimRenewals,
+    ) -> Self {
+        self.renewals = Some(renewals);
         self
     }
 
@@ -683,7 +710,7 @@ impl WorkflowExecutionPoller {
                     let mut in_hand = in_hand.into_iter();
                     let mut tasks = tasks.into_iter();
                     let mut stopped = false;
-                    while let Some(task) = tasks.next() {
+                    while let Some((task, claim_term)) = tasks.next() {
                         tracing::info!(
                             task_queue = %self.config.task_queue,
                             workflow_id = %task.client_workflow_id,
@@ -696,19 +723,41 @@ impl WorkflowExecutionPoller {
                             task.stream_entry_id.as_deref(),
                         );
                         if let (Some(credits), Some(credit)) = (&self.credits, in_hand.next()) {
-                            credits.spend(credit, token.clone(), Some(ACTIVATION_CLAIM));
+                            credits.spend(
+                                credit,
+                                token.clone(),
+                                Some(activation_lapse(claim_term)),
+                            );
+                        }
+                        if let (Some(renewals), Some(term)) = (&self.renewals, claim_term) {
+                            renewals.hold(
+                                token.clone(),
+                                crate::worker::claim_renewal::Checkpoint {
+                                    workflow_id: task.execution.workflow_id.clone(),
+                                    run_id: task.execution.run_id.clone(),
+                                    stream_entry_id: task
+                                        .stream_entry_id
+                                        .clone()
+                                        .unwrap_or_default(),
+                                },
+                                term,
+                            );
                         }
                         if let Err(mpsc::error::SendError(task)) = self.task_sender.send(task).await
                         {
                             if let Some(credits) = &self.credits {
                                 drop(credits.give_back(&token));
                             }
+                            if let Some(renewals) = &self.renewals {
+                                renewals.forget(&token);
+                            }
                             // The engine counts these activations as claimed
                             // by this worker. Handed back, they go to the next
                             // poll immediately. An engine that cannot take
                             // them back holds them until their claim timeout,
                             // hence the warning.
-                            for task in std::iter::once(task).chain(tasks.by_ref()) {
+                            for task in std::iter::once(task).chain(tasks.by_ref().map(|(t, _)| t))
+                            {
                                 tracing::warn!(
                                     task_queue = %self.config.task_queue,
                                     workflow_id = %task.client_workflow_id,
@@ -916,7 +965,7 @@ impl WorkflowExecutionPoller {
     /// Polls once for a workflow execution step.
     /// Polls once for up to `max_items` activations, asking for several
     /// only of an engine that hands them out.
-    async fn poll_inner(&mut self, max_items: usize) -> Result<Vec<WorkflowExecutionTask>> {
+    async fn poll_inner(&mut self, max_items: usize) -> Result<Vec<Polled>> {
         if max_items > 1 && self.batch_polls {
             tokio::time::sleep(Duration::from_millis(10)).await;
             let mut request = tonic::Request::new(PollWorkflowExecutionsRequest {
@@ -963,7 +1012,7 @@ impl WorkflowExecutionPoller {
         Ok(self.poll_once_inner().await?.into_iter().collect())
     }
 
-    async fn poll_once_inner(&mut self) -> Result<Option<WorkflowExecutionTask>> {
+    async fn poll_once_inner(&mut self) -> Result<Option<Polled>> {
         // A short sleep, so no failure mode can turn the poll loop into a busy spin.
         tokio::time::sleep(Duration::from_millis(10)).await;
 
@@ -1030,19 +1079,19 @@ impl WorkflowExecutionPoller {
             return Ok(None);
         }
 
-        let Some(task) = self.accept(poll_response).await else {
+        let Some(polled) = self.accept(poll_response).await else {
             return Ok(None);
         };
 
         tracing::debug!(
-            workflow_id = %task.client_workflow_id,
-            execution_id = %task.execution.run_id,
-            workflow_type = %task.workflow_type,
+            workflow_id = %polled.0.client_workflow_id,
+            execution_id = %polled.0.execution.run_id,
+            workflow_type = %polled.0.workflow_type,
             elapsed_ms = elapsed.as_millis(),
             "Polled workflow execution task"
         );
 
-        Ok(Some(task))
+        Ok(Some(polled))
     }
 
     /// The activation `response` as the task the driver runs: its payloads
@@ -1053,7 +1102,7 @@ impl WorkflowExecutionPoller {
     async fn accept(
         &self,
         mut response: orcher_proto::orcher::v1::PollWorkflowExecutionResponse,
-    ) -> Option<WorkflowExecutionTask> {
+    ) -> Option<Polled> {
         // Opened before the join, so each entry is opened once: the entries
         // the process holds were opened when they arrived.
         if let Err(error) =
@@ -1091,7 +1140,8 @@ impl WorkflowExecutionPoller {
             return None;
         }
         crate::worker::record::activation(&response);
-        Some(WorkflowExecutionTask::from(response))
+        let claim_term = crate::wire::checkpoint::claim_term(&response);
+        Some((WorkflowExecutionTask::from(response), claim_term))
     }
 
     /// Say that `response` carries a payload this worker cannot open, and

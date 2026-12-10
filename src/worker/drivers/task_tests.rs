@@ -152,6 +152,17 @@ impl Engine {
 
 #[tonic::async_trait]
 impl ExecutionService for Engine {
+    async fn checkpoint_workflow_execution(
+        &self,
+        _: Request<orcher_proto::orcher::v1::CheckpointWorkflowExecutionRequest>,
+    ) -> std::result::Result<
+        Response<orcher_proto::orcher::v1::CheckpointWorkflowExecutionResponse>,
+        Status,
+    > {
+        Err(Status::unimplemented(
+            "an engine that does not renew activation claims",
+        ))
+    }
     /// Unimplemented unless the script takes batches: then each heartbeat as
     /// a call of its own would be taken, the batch's size noted.
     async fn record_task_heartbeats(

@@ -74,6 +74,11 @@ struct Script {
     /// The worker protocol version each completion and failure report
     /// carried, in order.
     protocol_versions: Vec<u32>,
+    /// What every checkpoint is answered with; `None` answers the call
+    /// UNIMPLEMENTED, as an engine that does not renew claims does.
+    checkpoint_answer: Option<Code>,
+    /// The checkpoints that arrived, each with when it did.
+    checkpoints: Vec<(std::time::Instant, String)>,
 }
 
 #[derive(Clone, Default)]
@@ -139,6 +144,41 @@ impl Drop for Abandoned {
 
 #[tonic::async_trait]
 impl ExecutionService for Engine {
+    async fn checkpoint_workflow_execution(
+        &self,
+        request: Request<orcher_proto::orcher::v1::CheckpointWorkflowExecutionRequest>,
+    ) -> std::result::Result<
+        Response<orcher_proto::orcher::v1::CheckpointWorkflowExecutionResponse>,
+        Status,
+    > {
+        let mut script = self.0.lock().unwrap();
+        let Some(code) = script.checkpoint_answer else {
+            return Err(Status::unimplemented(
+                "an engine that does not renew activation claims",
+            ));
+        };
+        let request = request.into_inner();
+        let now = std::time::Instant::now();
+        let mut answers = Vec::new();
+        for checkpoint in request.checkpoints {
+            script
+                .checkpoints
+                .push((now, checkpoint.stream_entry_id.clone()));
+            answers.push(orcher_proto::orcher::v1::ActivationCheckpointAnswer {
+                workflow_id: checkpoint.workflow_id,
+                execution_id: checkpoint.execution_id,
+                stream_entry_id: checkpoint.stream_entry_id,
+                refused_code: code as i32,
+                ..Default::default()
+            });
+        }
+        Ok(Response::new(
+            orcher_proto::orcher::v1::CheckpointWorkflowExecutionResponse {
+                answers,
+                ..Default::default()
+            },
+        ))
+    }
     async fn record_task_heartbeats(
         &self,
         _: Request<RecordTaskHeartbeatsRequest>,
@@ -2483,6 +2523,17 @@ mod size_limits {
 
     #[tonic::async_trait]
     impl ExecutionService for SizeEngine {
+        async fn checkpoint_workflow_execution(
+            &self,
+            _: Request<orcher_proto::orcher::v1::CheckpointWorkflowExecutionRequest>,
+        ) -> std::result::Result<
+            Response<orcher_proto::orcher::v1::CheckpointWorkflowExecutionResponse>,
+            Status,
+        > {
+            Err(Status::unimplemented(
+                "an engine that does not renew activation claims",
+            ))
+        }
         async fn record_task_heartbeats(
             &self,
             _: Request<RecordTaskHeartbeatsRequest>,
@@ -3274,4 +3325,145 @@ async fn next_activation(
         .await
         .expect("an activation handed over")
         .expect("the driver is running")
+}
+
+// ── Claim renewal ───────────────────────────────────────────────────────────
+
+/// An activation whose claim has a term of `term`, as an engine that renews
+/// claims sends it.
+fn renewable_activation(
+    workflow_id: &str,
+    token: &str,
+    term: Duration,
+) -> PollWorkflowExecutionResponse {
+    PollWorkflowExecutionResponse {
+        claim_term: Some(prost_types::Duration {
+            seconds: term.as_secs() as i64,
+            nanos: term.subsec_nanos() as i32,
+        }),
+        ..activation(workflow_id, token)
+    }
+}
+
+/// An activation that runs longer than its claim's term keeps its claim:
+/// the driver renews it about every third of the term until its answer is
+/// sent, and the answer is sent once.
+#[tokio::test]
+async fn a_long_activation_is_renewed_until_its_answer_is_sent() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.0.lock().unwrap();
+        script.checkpoint_answer = Some(Code::Ok);
+        script.polls.push_back(renewable_activation(
+            "wf-long",
+            "act1.bG9uZw",
+            Duration::from_millis(600),
+        ));
+    }
+    let (driver, work_rx, result_tx) = driver_for(&engine, test_config()).await;
+    let mut driver = driver.with_completion_retry(quick());
+    let handle = driver.shutdown_handle();
+    let running = tokio::spawn(async move { driver.run().await });
+    let started = std::time::Instant::now();
+    completing_sdk(work_rx, result_tx, Duration::from_millis(1_500));
+
+    wait_for(|| !engine.completes().is_empty()).await;
+    let answered = started.elapsed();
+    let checkpoints = engine.0.lock().unwrap().checkpoints.clone();
+    // Every 200ms through 1.5s: about seven, and never fewer than four.
+    assert!(
+        checkpoints.len() >= 4,
+        "renewed {} times in {answered:?}",
+        checkpoints.len()
+    );
+    assert!(checkpoints.iter().all(|(_, token)| token == "act1.bG9uZw"));
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let after = engine.0.lock().unwrap().checkpoints.len();
+    assert!(
+        after <= checkpoints.len() + 1,
+        "renewed after its answer was sent: {after} > {}",
+        checkpoints.len()
+    );
+    assert_eq!(engine.completes().len(), 1);
+
+    handle.shutdown();
+    tokio::time::timeout(Duration::from_secs(10), running)
+        .await
+        .expect("the driver stops")
+        .unwrap()
+        .unwrap();
+}
+
+/// An activation the engine handed out again while this worker ran it — a
+/// renewal finds its claim gone — has its answer dropped, not sent: the
+/// engine would not apply it.
+#[tokio::test]
+async fn an_activation_handed_out_again_has_its_answer_dropped() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.0.lock().unwrap();
+        script.checkpoint_answer = Some(Code::FailedPrecondition);
+        script.polls.push_back(renewable_activation(
+            "wf-gone",
+            "act1.Z29uZQ",
+            Duration::from_millis(600),
+        ));
+    }
+    let (logs, _guard) = capture_logs();
+    let (driver, work_rx, result_tx) = driver_for(&engine, test_config()).await;
+    let mut driver = driver.with_completion_retry(quick());
+    let handle = driver.shutdown_handle();
+    let running = tokio::spawn(async move { driver.run().await });
+    let ran = completing_sdk(work_rx, result_tx, Duration::from_millis(1_000));
+
+    wait_for(|| !ran.lock().unwrap().is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(2_000)).await;
+    assert_eq!(
+        engine.0.lock().unwrap().checkpoints.len(),
+        1,
+        "renewed after its claim was found gone"
+    );
+    assert!(
+        engine.completes().is_empty() && engine.fails().is_empty(),
+        "the answer to a superseded activation was sent"
+    );
+    let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+    assert!(
+        logs.contains("Dropping the answer to an activation the engine handed out again"),
+        "nothing said the answer was dropped: {logs}"
+    );
+
+    handle.shutdown();
+    tokio::time::timeout(Duration::from_secs(10), running)
+        .await
+        .expect("the driver stops")
+        .unwrap()
+        .unwrap();
+}
+
+/// From an engine that sends no claim term, nothing is renewed: the driver
+/// behaves as it did before renewals.
+#[tokio::test]
+async fn an_activation_without_a_claim_term_is_not_renewed() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.0.lock().unwrap();
+        script.checkpoint_answer = Some(Code::Ok);
+        script.polls.push_back(activation("wf-old", "act1.b2xk"));
+    }
+    let (driver, work_rx, result_tx) = driver_for(&engine, test_config()).await;
+    let mut driver = driver.with_completion_retry(quick());
+    let handle = driver.shutdown_handle();
+    let running = tokio::spawn(async move { driver.run().await });
+    completing_sdk(work_rx, result_tx, Duration::from_millis(1_000));
+
+    wait_for(|| !engine.completes().is_empty()).await;
+    assert!(engine.0.lock().unwrap().checkpoints.is_empty());
+
+    handle.shutdown();
+    tokio::time::timeout(Duration::from_secs(10), running)
+        .await
+        .expect("the driver stops")
+        .unwrap()
+        .unwrap();
 }

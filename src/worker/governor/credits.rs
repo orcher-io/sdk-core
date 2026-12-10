@@ -154,6 +154,27 @@ impl Credits {
         self.ledger().insert(token, spent);
     }
 
+    /// The engine renewed its claim on the work named by `token`: the credit
+    /// spent on it now lapses `lapse` from `renewed_at`, if it was spent on
+    /// lapsing work and is still held. See [`crate::worker::claim_renewal`].
+    pub(crate) fn renewed(&self, token: &[u8], renewed_at: Instant, lapse: Duration) {
+        if let Some(spent) = self.ledger().get_mut(token) {
+            if spent.lapses.is_some() {
+                spent.lapses = Some(renewed_at + lapse);
+            }
+        }
+    }
+
+    /// Hold the credit spent on the work named by `token` until
+    /// [`give_back`](Self::give_back), however long that takes: the engine
+    /// has given the work to someone else, but the language SDK is still
+    /// running it here, and that takes room whatever became of the claim.
+    pub(crate) fn hold_until_given_back(&self, token: &[u8]) {
+        if let Some(spent) = self.ledger().get_mut(token) {
+            spent.lapses = None;
+        }
+    }
+
     /// The credit spent on the work named by `token`, to be dropped once its
     /// report is sent; `None` for work claimed without one.
     pub(crate) fn give_back(&self, token: &[u8]) -> Option<Credit> {
@@ -357,6 +378,43 @@ mod tests {
         assert_eq!(budget.available(), 0, "the new credit holds them");
         drop(credit);
         assert_eq!(budget.available(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_renewed_claim_lapses_a_term_after_its_renewal() {
+        let credits = Arc::new(Credits::new(1));
+        let credit = credits.acquire().await;
+        credits.spend(credit, b"renewed".to_vec(), Some(Duration::from_secs(10)));
+        let waiting = tokio::spawn({
+            let credits = Arc::clone(&credits);
+            async move { credits.acquire().await }
+        });
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        credits.renewed(b"renewed", Instant::now(), Duration::from_secs(10));
+        tokio::time::sleep(Duration::from_secs(9)).await;
+        assert!(!waiting.is_finished(), "renewed at 8s, it lapses at 18s");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        tokio::time::timeout(SOON, waiting)
+            .await
+            .expect("lapsed a term after its renewal")
+            .unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_credit_held_until_given_back_outlives_its_lapse() {
+        let credits = Credits::new(1);
+        let credit = credits.acquire().await;
+        credits.spend(credit, b"superseded".to_vec(), Some(Duration::from_secs(5)));
+        credits.hold_until_given_back(b"superseded");
+        // Renewing it again changes nothing: it does not lapse any more.
+        credits.renewed(b"superseded", Instant::now(), Duration::from_secs(5));
+        assert!(
+            tokio::time::timeout(Duration::from_secs(3600), credits.acquire())
+                .await
+                .is_err()
+        );
+        drop(credits.give_back(b"superseded"));
+        assert_eq!(credits.available(), 1);
     }
 
     #[tokio::test(start_paused = true)]

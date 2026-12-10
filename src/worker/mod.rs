@@ -1,9 +1,10 @@
 //! Everything a worker runs. Its face is the [`Host`](host::Host): one worker's plumbing,
 //! which every language SDK runs its worker on, pulling work and handing back
 //! outcomes. Under it, private to this crate, are the drivers, the pollers and
-//! completion reporting, the governor, task heartbeats, shutdown notices and
-//! worker metrics.
+//! completion reporting, the governor, task heartbeats, the renewal of
+//! activation claims, shutdown notices and worker metrics.
 
+pub(crate) mod claim_renewal;
 pub(crate) mod drivers;
 pub(crate) mod governor;
 pub(crate) mod heartbeat;
