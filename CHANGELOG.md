@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.23.5](https://github.com/orcher-io/sdk-core/compare/v0.23.4...v0.23.5) (2026-12-10)
+
+
+### Features
+
+* count actor operations in the shared work budget ([#181](https://github.com/orcher-io/sdk-core/issues/181)) ([db38872](https://github.com/orcher-io/sdk-core/commit/db38872ffc059f3feeb4298260ada315f96f9f6a))
+
+
+### Bug Fixes
+
+* **bench:** measure a settled idle worker and report start-up apart ([#185](https://github.com/orcher-io/sdk-core/issues/185)) ([c6299a1](https://github.com/orcher-io/sdk-core/commit/c6299a1eb10a8e2cacd8b5ad524c97933699d1f4)), closes [#184](https://github.com/orcher-io/sdk-core/issues/184)
+* renew the claim of each activation while the SDK runs it ([#189](https://github.com/orcher-io/sdk-core/issues/189)) ([42861fc](https://github.com/orcher-io/sdk-core/commit/42861fccc8ab85d97dc408ffb85dac28b1281abe))
+
 ## [0.23.4](https://github.com/orcher-io/sdk-core/compare/v0.23.3...v0.23.4) (2026-11-29)
 
 
