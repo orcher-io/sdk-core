@@ -12,4 +12,4 @@ permissions:
 
 jobs:
   agent-attribution:
-    uses: orcher-io/.github/.github/workflows/agent-attribution.yml@e4f4c5a1e922e2673954d20bd24ae1c0311bcf3a
+    uses: orcher-io/.github/.github/workflows/agent-attribution.yml@62a919ee3e9bf3ec5e009f2906bc3df960365fc1
