@@ -53,6 +53,8 @@ pub struct Script {
     pub actor_heartbeats: Vec<String>,
     /// Actor state, by actor, key and state key: value and version.
     pub actor_state: HashMap<(String, String, String), (Vec<u8>, u64)>,
+    /// The operation each state write and deletion named, in order.
+    pub state_write_operations: Vec<String>,
     /// The credentials each actor service call carried: the method, its
     /// authorization header and organization.
     pub actor_credentials: Vec<(&'static str, String, String)>,
@@ -455,6 +457,9 @@ impl ActorService for Engine {
         self.credentials("set_state", &request);
         let request = request.into_inner();
         let mut script = self.script();
+        script
+            .state_write_operations
+            .push(request.operation_id.clone());
         let slot = state_key(&request.actor_name, &request.key, &request.state_key);
         let current = script
             .actor_state
@@ -483,8 +488,11 @@ impl ActorService for Engine {
     ) -> Result<Response<DeleteStateResponse>, Status> {
         self.credentials("delete_state", &request);
         let request = request.into_inner();
-        let existed = self
-            .script()
+        let mut script = self.script();
+        script
+            .state_write_operations
+            .push(request.operation_id.clone());
+        let existed = script
             .actor_state
             .remove(&state_key(
                 &request.actor_name,

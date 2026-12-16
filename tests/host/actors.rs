@@ -223,6 +223,31 @@ async fn actor_state_round_trips_through_the_host() {
     host.shutdown().await;
 }
 
+/// A write and a deletion name the operation making them, so the engine
+/// owning the instance can refuse them once that operation is no longer the
+/// one it runs; a scope without an operation names none.
+#[tokio::test]
+async fn state_writes_name_the_operation_making_them() {
+    let engine = Engine::default();
+    let host = actor_worker(&engine).await;
+    let scope = StateScope::new("Cart", "user-7", "op-1-exec").with_operation_id("node-a.op-1");
+
+    host.set_actor_state(&scope, "items", b"[1]".to_vec(), None)
+        .await
+        .unwrap();
+    host.delete_actor_state(&scope, "items").await.unwrap();
+    let outside = StateScope::new("Cart", "user-7", "");
+    host.set_actor_state(&outside, "items", b"[2]".to_vec(), None)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        engine.script().state_write_operations,
+        ["node-a.op-1", "node-a.op-1", ""]
+    );
+    host.shutdown().await;
+}
+
 /// With a payload seal, the engine is given a state value sealed, and the
 /// host reads it back as it was written.
 #[tokio::test]
