@@ -78,6 +78,12 @@ pub struct StateScope {
     pub key: String,
     /// The operation the access is part of.
     pub execution_id: String,
+    /// The `operation_id` of the operation making the access, as the host
+    /// handed it out; empty for an access made outside an operation. A write
+    /// naming its operation is refused once that operation is no longer the
+    /// one the engine owning the instance is running, as when the instance
+    /// moved to another engine while it ran.
+    pub operation_id: String,
 }
 
 impl StateScope {
@@ -92,7 +98,15 @@ impl StateScope {
             actor_name: actor_name.into(),
             key: key.into(),
             execution_id: execution_id.into(),
+            operation_id: String::new(),
         }
+    }
+
+    /// The same scope, for writes made by operation `operation_id`.
+    #[must_use]
+    pub fn with_operation_id(mut self, operation_id: impl Into<String>) -> Self {
+        self.operation_id = operation_id.into();
+        self
     }
 }
 
@@ -217,6 +231,7 @@ impl ActorService {
             value,
             execution_id: scope.execution_id.clone(),
             expected_version: expected_version.unwrap_or_default().to_string(),
+            operation_id: scope.operation_id.clone(),
             ..Default::default()
         };
         crate::wire::seal::seal_state(self.seal.as_ref(), &mut request)?;
@@ -245,6 +260,7 @@ impl ActorService {
                 key: scope.key.clone(),
                 state_key: state_key.to_string(),
                 execution_id: scope.execution_id.clone(),
+                operation_id: scope.operation_id.clone(),
                 ..Default::default()
             }))
             .await
