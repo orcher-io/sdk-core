@@ -195,12 +195,14 @@ them.
 Every SDK's worker serves the same-named catalog (sdk-rust's
 `contract/src/catalog.rs` is the reference), so one runner judges them all.
 
-`scenarios.json` here is the source of truth. It was copied byte for byte
-from the SDK contract suites' `contract/scenarios.json`, identical in
-sdk-rust, sdk-py and sdk-ts at the time (sdk-rust commit 7789f26), and was
-last brought level with them at sdk-rust commit 0a9b2d9. The SDKs are to
-sync their copy from this one. It is built into the binary;
-`--scenarios <file>` reads another.
+`scenarios.json` here is the only copy of the contract: sdk-rust, sdk-py and
+sdk-ts run it through this runner, from their `contract/run.sh`, at the
+sdk-core commit their `contract/orcher-verify.rev` names. Each keeps only the
+scenarios this runner skips (`cancel_queued_task`, `worker_crash`), in
+`contract/harness-scenarios.json`, for its own harness to run. A new scenario
+goes here, its workflow into every SDK's catalog, and each SDK's
+`orcher-verify.rev` moves to the commit that has it. The file is built into
+the binary; `--scenarios <file>` reads another.
 
 ### Running them
 
