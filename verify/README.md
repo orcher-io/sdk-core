@@ -189,7 +189,9 @@ The vectors check a runtime without an engine. The contract scenarios check
 a whole worker with one: [`scenarios.json`](https://github.com/orcher-io/sdk-core/blob/main/verify/scenarios.json)
 names, for each scenario, a workflow (or actor) of the contract catalog, the
 input it is started with, and what a client must observe: the terminal
-status, the JSON the workflow returns, the error a refused call reports.
+status, the JSON the workflow returns, the error a refused call reports,
+the details of the last heartbeat a task's code sent as the engine records
+them.
 Every SDK's worker serves the same-named catalog (sdk-rust's
 `contract/src/catalog.rs` is the reference), so one runner judges them all.
 

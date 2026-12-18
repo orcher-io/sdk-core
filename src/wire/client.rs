@@ -234,6 +234,25 @@ impl WorkflowExecutionDescription {
     }
 }
 
+impl TaskExecutionInfo {
+    /// Converts from the proto `TaskExecutionInfo`.
+    pub(crate) fn from_proto(info: proto::TaskExecutionInfo) -> Self {
+        Self {
+            task_id: info.task_id,
+            task_type: info.task_type,
+            task_queue: info.task_queue,
+            status: info.status,
+            attempt: info.attempt,
+            scheduled_at: info.scheduled_at.map(time),
+            started_at: info.started_at.map(time),
+            completed_at: info.completed_at.map(time),
+            error_type: info.error_type,
+            error_message: info.error_message,
+            heartbeat_details: Some(info.heartbeat_details).filter(|d| !d.is_empty()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,6 +261,27 @@ mod tests {
 
     /// Every option a start is given reaches the request, the retry policy's
     /// delays to the nanosecond and an unset delay left to the engine.
+    /// A task attempt's heartbeat details come through as the engine sends
+    /// them, and an attempt whose code sent none (the engine's empty string)
+    /// reads as having none.
+    #[test]
+    fn a_task_execution_carries_its_heartbeat_details_or_none() {
+        let reported = TaskExecutionInfo::from_proto(proto::TaskExecutionInfo {
+            task_id: "t-1".into(),
+            task_type: "report_progress".into(),
+            status: "completed".into(),
+            attempt: 2,
+            heartbeat_details: r#"{"done":3}"#.into(),
+            ..Default::default()
+        });
+        assert_eq!(reported.task_type, "report_progress");
+        assert_eq!(reported.attempt, 2);
+        assert_eq!(reported.heartbeat_details.as_deref(), Some(r#"{"done":3}"#));
+
+        let silent = TaskExecutionInfo::from_proto(proto::TaskExecutionInfo::default());
+        assert_eq!(silent.heartbeat_details, None);
+    }
+
     #[test]
     fn a_start_carries_every_option() {
         let opts = StartWorkflowOpts::new("order-7", "Checkout", "orders", b"{}".to_vec())
