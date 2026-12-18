@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.23.6](https://github.com/orcher-io/sdk-core/compare/v0.23.5...v0.23.6) (2026-12-18)
+
+
+### Features
+
+* name the operation making an actor state write ([#195](https://github.com/orcher-io/sdk-core/issues/195)) ([1ecd4ca](https://github.com/orcher-io/sdk-core/commit/1ecd4cad54721b2bd19ae4c9671e250f99288dc7))
+* read a run's task attempts, and judge heartbeats sent from task code ([#197](https://github.com/orcher-io/sdk-core/issues/197)) ([8de897b](https://github.com/orcher-io/sdk-core/commit/8de897bb5fd28b1dfc846d2cd007502369d5900a)), closes [#156](https://github.com/orcher-io/sdk-core/issues/156)
+* send each inline step's result as soon as it finishes ([#200](https://github.com/orcher-io/sdk-core/issues/200)) ([9a1ddd0](https://github.com/orcher-io/sdk-core/commit/9a1ddd0ea442747669fb467dbd1e1f0ef633f089))
+* **verify:** judge the long-activation and task-added-on-replay scenarios ([#198](https://github.com/orcher-io/sdk-core/issues/198)) ([26d4546](https://github.com/orcher-io/sdk-core/commit/26d454676da9bb1fe58080738ab883172b809189))
+
+
+### Documentation
+
+* **verify:** the SDKs run the contract scenarios through orcher-verify ([#199](https://github.com/orcher-io/sdk-core/issues/199)) ([e46dcf0](https://github.com/orcher-io/sdk-core/commit/e46dcf0042d34d59fb08e695bda853ba4ee8dc86))
+
 ## [0.23.5](https://github.com/orcher-io/sdk-core/compare/v0.23.4...v0.23.5) (2026-12-10)
 
 
