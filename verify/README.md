@@ -197,8 +197,9 @@ Every SDK's worker serves the same-named catalog (sdk-rust's
 
 `scenarios.json` here is the source of truth. It was copied byte for byte
 from the SDK contract suites' `contract/scenarios.json`, identical in
-sdk-rust, sdk-py and sdk-ts at the time (sdk-rust commit 7789f26), and the
-SDKs are to sync their copy from this one. It is built into the binary;
+sdk-rust, sdk-py and sdk-ts at the time (sdk-rust commit 7789f26), and was
+last brought level with them at sdk-rust commit 0a9b2d9. The SDKs are to
+sync their copy from this one. It is built into the binary;
 `--scenarios <file>` reads another.
 
 ### Running them

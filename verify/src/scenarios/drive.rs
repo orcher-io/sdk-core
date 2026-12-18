@@ -202,6 +202,14 @@ async fn check_heartbeat_details(
     Ok(())
 }
 
+/// What showed a held scenario's run had got to the replay to be held.
+enum Replayed {
+    /// Its first child completed.
+    Child,
+    /// It starts no child: every task it scheduled, this many, completed.
+    Tasks(usize),
+}
+
 /// How long a run waiting on nothing the engine describes is given to reach
 /// its wait, before an event scenario takes it as parked out of sight.
 const SETTLE: Duration = Duration::from_secs(3);
@@ -257,6 +265,7 @@ impl Engine<'_> {
             Kind::WorkflowIdReuse => self.workflow_id_reuse(scenario).await,
             Kind::NonDeterminismHeld => self.held(scenario).await,
             Kind::EngineRestart => self.engine_restart(scenario).await,
+            Kind::LongActivation => self.long_activation(scenario).await,
             Kind::CancelQueuedTask | Kind::WorkerCrash => {
                 unreachable!("harness_only covers it")
             }
@@ -787,23 +796,7 @@ impl Engine<'_> {
 
         let outcome = async {
             let first_child = format!("{key}-child-1");
-            let until = Instant::now() + self.deadline();
-            loop {
-                match self.workflows.get_workflow_status(&first_child, None).await {
-                    Ok(WorkflowStatus::Completed) => break,
-                    Ok(WorkflowStatus::Running) | Err(Error::WorkflowNotFound { .. })
-                        if Instant::now() < until =>
-                    {
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                    Ok(other) => {
-                        return Err(format!(
-                            "the child {first_child} ended {other:?}, not completed"
-                        ))
-                    }
-                    Err(e) => return Err(format!("the child {first_child} never completed: {e}")),
-                }
-            }
+            let by = self.replayed(&handle, &first_child).await?;
             tokio::time::sleep(Duration::from_millis(scenario.hold_ms.unwrap_or(5_000))).await;
 
             let status = handle
@@ -822,27 +815,171 @@ impl Engine<'_> {
                     "expected the run held {expected_status:?}, it is {status:?}{ended}"
                 ));
             }
-            let second_child = format!("{key}-child-2");
-            match self.workflows.get_workflow_status(&second_child, None).await {
-                Err(Error::WorkflowNotFound { .. }) => {}
-                Ok(status) => {
-                    return Err(format!(
-                        "a second child {second_child} was started ({status:?}): the replay was let through"
-                    ))
+            match by {
+                Replayed::Child => {
+                    let second_child = format!("{key}-child-2");
+                    match self.workflows.get_workflow_status(&second_child, None).await {
+                        Err(Error::WorkflowNotFound { .. }) => {}
+                        Ok(status) => {
+                            return Err(format!(
+                                "a second child {second_child} was started ({status:?}): the replay was let through"
+                            ))
+                        }
+                        Err(e) => return Err(format!("reading the child {second_child}: {e}")),
+                    }
+                    Ok(Outcome::PassedInPart(format!(
+                        "`expect.observed` ({}) is in the worker's process; judged instead by the \
+                         first child completing and no second child, `<key>-child-2`, starting. \
+                         That the worker replayed the run is not observed.",
+                        expect.observed
+                    )))
                 }
-                Err(e) => return Err(format!("reading the child {second_child}: {e}")),
+                Replayed::Tasks(before) => {
+                    let after = handle
+                        .task_executions()
+                        .await
+                        .map_err(|e| format!("reading the run's task executions: {e}"))?;
+                    if after.len() != before {
+                        let ran: Vec<String> = after
+                            .iter()
+                            .map(|t| format!("{} (attempt {}, {})", t.task_type, t.attempt, t.status))
+                            .collect();
+                        return Err(format!(
+                            "the run scheduled tasks after it was held, {before} before and {} \
+                             after: the replay was let through. Tasks: {}",
+                            after.len(),
+                            ran.join(", ")
+                        ));
+                    }
+                    Ok(Outcome::PassedInPart(format!(
+                        "`expect.observed` ({}) is in the worker's process; judged instead by the \
+                         run's tasks: every task it scheduled completed, and none was scheduled \
+                         while it was held. That the worker replayed the run is not observed.",
+                        expect.observed
+                    )))
+                }
             }
-            Ok(Outcome::PassedInPart(format!(
-                "`expect.observed` ({}) is in the worker's process; judged instead by the first \
-                 child completing and no second child, `<key>-child-2`, starting. That the worker \
-                 replayed the run is not observed.",
-                expect.observed
-            )))
         }
         .await;
 
         let _ = handle.terminate("orcher-verify: held run checked").await;
         outcome
+    }
+
+    /// Waits until the run has done the work its code does before the
+    /// replay that is to be held: the first child, `first_child`, has
+    /// completed, or, for a run that starts no child, every task the run
+    /// scheduled has completed and the run, still running, has had nothing
+    /// pending for a second. Says which, and for tasks how many there were.
+    async fn replayed(
+        &self,
+        handle: &WorkflowHandle,
+        first_child: &str,
+    ) -> Result<Replayed, String> {
+        let until = Instant::now() + self.deadline();
+        let mut quiet_since: Option<(Instant, usize)> = None;
+        loop {
+            match self.workflows.get_workflow_status(first_child, None).await {
+                Ok(WorkflowStatus::Completed) => return Ok(Replayed::Child),
+                Ok(WorkflowStatus::Running) | Err(Error::WorkflowNotFound { .. }) => {}
+                Ok(other) => {
+                    return Err(format!(
+                        "the child {first_child} ended {other:?}, not completed"
+                    ))
+                }
+                Err(e) => return Err(format!("reading the child {first_child}: {e}")),
+            }
+            let tasks = handle.task_executions().await.unwrap_or_default();
+            let description = handle.describe().await.ok();
+            let quiet = !tasks.is_empty()
+                && tasks.iter().all(|t| t.status == "completed")
+                && description
+                    .is_some_and(|d| d.status == WorkflowStatus::Running && d.pending_tasks == 0);
+            quiet_since = match (quiet, quiet_since) {
+                (false, _) => None,
+                (true, Some((since, n))) if n == tasks.len() => {
+                    if since.elapsed() >= Duration::from_secs(1) {
+                        return Ok(Replayed::Tasks(n));
+                    }
+                    Some((since, n))
+                }
+                (true, _) => Some((Instant::now(), tasks.len())),
+            };
+            if Instant::now() >= until {
+                return Err(format!(
+                    "the run never got to the replay: the child {first_child} never completed, \
+                     and its tasks never all completed with nothing pending"
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Start the workflow with `workflow_task_timeout_ms`, shorter than the
+    /// one activation its code runs in, and expect it to complete with the
+    /// result asked for, no sooner than its steps take one after another.
+    async fn long_activation(&self, scenario: &Scenario) -> Check {
+        let workflow = scenario
+            .workflow
+            .as_deref()
+            .ok_or("long activation scenario missing `workflow`")?;
+        let expect = scenario
+            .expect
+            .as_ref()
+            .ok_or("long activation scenario missing `expect`")?;
+        let task_timeout_ms = scenario
+            .workflow_task_timeout_ms
+            .ok_or("long activation scenario missing `workflow_task_timeout_ms`")?;
+        if expect.status != "completed" {
+            return Err(format!(
+                "unknown expected status '{}' for a long activation",
+                expect.status
+            ));
+        }
+
+        let key = fresh_key("verify");
+        let input = keyed(&scenario.input, &key);
+        let bytes = serde_json::to_vec(&input).expect("JSON encodes");
+        let opts = StartWorkflowOpts::new(
+            fresh_key("verify-long"),
+            workflow,
+            self.options.task_queue.clone(),
+            bytes,
+        )
+        .with_task_timeout(Duration::from_millis(task_timeout_ms));
+        let started_at = Instant::now();
+        let handle = self
+            .workflows
+            .start_workflow_with_options(opts)
+            .await
+            .map_err(|e| format!("starting workflow {workflow}: {e}"))?;
+        // A run handed out again each time its task timeout passes, every
+        // activation running the steps from the first, never completes.
+        let result = self
+            .result(&handle)
+            .await
+            .map_err(|e| format!("expected completion but got: {e}"))?;
+        if !result_matches(expect, &result) {
+            return Err(mismatch("result mismatch", &expect.result, &result));
+        }
+        let steps = scenario.input.get("steps").and_then(Value::as_u64);
+        let step_ms = scenario.input.get("step_ms").and_then(Value::as_u64);
+        if let (Some(steps), Some(step_ms)) = (steps, step_ms) {
+            let least = u128::from(steps * step_ms);
+            let took = started_at.elapsed().as_millis();
+            if took < least {
+                return Err(format!(
+                    "completed in {took}ms, sooner than its {steps} steps of {step_ms}ms one after \
+                     another: the steps did not run"
+                ));
+            }
+        }
+        Ok(Outcome::PassedInPart(format!(
+            "`expect.observed` ({}) is in the worker's process; judged instead by the run \
+             completing, with its result, after its task timeout ({task_timeout_ms}ms) had \
+             passed. That it took one activation, and ran each step once, is not observed.",
+            expect.observed
+        )))
     }
 
     /// Restart the engine with the restart command, then start a workflow

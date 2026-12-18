@@ -112,6 +112,10 @@ pub struct Scenario {
     /// "non_determinism_held"`.
     #[serde(default)]
     pub hold_ms: Option<u64>,
+    /// The task timeout the workflow is started with, for `kind:
+    /// "long_activation"`.
+    #[serde(default)]
+    pub workflow_task_timeout_ms: Option<u64>,
 }
 
 /// What a scenario expects.
@@ -214,6 +218,8 @@ pub enum Kind {
     NonDeterminismHeld,
     /// Restart the engine under the worker, then dispatch to it.
     EngineRestart,
+    /// A workflow whose one activation outlasts its task timeout completes.
+    LongActivation,
     /// A task that kills its worker process is retried on another.
     WorkerCrash,
 }
@@ -232,6 +238,7 @@ impl Kind {
             Some("workflow_id_reuse") => Kind::WorkflowIdReuse,
             Some("non_determinism_held") => Kind::NonDeterminismHeld,
             Some("engine_restart") => Kind::EngineRestart,
+            Some("long_activation") => Kind::LongActivation,
             Some("worker_crash") => Kind::WorkerCrash,
             Some(_) => return None,
         })
