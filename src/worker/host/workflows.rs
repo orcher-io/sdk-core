@@ -7,14 +7,23 @@
 //! ([`crate::kernel::resolve`]) and turns the answer back into
 //! commands on the way in ([`crate::kernel::execution_result`]).
 //! The language never sees the journal.
+//!
+//! While the code runs, the language may hand over the calls it has made so
+//! far ([`Workflows::checkpoint`]): the results of the inline steps among
+//! them are then sent to the engine at once, so a crash later in the
+//! activation does not run them again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use crate::kernel;
 use crate::proto::kernel::v1::{RunActivation, RunActivationResult};
+use crate::protocol::Command as BridgeCommand;
+use crate::state::replayer::JournalSteps;
+use crate::worker::drivers::StepResults;
 use crate::worker::{WorkflowWork, WorkflowWorkResult};
 use crate::{Error, Result};
+use orcher_proto::orcher::v1::JournalEntry;
 use tokio::sync::mpsc;
 
 /// An activation the language holds, and what its answer is sent with.
@@ -26,6 +35,20 @@ struct Held {
     run: kernel::RunBinding,
     task_token: Vec<u8>,
     stream_entry_id: Option<String>,
+    /// Where finished steps' results go ahead of the answer, and what they
+    /// are checked against first; `None` when they go with the answer only.
+    ahead: Option<Ahead>,
+}
+
+/// An activation's step results sent ahead of its answer.
+struct Ahead {
+    sink: StepResults,
+    /// The journal the activation was handed, until the first checkpoint
+    /// reads its steps.
+    journal: Vec<JournalEntry>,
+    steps: Option<JournalSteps>,
+    /// The steps whose results have been handed over to be sent.
+    sent: HashSet<String>,
 }
 
 /// The host's side of the workflow driver.
@@ -53,8 +76,14 @@ impl Workflows {
     /// The next activation, once there is one; `None` once the driver has
     /// stopped and handed over everything it took.
     pub(crate) async fn next(&self) -> Option<RunActivation> {
-        let work = self.work.lock().await.recv().await?;
+        let mut work = self.work.lock().await.recv().await?;
         let activation = kernel::resolve(&work.task, &self.namespace);
+        let ahead = work.step_results.take().map(|sink| Ahead {
+            sink,
+            journal: std::mem::take(&mut work.task.journal),
+            steps: None,
+            sent: HashSet::new(),
+        });
         self.held_activations().insert(
             activation.activation_id.clone(),
             Held {
@@ -63,6 +92,7 @@ impl Workflows {
                 run: kernel::RunBinding::of(&work.task),
                 task_token: work.task.task_token.clone(),
                 stream_entry_id: work.stream_entry_id.clone(),
+                ahead,
             },
         );
         Some(activation)
@@ -92,6 +122,70 @@ impl Workflows {
             })
             .await
             .map_err(|_| Error::WorkerError("the workflow driver has stopped".to_string()))
+    }
+
+    /// The calls the code has made so far in an activation it still runs, as
+    /// an answer carrying them (`commands`, in issue order). The results of
+    /// the inline steps among them not handed over before are sent to the
+    /// engine now, with a renewal of the activation's claim, so a crash later
+    /// in the activation does not run those steps again.
+    ///
+    /// Nothing is sent while the calls do not replay the run's history in
+    /// full, as the answer's would be checked: code still replaying it, or no
+    /// longer able to. Nor when the engine does not record results ahead of
+    /// an answer, or the activation's claim is not renewed: the answer then
+    /// carries them, as it always does.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Protocol`] for an activation the host does not hold, or calls
+    /// the kernel cannot read.
+    pub(crate) fn checkpoint(&self, progress: RunActivationResult) -> Result<()> {
+        let mut held = self.held_activations();
+        let Some(activation) = held.get_mut(&progress.activation_id) else {
+            return Err(Error::Protocol(
+                "no activation with this id is held: it was already answered, or the worker \
+                 stopped"
+                    .to_string(),
+            ));
+        };
+        let Some(ahead) = activation.ahead.as_mut() else {
+            return Ok(());
+        };
+        let so_far = kernel::execution_result(&activation.run, progress)?;
+        let unsent: Vec<BridgeCommand> = so_far
+            .commands
+            .iter()
+            .filter(|command| {
+                matches!(command, BridgeCommand::RecordStepResult(step)
+                    if !ahead.sent.contains(&step.step_name))
+            })
+            .cloned()
+            .collect();
+        if unsent.is_empty() {
+            return Ok(());
+        }
+        let journal = &ahead.journal;
+        let steps = ahead
+            .steps
+            .get_or_insert_with(|| JournalSteps::from_journal(journal));
+        if !steps.replayed_in_full(&so_far) || !steps.check_activation(&so_far).is_empty() {
+            return Ok(());
+        }
+        let names: Vec<String> = unsent
+            .iter()
+            .filter_map(|command| match command {
+                BridgeCommand::RecordStepResult(step) => Some(step.step_name.clone()),
+                _ => None,
+            })
+            .collect();
+        if ahead.sink.send(unsent) {
+            ahead.sent.extend(names);
+        } else {
+            // Not to be sent ahead after all: the answer carries them.
+            activation.ahead = None;
+        }
+        Ok(())
     }
 
     /// How many activations the language holds.

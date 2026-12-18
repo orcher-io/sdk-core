@@ -61,6 +61,11 @@ pub struct Script {
     pub deregistrations: Vec<DeregisterWorkerRequest>,
     /// The worker heartbeats that arrived, with the load each reported.
     pub worker_heartbeats: Vec<WorkerHeartbeatRequest>,
+    /// Renew activation claims, every checkpoint accepted; otherwise the
+    /// engine does not know the call.
+    pub renews_claims: bool,
+    /// The checkpoints that arrived, when it renews claims.
+    pub checkpoints: Vec<ActivationCheckpoint>,
 }
 
 #[derive(Clone, Default)]
@@ -151,14 +156,32 @@ impl WorkerService for Engine {
 impl ExecutionService for Engine {
     async fn checkpoint_workflow_execution(
         &self,
-        _: Request<orcher_proto::orcher::v1::CheckpointWorkflowExecutionRequest>,
+        request: Request<orcher_proto::orcher::v1::CheckpointWorkflowExecutionRequest>,
     ) -> std::result::Result<
         Response<orcher_proto::orcher::v1::CheckpointWorkflowExecutionResponse>,
         Status,
     > {
-        Err(Status::unimplemented(
-            "an engine that does not renew activation claims",
-        ))
+        let mut script = self.script();
+        if !script.renews_claims {
+            return Err(Status::unimplemented(
+                "an engine that does not renew activation claims",
+            ));
+        }
+        let checkpoints = request.into_inner().checkpoints;
+        let answers = checkpoints
+            .iter()
+            .map(|checkpoint| ActivationCheckpointAnswer {
+                workflow_id: checkpoint.workflow_id.clone(),
+                execution_id: checkpoint.execution_id.clone(),
+                stream_entry_id: checkpoint.stream_entry_id.clone(),
+                ..Default::default()
+            })
+            .collect();
+        script.checkpoints.extend(checkpoints);
+        Ok(Response::new(CheckpointWorkflowExecutionResponse {
+            answers,
+            ..Default::default()
+        }))
     }
     async fn record_task_heartbeats(
         &self,

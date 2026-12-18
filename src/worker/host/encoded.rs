@@ -56,6 +56,31 @@ impl EncodedHost {
         self.host.complete_activation(answer).await
     }
 
+    /// Hands over the calls the code has made so far in an activation it is
+    /// still running, an encoded `orcher.kernel.v1.RunActivationResult` for
+    /// the activation whose `commands` are every durable call made so far, in
+    /// issue order, as the answer will carry them. Call it when an inline
+    /// step (a `RecordValue`) finishes: its result is sent to the engine at
+    /// once, ahead of the answer, so a worker that crashes later in the
+    /// activation does not run the step again. Calls already handed over are
+    /// not sent twice, and the answer still carries every call.
+    ///
+    /// Nothing is sent, and nothing goes wrong, when the engine does not
+    /// record results ahead of the answer, or while the calls do not yet
+    /// replay the run's history in full: the answer carries them then, as it
+    /// always does. It does not wait for anything to be sent.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Protocol`](crate::Error::Protocol) for bytes that are not a
+    /// `RunActivationResult` or calls the kernel cannot read, or for an
+    /// activation the host does not hold (already answered, or the worker
+    /// stopped), and an error when it runs no workflows.
+    pub fn checkpoint_activation(&self, progress: &[u8]) -> Result<()> {
+        let progress = wire::activation_result(progress)?;
+        self.host.checkpoint_activation(progress)
+    }
+
     /// The next task to run, once there is one: an encoded
     /// `orcher.host.v1.TaskAssignment`. `None` once the worker has stopped
     /// and every task it took has been handed over, and at once for a worker

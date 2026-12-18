@@ -145,6 +145,17 @@ pub(crate) fn seal_workflow_completion(
     Ok(())
 }
 
+/// Seals the payloads `commands` carry, as a completion's are.
+pub(crate) fn seal_commands(with: Option<&PayloadSeal>, commands: &mut [Command]) -> Result<()> {
+    if with.is_none() {
+        return Ok(());
+    }
+    for command in commands {
+        seal_command(with, command)?;
+    }
+    Ok(())
+}
+
 /// Seals the payload one command carries.
 ///
 /// Every kind of command is named, the ones that carry no payload too, so a

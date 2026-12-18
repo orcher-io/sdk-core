@@ -32,6 +32,15 @@
 //! - anything else, the call failing among it: tried again with the next
 //!   renewal.
 //!
+//! A renewal also carries the results of the inline steps the activation
+//! has finished since the last one ([`ClaimRenewals::record_steps`]), so the
+//! engine records each as soon as it is done and a crash later in the
+//! activation does not run it again. A step's result makes its activation's
+//! renewal due at once. The results are sent again until a renewal carrying
+//! them is accepted, and dropped once the activation is being reported (the
+//! completion carries them) or is no longer renewed. Only an engine that says
+//! it records them (`checkpoint_commands_accepted` on the poll) is sent any.
+//!
 //! An engine from before renewals sends no claim term with the activation,
 //! and the activation is not renewed at all: the worker behaves as it did.
 //! One that has the term but not the call (`UNIMPLEMENTED`, a replica not yet
@@ -48,6 +57,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tonic::Code;
 
+use crate::protocol::Command as StepCommand;
 use crate::transport::channel::ChannelManager;
 use crate::worker::governor::Credits;
 use crate::worker::poll::completion::Caller;
@@ -65,6 +75,9 @@ const MAX_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most checkpoints one call carries; the engine takes no more.
 const MAX_CHECKPOINTS_PER_CALL: usize = 1000;
 
+/// The most step results one checkpoint carries; the rest go with the next.
+const MAX_STEPS_PER_CHECKPOINT: usize = 64;
+
 /// The longest a renewal waits for others due soon after it, to go in the
 /// same call. Never more than a quarter of its own interval.
 const MAX_LINGER: Duration = Duration::from_millis(200);
@@ -77,11 +90,15 @@ pub(crate) fn renewal_interval(term: Duration) -> Duration {
 }
 
 /// One activation's checkpoint, as sent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Checkpoint {
     pub(crate) workflow_id: String,
     pub(crate) run_id: String,
     pub(crate) stream_entry_id: String,
+    /// The results of steps the activation has finished, for the engine to
+    /// record now: `RecordStepResult` commands, in the order the code issued
+    /// them.
+    pub(crate) commands: Vec<StepCommand>,
 }
 
 /// Sends a batch of checkpoints and answers each with the code it was
@@ -133,6 +150,12 @@ struct Held {
     /// once renewals have stopped.
     next: Option<Instant>,
     state: State,
+    /// The engine records the step results a renewal carries.
+    takes_steps: bool,
+    /// Step results not yet accepted by the engine, oldest first.
+    steps: Vec<StepCommand>,
+    /// How many of `steps` the renewal being sent carries.
+    sending: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,8 +205,15 @@ impl ClaimRenewals {
     /// Renew the claim of the activation `token` names, whose claim the
     /// engine gave a term of `term`, from now until it is
     /// [`forget`](Self::forget)ten. Not renewed without a `stream_entry_id`,
-    /// which a checkpoint must carry.
-    pub(crate) fn hold(&self, token: Vec<u8>, checkpoint: Checkpoint, term: Duration) {
+    /// which a checkpoint must carry. `takes_steps`: the engine records the
+    /// step results a renewal carries.
+    pub(crate) fn hold(
+        &self,
+        token: Vec<u8>,
+        checkpoint: Checkpoint,
+        term: Duration,
+        takes_steps: bool,
+    ) {
         if checkpoint.stream_entry_id.is_empty() || self.inner.stopped.is_cancelled() {
             return;
         }
@@ -196,6 +226,9 @@ impl ClaimRenewals {
                 interval,
                 next: Some(Instant::now() + interval),
                 state: State::Renewing,
+                takes_steps,
+                steps: Vec::new(),
+                sending: 0,
             },
         );
         if !self
@@ -206,6 +239,31 @@ impl ClaimRenewals {
             tokio::spawn(renew_loop(Arc::clone(&self.inner)));
         }
         self.inner.planned.notify_one();
+    }
+
+    /// Send `steps`, the results of inline steps the activation `token` names
+    /// has finished, to the engine with a renewal made now. `false`, and
+    /// nothing sent, when they cannot be: the engine does not record them,
+    /// the activation is not renewed (no claim term, superseded, stopped), or
+    /// its answer is already being sent, which carries them.
+    pub(crate) fn record_steps(&self, token: &[u8], steps: Vec<StepCommand>) -> bool {
+        let mut held = self.inner.held.lock();
+        let Some(h) = held.get_mut(token) else {
+            return false;
+        };
+        if !h.takes_steps || h.state != State::Renewing {
+            return false;
+        }
+        if steps.is_empty() {
+            return true;
+        }
+        h.steps.extend(steps);
+        // Due now, unless a renewal is on its way: its answer plans the next.
+        if h.next.is_some() {
+            h.next = Some(Instant::now());
+            self.inner.planned.notify_one();
+        }
+        true
     }
 
     /// The driver is sending the language SDK's answer to the activation
@@ -219,6 +277,9 @@ impl ClaimRenewals {
                 if held.state == State::Renewing {
                     held.state = State::Reporting;
                 }
+                // The answer carries every step's result.
+                held.steps.clear();
+                held.sending = 0;
                 false
             }
             None => false,
@@ -282,7 +343,10 @@ async fn renew_loop(inner: Arc<Inner>) {
             for (token, h) in held.iter_mut() {
                 if h.next.is_some_and(|at| at <= now + linger) {
                     h.next = None;
-                    batch.push((token.clone(), h.checkpoint.clone(), h.interval));
+                    let mut checkpoint = h.checkpoint.clone();
+                    h.sending = h.steps.len().min(MAX_STEPS_PER_CHECKPOINT);
+                    checkpoint.commands = h.steps[..h.sending].to_vec();
+                    batch.push((token.clone(), checkpoint, h.interval));
                 }
             }
         }
@@ -327,11 +391,21 @@ async fn renew(inner: Arc<Inner>, batch: Vec<(Vec<u8>, Checkpoint, Duration)>, s
         let Some(h) = held.get_mut(token) else {
             continue;
         };
+        // The step results this renewal carried, recorded when it was
+        // accepted; any others are sent again.
+        let sent_steps = std::mem::take(&mut h.sending);
         match code {
             Code::Ok => {
                 inner.credits.renewed(token, sent_at, h.term);
+                let recorded = sent_steps.min(h.steps.len());
+                h.steps.drain(..recorded);
                 if matches!(h.state, State::Renewing | State::Reporting) {
-                    h.next = Some(sent_at + h.interval);
+                    // Results that came in meanwhile go at once.
+                    h.next = Some(if h.steps.is_empty() {
+                        sent_at + h.interval
+                    } else {
+                        Instant::now()
+                    });
                 }
             }
             Code::FailedPrecondition | Code::NotFound => {
@@ -390,6 +464,11 @@ async fn renew(inner: Arc<Inner>, batch: Vec<(Vec<u8>, Checkpoint, Duration)>, s
                     h.next = Some(sent_at + h.interval);
                 }
             }
+        }
+        // No longer renewed: the results wait for the answer, which carries
+        // them, or are given up on with the activation.
+        if !matches!(h.state, State::Renewing) {
+            h.steps.clear();
         }
     }
 }
@@ -472,6 +551,7 @@ mod tests {
             workflow_id: format!("wf-{run}"),
             run_id: run.to_string(),
             stream_entry_id: format!("act1.{run}"),
+            commands: Vec::new(),
         }
     }
 
@@ -508,8 +588,18 @@ mod tests {
         let start = Instant::now();
         spent(&credits, b"a", Duration::from_secs(30)).await;
         spent(&credits, b"b", Duration::from_secs(30)).await;
-        renewals.hold(b"a".to_vec(), checkpoint("a"), Duration::from_secs(30));
-        renewals.hold(b"b".to_vec(), checkpoint("b"), Duration::from_secs(30));
+        renewals.hold(
+            b"a".to_vec(),
+            checkpoint("a"),
+            Duration::from_secs(30),
+            false,
+        );
+        renewals.hold(
+            b"b".to_vec(),
+            checkpoint("b"),
+            Duration::from_secs(30),
+            false,
+        );
 
         tokio::time::sleep(Duration::from_secs(9)).await;
         assert!(fake.calls().is_empty(), "nothing is due before 10s");
@@ -534,9 +624,87 @@ mod tests {
             b"long".to_vec(),
             checkpoint("long"),
             Duration::from_secs(3600),
+            false,
         );
         tokio::time::sleep(Duration::from_secs(61)).await;
         assert_eq!(fake.calls().len(), 2);
+    }
+
+    fn step(name: &str) -> StepCommand {
+        StepCommand::RecordStepResult(crate::protocol::RecordStepResultCommand {
+            step_name: name.to_string(),
+            step_type: 0,
+            result: Vec::new(),
+            failure: None,
+            execution_attempt: 1,
+        })
+    }
+
+    fn steps_sent(batch: &[Checkpoint]) -> Vec<String> {
+        batch
+            .iter()
+            .flat_map(|c| &c.commands)
+            .filter_map(|c| match c {
+                StepCommand::RecordStepResult(a) => Some(a.step_name.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A finished step's result goes to the engine at once, with a renewal,
+    /// and only until a renewal carrying it is accepted: one that fails is
+    /// sent again with the next.
+    #[tokio::test(start_paused = true)]
+    async fn a_finished_step_is_sent_at_once_until_accepted() {
+        let term = Duration::from_secs(30);
+        let fake = Fake::new();
+        let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::new(Credits::new(1)));
+        renewals.hold(b"a".to_vec(), checkpoint("a"), term, true);
+
+        assert!(renewals.record_steps(b"a", vec![step("s1")]));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let calls = fake.calls();
+        assert_eq!(calls.len(), 1, "sent at once, not at 10s: {calls:?}");
+        assert_eq!(steps_sent(&calls[0].1), ["s1"]);
+
+        // Refused for now: sent again with the next renewal, which the next
+        // step's result makes due at once.
+        fake.then(Ok(Code::Unavailable));
+        assert!(renewals.record_steps(b"a", vec![step("s2")]));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(steps_sent(&fake.calls()[1].1), ["s2"]);
+        assert!(renewals.record_steps(b"a", vec![step("s3")]));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let calls = fake.calls();
+        assert_eq!(calls.len(), 3);
+        assert_eq!(steps_sent(&calls[2].1), ["s2", "s3"]);
+
+        // Accepted: the next renewal carries none.
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let calls = fake.calls();
+        assert!(calls.len() >= 4);
+        assert!(steps_sent(&calls[3].1).is_empty());
+    }
+
+    /// No step results are sent to an engine that does not record them, nor
+    /// once the activation's answer is being sent, which carries them.
+    #[tokio::test(start_paused = true)]
+    async fn steps_go_only_to_an_engine_that_records_them_before_the_answer() {
+        let term = Duration::from_secs(30);
+        let fake = Fake::new();
+        let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::new(Credits::new(1)));
+        renewals.hold(b"old".to_vec(), checkpoint("old"), term, false);
+        assert!(!renewals.record_steps(b"old", vec![step("s1")]));
+        assert!(!renewals.record_steps(b"unheld", vec![step("s1")]));
+
+        renewals.hold(b"a".to_vec(), checkpoint("a"), term, true);
+        assert!(!renewals.reporting(b"a"));
+        assert!(!renewals.record_steps(b"a", vec![step("s1")]));
+        tokio::time::sleep(Duration::from_secs(11)).await;
+        assert!(fake
+            .calls()
+            .iter()
+            .all(|(_, batch)| steps_sent(batch).is_empty()));
     }
 
     #[tokio::test(start_paused = true)]
@@ -546,7 +714,7 @@ mod tests {
         let credits = Arc::new(Credits::new(1));
         let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::clone(&credits));
         spent(&credits, b"a", term).await;
-        renewals.hold(b"a".to_vec(), checkpoint("a"), term);
+        renewals.hold(b"a".to_vec(), checkpoint("a"), term, false);
 
         // Renewed all along: the credit is held well past the first term.
         assert!(
@@ -577,7 +745,7 @@ mod tests {
         let credits = Arc::new(Credits::new(1));
         let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::clone(&credits));
         spent(&credits, b"a", term).await;
-        renewals.hold(b"a".to_vec(), checkpoint("a"), term);
+        renewals.hold(b"a".to_vec(), checkpoint("a"), term, false);
         tokio::time::timeout(term + SOON, credits.acquire())
             .await
             .expect("the claim lapsed with its term, and the credit with it");
@@ -596,7 +764,7 @@ mod tests {
         let credits = Arc::new(Credits::new(1));
         let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::clone(&credits));
         spent(&credits, b"a", term).await;
-        renewals.hold(b"a".to_vec(), checkpoint("a"), term);
+        renewals.hold(b"a".to_vec(), checkpoint("a"), term, false);
 
         // The first renewal finds the claim gone; nothing is renewed after.
         tokio::time::sleep(Duration::from_secs(1) + SOON).await;
@@ -630,7 +798,7 @@ mod tests {
         fake.then(Ok(Code::FailedPrecondition));
         let credits = Arc::new(Credits::new(1));
         let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::clone(&credits));
-        renewals.hold(b"a".to_vec(), checkpoint("a"), term);
+        renewals.hold(b"a".to_vec(), checkpoint("a"), term, false);
         // Answered before the first renewal; the renewal then finds the
         // answer applied.
         assert!(!renewals.reporting(b"a"));
@@ -650,7 +818,7 @@ mod tests {
         let credits = Arc::new(Credits::new(1));
         let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::clone(&credits));
         spent(&credits, b"a", term).await;
-        renewals.hold(b"a".to_vec(), checkpoint("a"), term);
+        renewals.hold(b"a".to_vec(), checkpoint("a"), term, false);
         // Its credit lapses with the term, as it did before renewals.
         tokio::time::timeout(term + SOON, credits.acquire())
             .await
@@ -665,7 +833,12 @@ mod tests {
         let fake = Fake::new();
         fake.then(Ok(Code::DeadlineExceeded));
         let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::new(Credits::new(1)));
-        renewals.hold(b"a".to_vec(), checkpoint("a"), Duration::from_secs(3));
+        renewals.hold(
+            b"a".to_vec(),
+            checkpoint("a"),
+            Duration::from_secs(3),
+            false,
+        );
         tokio::time::sleep(Duration::from_secs(30)).await;
         assert_eq!(fake.calls().len(), 1);
         assert!(!renewals.reporting(b"a"), "its answer is still sent");
@@ -682,6 +855,7 @@ mod tests {
                 ..checkpoint("a")
             },
             Duration::from_secs(3),
+            false,
         );
         tokio::time::sleep(Duration::from_secs(30)).await;
         assert!(fake.calls().is_empty());
@@ -692,7 +866,12 @@ mod tests {
     async fn nothing_is_renewed_once_the_driver_stops() {
         let fake = Fake::new();
         let renewals = ClaimRenewals::with_sender(fake.clone(), Arc::new(Credits::new(1)));
-        renewals.hold(b"a".to_vec(), checkpoint("a"), Duration::from_secs(3));
+        renewals.hold(
+            b"a".to_vec(),
+            checkpoint("a"),
+            Duration::from_secs(3),
+            false,
+        );
         renewals.stop_all();
         tokio::time::sleep(Duration::from_secs(30)).await;
         assert!(fake.calls().is_empty());

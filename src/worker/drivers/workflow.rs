@@ -229,6 +229,27 @@ pub struct WorkflowWork {
     ///
     /// Hand it back unchanged in [`WorkflowWorkResult::stream_entry_id`].
     pub stream_entry_id: Option<String>,
+
+    /// Where the results of inline steps the activation finishes go ahead of
+    /// its answer, to be recorded at once.
+    pub(crate) step_results: Option<StepResults>,
+}
+
+/// Sends the results of the inline steps an activation has finished to the
+/// engine with its next claim renewal, made at once: see
+/// [`ClaimRenewals::record_steps`].
+#[derive(Clone, Debug)]
+pub(crate) struct StepResults {
+    renewals: ClaimRenewals,
+    token: Vec<u8>,
+}
+
+impl StepResults {
+    /// Send `steps`, `RecordStepResult` commands for steps the activation
+    /// has finished. `false` when they cannot be sent ahead of its answer.
+    pub(crate) fn send(&self, steps: Vec<crate::protocol::Command>) -> bool {
+        self.renewals.record_steps(&self.token, steps)
+    }
 }
 
 /// The result of a workflow activation, sent back by the language SDK.
@@ -957,9 +978,14 @@ impl WorkflowDriver {
                 },
             );
 
+        let step_results = Some(StepResults {
+            renewals: self.renewals.clone(),
+            token: token.clone(),
+        });
         let work = WorkflowWork {
             task,
             stream_entry_id,
+            step_results,
         };
 
         if room.send(work).is_closed() {

@@ -11,7 +11,7 @@ use crate::worker::claim_renewal::Checkpoint;
 use crate::worker::poll::completion::{note_connection_failure, Caller};
 use orcher_proto::orcher::v1::{
     execution_service_client::ExecutionServiceClient, ActivationCheckpoint,
-    CheckpointWorkflowExecutionRequest, PollWorkflowExecutionResponse,
+    CheckpointWorkflowExecutionRequest, Command, PollWorkflowExecutionResponse,
 };
 
 /// The term of the claim on the activation `response` carries, when the
@@ -48,6 +48,7 @@ pub(crate) async fn send(
         checkpoints: batch
             .into_iter()
             .map(|checkpoint| ActivationCheckpoint {
+                commands: step_results(caller, &checkpoint.workflow_id, checkpoint.commands),
                 workflow_id: checkpoint.workflow_id,
                 execution_id: checkpoint.run_id,
                 stream_entry_id: checkpoint.stream_entry_id,
@@ -99,6 +100,37 @@ pub(crate) async fn send(
                 );
             }
             Err(status.code())
+        }
+    }
+}
+
+/// A checkpoint's step results as the engine takes them, their payloads
+/// sealed as the completion's are. None when they cannot be converted or
+/// sealed: never sent unsealed, they go with the completion, which reports
+/// the failure.
+fn step_results(
+    caller: &Caller,
+    workflow_id: &str,
+    steps: Vec<crate::protocol::Command>,
+) -> Vec<Command> {
+    if steps.is_empty() {
+        return Vec::new();
+    }
+    // A step result names no task queue: none is needed to convert one.
+    let converted =
+        crate::wire::engine::commands(steps, "", &caller.namespace).and_then(|mut commands| {
+            crate::wire::seal::seal_commands(caller.payload_seal.as_ref(), &mut commands)
+                .map(|()| commands)
+        });
+    match converted {
+        Ok(commands) => commands,
+        Err(error) => {
+            tracing::debug!(
+                workflow_id = %workflow_id,
+                error = %error,
+                "Step results not sent ahead: they could not be converted or sealed"
+            );
+            Vec::new()
         }
     }
 }

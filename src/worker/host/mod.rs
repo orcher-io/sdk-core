@@ -413,6 +413,17 @@ impl Host {
         }
     }
 
+    /// The calls the code has made so far in an activation it is still
+    /// running; see [`EncodedHost::checkpoint_activation`].
+    pub(crate) fn checkpoint_activation(&self, progress: RunActivationResult) -> Result<()> {
+        match &self.inner.workflows {
+            Some(workflows) => workflows.checkpoint(progress),
+            None => Err(Error::Configuration(
+                "the worker runs no workflows".to_string(),
+            )),
+        }
+    }
+
     /// The next task to run, once there is one. `None` once the worker has
     /// stopped and every task it took has been handed over, and at once for
     /// a worker that runs no tasks.
