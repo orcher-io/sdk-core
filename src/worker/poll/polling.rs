@@ -27,8 +27,9 @@ fn activation_lapse(claim_term: Option<Duration>) -> Duration {
 }
 
 /// An activation a poll brought, with the term of its claim when the engine
-/// sent one (see [`crate::worker::claim_renewal`]).
-type Polled = (WorkflowExecutionTask, Option<Duration>);
+/// sent one (see [`crate::worker::claim_renewal`]), and whether the engine
+/// records the step results a renewal carries.
+type Polled = (WorkflowExecutionTask, Option<Duration>, bool);
 
 /// How long the engine waits for an actor operation's result before it
 /// fails the call: it waits from when it queued the operation, so by this
@@ -710,7 +711,7 @@ impl WorkflowExecutionPoller {
                     let mut in_hand = in_hand.into_iter();
                     let mut tasks = tasks.into_iter();
                     let mut stopped = false;
-                    while let Some((task, claim_term)) = tasks.next() {
+                    while let Some((task, claim_term, takes_steps)) = tasks.next() {
                         tracing::info!(
                             task_queue = %self.config.task_queue,
                             workflow_id = %task.client_workflow_id,
@@ -739,8 +740,10 @@ impl WorkflowExecutionPoller {
                                         .stream_entry_id
                                         .clone()
                                         .unwrap_or_default(),
+                                    commands: Vec::new(),
                                 },
                                 term,
+                                takes_steps,
                             );
                         }
                         if let Err(mpsc::error::SendError(task)) = self.task_sender.send(task).await
@@ -756,7 +759,8 @@ impl WorkflowExecutionPoller {
                             // poll immediately. An engine that cannot take
                             // them back holds them until their claim timeout,
                             // hence the warning.
-                            for task in std::iter::once(task).chain(tasks.by_ref().map(|(t, _)| t))
+                            for task in
+                                std::iter::once(task).chain(tasks.by_ref().map(|(t, _, _)| t))
                             {
                                 tracing::warn!(
                                     task_queue = %self.config.task_queue,
@@ -1141,7 +1145,12 @@ impl WorkflowExecutionPoller {
         }
         crate::worker::record::activation(&response);
         let claim_term = crate::wire::checkpoint::claim_term(&response);
-        Some((WorkflowExecutionTask::from(response), claim_term))
+        let takes_steps = response.checkpoint_commands_accepted;
+        Some((
+            WorkflowExecutionTask::from(response),
+            claim_term,
+            takes_steps,
+        ))
     }
 
     /// Say that `response` carries a payload this worker cannot open, and

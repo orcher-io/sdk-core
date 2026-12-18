@@ -42,6 +42,7 @@ pub use needed::{NeededDrivers, BUILT_IN_TASK_TYPES, SESSION_COMPLETE_TASK, SESS
 pub use registration::WorkerRegistrationDriver;
 pub(crate) use task::proto_task_to_task_work;
 pub use task::{SessionQueueChange, TaskDriver, TaskDriverConfig, TaskWork, TaskWorkResult};
+pub(crate) use workflow::StepResults;
 pub use workflow::{WorkflowDriver, WorkflowDriverConfig, WorkflowWork, WorkflowWorkResult};
 
 /// A handle that stops a running [`WorkflowDriver`], [`TaskDriver`] or

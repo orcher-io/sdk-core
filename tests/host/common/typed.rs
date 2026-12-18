@@ -33,6 +33,10 @@ impl Typed {
         self.0.complete_activation(&answer.encode_to_vec()).await
     }
 
+    pub fn checkpoint_activation(&self, progress: RunActivationResult) -> Result<()> {
+        self.0.checkpoint_activation(&progress.encode_to_vec())
+    }
+
     pub async fn next_task(&self) -> Option<TaskAssignment> {
         let bytes = self.0.next_task().await?;
         Some(TaskAssignment::decode(bytes.as_slice()).expect("the host sends a TaskAssignment"))

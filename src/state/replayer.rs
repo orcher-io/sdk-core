@@ -541,6 +541,28 @@ impl JournalSteps {
         None
     }
 
+    /// Every step the journal recorded is among the steps `result` reached or
+    /// issued: the code has replayed its history in full and runs past it.
+    /// `false` for a result that does not say which steps it reached.
+    pub(crate) fn replayed_in_full(&self, result: &ExecutionResult) -> bool {
+        let Some(reached) = result.reached_steps.as_deref() else {
+            return false;
+        };
+        let issued: Vec<Step> = result
+            .commands
+            .iter()
+            .filter_map(Step::from_command)
+            .collect();
+        let consumed: HashSet<&str> = reached
+            .iter()
+            .map(String::as_str)
+            .chain(issued.iter().map(|step| step.id.as_str()))
+            .collect();
+        self.recorded
+            .iter()
+            .all(|step| consumed.contains(step.id.as_str()))
+    }
+
     /// A recorded step the code did not reach, in an activation that issues
     /// new work or ends the workflow.
     fn left_behind(&self, result: &ExecutionResult) -> Option<DeterminismViolation> {

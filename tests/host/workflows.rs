@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use crate::common::{activation, Engine};
 use orcher_proto::kernel::v1::{
-    command, resolution, run_activation_result, Command, Commands, Failure, ProtocolError,
-    RunActivationResult, RunTask, StartChild, StepIdScheme,
+    command, outcome, resolution, run_activation_result, Command, Commands, End, Failure, Outcome,
+    Payload, ProtocolError, RecordValue, RunActivationResult, RunTask, StartChild, StepIdScheme,
 };
 use orcher_proto::orcher::v1::command::Attributes;
 use orcher_sdk_core::{Host, HostConfig, Registrations};
@@ -394,5 +394,191 @@ async fn a_worker_reporting_no_scheme_runs_as_before() {
     assert_eq!(started.step_ids, StepIdScheme::Unspecified as i32);
     assert!(started.random_seed.is_empty());
     assert!(started.history_lineage.is_empty());
+    host.shutdown().await;
+}
+
+// ── Step results sent ahead of the answer ───────────────────────────────────
+
+/// An inline step's call, finished with `value`.
+fn recorded(seq: u64, value: &str) -> Command {
+    Command {
+        seq,
+        what: Some(command::What::RecordValue(RecordValue {
+            outcome: Some(Outcome {
+                result: Some(outcome::Result::Value(Payload {
+                    data: value.as_bytes().to_vec(),
+                    ..Default::default()
+                })),
+                end: End::Completed as i32,
+                attempts: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
+fn so_far(activation_id: &[u8], commands: Vec<Command>) -> RunActivationResult {
+    RunActivationResult {
+        activation_id: activation_id.to_vec(),
+        outcome: Some(run_activation_result::Outcome::Commands(Commands {
+            commands,
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
+/// A fresh run under the kernel's scheme whose claim the engine renews, and
+/// records step results on, when `takes_steps`.
+async fn renewed_worker(engine: &Engine, takes_steps: bool) -> Host {
+    let mut fresh = activation("act-1");
+    fresh.journal.truncate(1);
+    fresh.step_ids = StepIdScheme::Kernel as i32;
+    fresh.history_lineage = "lineage-1".into();
+    fresh.claim_term = Some(orcher_proto::prost_types::Duration {
+        seconds: 30,
+        nanos: 0,
+    });
+    fresh.checkpoint_commands_accepted = takes_steps;
+    engine.script().renews_claims = true;
+    engine.script().activations.push_back(fresh);
+    let addr = engine.serve().await;
+    Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_step_ids([orcher_sdk_core::StepIdScheme::Kernel]),
+        Registrations::new(["checkout"], [] as [&str; 0], [] as [&str; 0]),
+    )
+    .await
+    .unwrap()
+}
+
+/// The step results each checkpoint carried, by step, in order.
+fn steps_sent(engine: &Engine) -> Vec<Vec<String>> {
+    engine
+        .script()
+        .checkpoints
+        .iter()
+        .filter(|checkpoint| !checkpoint.commands.is_empty())
+        .map(|checkpoint| {
+            checkpoint
+                .commands
+                .iter()
+                .map(|command| match &command.attributes {
+                    Some(Attributes::RecordStepResult(step)) => step.step_name.clone(),
+                    other => panic!("not a step result: {other:?}"),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Each inline step's result reaches the engine as soon as the language
+/// hands over the calls so far, once, with the activation's claim renewal;
+/// the answer still carries every one.
+#[tokio::test]
+async fn a_finished_step_reaches_the_engine_before_the_answer() {
+    let engine = Engine::default();
+    let host = renewed_worker(&engine, true).await;
+    let run = host.typed().next_activation().await.expect("an activation");
+
+    host.typed()
+        .checkpoint_activation(so_far(&run.activation_id, vec![recorded(0, "1")]))
+        .unwrap();
+    eventually("the first step sent", || steps_sent(&engine).len() == 1).await;
+    host.typed()
+        .checkpoint_activation(so_far(
+            &run.activation_id,
+            vec![recorded(0, "1"), recorded(1, "2")],
+        ))
+        .unwrap();
+    eventually("the second step sent", || steps_sent(&engine).len() == 2).await;
+    let sent = steps_sent(&engine);
+    assert_eq!(sent[0].len(), 1);
+    assert_eq!(sent[1].len(), 1, "the first is not sent again: {sent:?}");
+    assert_ne!(sent[0], sent[1]);
+
+    host.typed()
+        .complete_activation(so_far(
+            &run.activation_id,
+            vec![recorded(0, "1"), recorded(1, "2")],
+        ))
+        .await
+        .unwrap();
+    eventually("the completion", || {
+        !engine.script().workflow_completions.is_empty()
+    })
+    .await;
+    let completion = engine.script().workflow_completions[0].clone();
+    let answered: Vec<String> = completion
+        .commands
+        .iter()
+        .filter_map(|command| match &command.attributes {
+            Some(Attributes::RecordStepResult(step)) => Some(step.step_name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answered, [sent[0][0].clone(), sent[1][0].clone()]);
+    host.shutdown().await;
+}
+
+/// An engine that does not record step results ahead of the answer is sent
+/// none: the calls handed over are taken, and the answer carries them.
+#[tokio::test]
+async fn no_step_is_sent_ahead_to_an_engine_that_does_not_record_it() {
+    let engine = Engine::default();
+    let host = renewed_worker(&engine, false).await;
+    let run = host.typed().next_activation().await.expect("an activation");
+
+    host.typed()
+        .checkpoint_activation(so_far(&run.activation_id, vec![recorded(0, "1")]))
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(steps_sent(&engine).is_empty());
+    assert!(host
+        .typed()
+        .checkpoint_activation(so_far(b"no-such-activation", vec![]))
+        .is_err());
+    host.shutdown().await;
+}
+
+/// Calls that do not yet replay the run's history send nothing ahead: a
+/// recorded step the code has not reached may still turn out to disagree.
+#[tokio::test]
+async fn no_step_is_sent_ahead_while_history_is_still_replaying() {
+    let engine = Engine::default();
+    let mut replaying = activation("act-1");
+    replaying.claim_term = Some(orcher_proto::prost_types::Duration {
+        seconds: 30,
+        nanos: 0,
+    });
+    replaying.checkpoint_commands_accepted = true;
+    engine.script().renews_claims = true;
+    engine.script().activations.push_back(replaying);
+    let host = workflow_worker(&engine).await;
+    let run = host.typed().next_activation().await.expect("an activation");
+
+    // charge_0 is recorded, and the code has not reached it.
+    let mut early = recorded(0, "1");
+    early.step_id = "note_0".into();
+    host.typed()
+        .checkpoint_activation(so_far(&run.activation_id, vec![early]))
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(steps_sent(&engine).is_empty());
+
+    // Past it: sent.
+    let mut after = recorded(1, "1");
+    after.step_id = "note_1".into();
+    host.typed()
+        .checkpoint_activation(so_far(
+            &run.activation_id,
+            vec![call(0, true, "charge_0", "charge"), after],
+        ))
+        .unwrap();
+    eventually("the step sent", || steps_sent(&engine).len() == 1).await;
+    assert_eq!(steps_sent(&engine), [["note_1"]]);
     host.shutdown().await;
 }
