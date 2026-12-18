@@ -22,7 +22,9 @@ use orcher_sdk_core::{
 };
 use serde_json::Value;
 
-use super::{result_matches, within_bounds, Kind, Outcome, Scenario, Summary, Verdict};
+use super::{
+    json_matches, result_matches, within_bounds, Kind, Outcome, Scenario, Summary, Verdict,
+};
 
 /// Where and how to run the scenarios.
 #[derive(Debug, Clone)]
@@ -155,6 +157,50 @@ fn mismatch(what: &str, expected: &Value, actual: &Value) -> String {
 
 /// A check's result: `Err` says what failed.
 type Check = Result<Outcome, String>;
+
+/// Matches the details of the last heartbeat each task type's code sent, as
+/// the engine recorded them, against `expected` (task type to JSON). Judged
+/// on the last attempt of each type the run scheduled.
+async fn check_heartbeat_details(
+    handle: &WorkflowHandle,
+    expected: &std::collections::HashMap<String, Value>,
+) -> Result<(), String> {
+    if expected.is_empty() {
+        return Ok(());
+    }
+    let tasks = handle
+        .task_executions()
+        .await
+        .map_err(|e| format!("reading the run's task executions: {e}"))?;
+    let mut task_types: Vec<&String> = expected.keys().collect();
+    task_types.sort();
+    for task_type in task_types {
+        let wanted = &expected[task_type];
+        let last = tasks
+            .iter()
+            .filter(|t| &t.task_type == task_type)
+            .max_by_key(|t| t.attempt)
+            .ok_or_else(|| format!("the run scheduled no task of type {task_type}"))?;
+        let recorded = last.heartbeat_details.as_deref().ok_or_else(|| {
+            format!(
+                "task {task_type} (attempt {}) has no heartbeat details recorded: \
+                 its code's heartbeats did not carry them to the engine",
+                last.attempt
+            )
+        })?;
+        let actual: Value = serde_json::from_str(recorded).map_err(|e| {
+            format!("task {task_type}'s heartbeat details are not JSON ({e}): {recorded}")
+        })?;
+        if !json_matches(wanted, &actual) {
+            return Err(mismatch(
+                &format!("task {task_type}'s heartbeat details mismatch"),
+                wanted,
+                &actual,
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// How long a run waiting on nothing the engine describes is given to reach
 /// its wait, before an event scenario takes it as parked out of sight.
@@ -300,11 +346,11 @@ impl Engine<'_> {
                 // A durable timer must wait, and not far longer than asked.
                 let elapsed_ms = started_at.elapsed().as_millis();
                 expect.check_elapsed_bounds(elapsed_ms)?;
-                if result_matches(expect, &result) {
-                    Ok(Outcome::Passed)
-                } else {
-                    Err(mismatch("result mismatch", &expect.result, &result))
+                if !result_matches(expect, &result) {
+                    return Err(mismatch("result mismatch", &expect.result, &result));
                 }
+                check_heartbeat_details(&handle, &expect.task_heartbeat_details).await?;
+                Ok(Outcome::Passed)
             }
             ("completed", Err(e)) => Err(format!("expected completion but workflow failed: {e}")),
             ("failed", Err(e)) => {

@@ -310,6 +310,41 @@ pub struct WorkflowExecutionDescription {
     pub execution_config: Option<WorkflowExecutionConfig>,
 }
 
+/// One attempt of a task a workflow scheduled, as the engine records it.
+///
+/// Returned by `WorkflowHandle::task_executions()`, one per attempt: a task
+/// retried twice appears three times.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct TaskExecutionInfo {
+    /// The task's id within its run
+    pub task_id: String,
+    /// Task type name
+    pub task_type: String,
+    /// Task queue it was scheduled on
+    pub task_queue: String,
+    /// `scheduled`, `started`, `completed`, `failed` or `timed_out`, as the
+    /// engine names it
+    pub status: String,
+    /// Which attempt this is, from 1
+    pub attempt: i32,
+    /// When it was scheduled
+    pub scheduled_at: Option<SystemTime>,
+    /// When a worker started it
+    pub started_at: Option<SystemTime>,
+    /// When it ended
+    pub completed_at: Option<SystemTime>,
+    /// The error type it failed with, if it failed
+    pub error_type: String,
+    /// The error message it failed with, if it failed
+    pub error_message: String,
+    /// The details of the last heartbeat the attempt's code sent, as text,
+    /// or `None` if it sent none. The engine hands them back as UTF-8, so
+    /// details a payload codec sealed do not come back intact.
+    pub heartbeat_details: Option<String>,
+}
+
 /// Identifies the parent of a child workflow.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

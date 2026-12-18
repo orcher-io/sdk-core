@@ -145,6 +145,12 @@ pub struct Expect {
     /// What the worker observed in its own process.
     #[serde(default)]
     pub observed: Value,
+    /// The details of the last heartbeat a task's code sent, by task type,
+    /// as the engine records them once the workflow has ended: the details
+    /// must be JSON and match structurally ([`json_matches`]). Judged on the
+    /// last attempt of that type.
+    #[serde(default)]
+    pub task_heartbeat_details: HashMap<String, Value>,
 }
 
 impl Expect {

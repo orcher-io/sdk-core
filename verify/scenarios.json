@@ -1,5 +1,5 @@
 {
-  "$comment": "Cross-SDK contract scenarios. Language-agnostic contract: every SDK ships a worker implementing the same-named workflow catalog, and each workflow returns a JSON result describing the durable behavior it observed. The harness starts each workflow with `input`, waits for a terminal state, and asserts `expect` (terminal status + returned result). Result matching is structural \u2014 a scenario asserts only the fields it lists, so SDK-specific extras (e.g. Rust exposes a task `attempts` count that Python's TaskError does not) are ignored. A scenario whose `expect.result_exact` is true asserts the whole result instead: equal JSON with no extra fields, where a boolean never equals a number. Scenarios with `kind: \"actor\"` instead invoke operations on a same-named actor from the catalog: each step fires `parallel` concurrent invocations against a fresh per-run key and asserts every invocation's JSON result against `expect_each`. Keep this file in sync across SDK repos.",
+  "$comment": "Cross-SDK contract scenarios. Language-agnostic contract: every SDK ships a worker implementing the same-named workflow catalog, and each workflow returns a JSON result describing the durable behavior it observed. The harness starts each workflow with `input`, waits for a terminal state, and asserts `expect` (terminal status + returned result). Result matching is structural \u2014 a scenario asserts only the fields it lists, so SDK-specific extras (e.g. Rust exposes a task `attempts` count that Python's TaskError does not) are ignored. A scenario whose `expect.result_exact` is true asserts the whole result instead: equal JSON with no extra fields, where a boolean never equals a number. A scenario's `expect.task_heartbeat_details` (task type to JSON) is matched structurally against the details of the last heartbeat that type's code sent, as the engine records them once the run has ended. Scenarios with `kind: \"actor\"` instead invoke operations on a same-named actor from the catalog: each step fires `parallel` concurrent invocations against a fresh per-run key and asserts every invocation's JSON result against `expect_each`. Keep this file in sync across SDK repos.",
   "version": 1,
   "scenarios": [
     {
@@ -408,6 +408,46 @@
           "runs": 1,
           "heartbeat_timeout_given": true,
           "outlived_heartbeat_timeout": true
+        }
+      }
+    },
+    {
+      "id": "task-heartbeats-from-its-own-code",
+      "description": "A workflow runs a task under a 2-second heartbeat timeout; the task's code calls heartbeat with details once a second, `beats` times, and so runs well past the timeout, then reports how many of its heartbeat calls succeeded. Guards the heartbeat call a task's code makes, which no other scenario reaches: the heartbeat scenarios above rely on the worker's own heartbeats, and cancellation reaches tasks through task_cancelled, so an SDK whose heartbeat call failed, threw, or cancelled the task passed them all. The worker's own heartbeats also keep the task alive here, so a call that silently does nothing still passes; `task-heartbeat-details-recorded` catches that. The task counts its runs in the worker process: a heartbeat that cancelled the task, or let the attempt time out, shows as a second run or a failure.",
+      "workflow": "heartbeat_from_code",
+      "input": {
+        "beats": 4,
+        "interval_ms": 1000
+      },
+      "expect": {
+        "status": "completed",
+        "min_elapsed_ms": 4000,
+        "result": {
+          "runs": 1,
+          "beats_sent": 4,
+          "heartbeat_timeout_secs": 2
+        }
+      }
+    },
+    {
+      "id": "task-heartbeat-details-recorded",
+      "description": "The same workflow as `task-heartbeats-from-its-own-code`: the task's code heartbeats `{\"done\": i, \"of\": beats}` once a second and returns a second after the last one. Once the run has ended, the engine's record of the task (GetTaskExecutions) must hold the last details the code sent, as JSON. Guards the details' path from the task's code to the engine: dropped, sent as something other than the value's JSON, or overwritten by the worker's own heartbeats, each fails here. The second after the last heartbeat is longer than the worker's heartbeat interval for a 2-second timeout, so the last details are sent before the task ends.",
+      "workflow": "heartbeat_from_code",
+      "input": {
+        "beats": 3,
+        "interval_ms": 1000
+      },
+      "expect": {
+        "status": "completed",
+        "result": {
+          "runs": 1,
+          "beats_sent": 3
+        },
+        "task_heartbeat_details": {
+          "report_progress": {
+            "done": 3,
+            "of": 3
+          }
         }
       }
     },

@@ -144,8 +144,8 @@ pub use payload::{Payload, Payloads};
 // Shared vocabulary.
 pub use types::{
     ListWorkflowsOptions, ListWorkflowsSortOrder, Namespace, SearchWorkflowsOptions, StepIdScheme,
-    WorkflowExecution, WorkflowExecutionDescription, WorkflowExecutionInfo, WorkflowIdReusePolicy,
-    WorkflowListPage, WorkflowRetryPolicy, WorkflowStatus,
+    TaskExecutionInfo, WorkflowExecution, WorkflowExecutionDescription, WorkflowExecutionInfo,
+    WorkflowIdReusePolicy, WorkflowListPage, WorkflowRetryPolicy, WorkflowStatus,
 };
 
 // What workflow code produces, as the kernel hands it to the worker.

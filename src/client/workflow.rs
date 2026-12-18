@@ -13,15 +13,17 @@ use crate::client::connection::{ClientChannel, Connection};
 use crate::error::{Error, Result};
 use crate::payload::seal::{open, seal};
 use crate::types::{
-    ListWorkflowsOptions, SearchWorkflowsOptions, WorkflowExecution, WorkflowExecutionDescription,
-    WorkflowIdReusePolicy, WorkflowListPage, WorkflowRetryPolicy, WorkflowStatus,
+    ListWorkflowsOptions, SearchWorkflowsOptions, TaskExecutionInfo, WorkflowExecution,
+    WorkflowExecutionDescription, WorkflowIdReusePolicy, WorkflowListPage, WorkflowRetryPolicy,
+    WorkflowStatus,
 };
 use orcher_proto::orcher::v1::{
     query_service_client::QueryServiceClient, update_workflow_response,
     workflow_service_client::WorkflowServiceClient, CancelWorkflowRequest,
-    DescribeWorkflowExecutionRequest, GetWorkflowResultRequest, GetWorkflowStatusRequest,
-    ListWorkflowsRequest, QueryWorkflowRequest, ResetWorkflowRequest, SearchWorkflowsRequest,
-    SendEventRequest, StartWorkflowRequest, TerminateWorkflowRequest, UpdateWorkflowRequest,
+    DescribeWorkflowExecutionRequest, GetTaskExecutionsRequest, GetWorkflowResultRequest,
+    GetWorkflowStatusRequest, ListWorkflowsRequest, QueryWorkflowRequest, ResetWorkflowRequest,
+    SearchWorkflowsRequest, SendEventRequest, StartWorkflowRequest, TerminateWorkflowRequest,
+    UpdateWorkflowRequest,
 };
 use tracing::debug;
 
@@ -907,6 +909,51 @@ impl WorkflowClient {
         WorkflowExecutionDescription::from_proto(response.into_inner())
     }
 
+    /// Returns every attempt of every task the workflow scheduled, as the
+    /// engine records them: status, attempt, error, and the details of the
+    /// last heartbeat each attempt's code sent.
+    ///
+    /// # Arguments
+    ///
+    /// * `workflow_id` - ID of the workflow
+    /// * `run_id` - Optional run ID
+    pub async fn task_executions(
+        &self,
+        workflow_id: impl Into<String>,
+        run_id: Option<String>,
+    ) -> Result<Vec<TaskExecutionInfo>> {
+        let workflow_id: String = workflow_id.into();
+        let execution_id = run_id.unwrap_or_default();
+        let mut tasks = Vec::new();
+        let mut next_page_token = Vec::new();
+        loop {
+            let request = GetTaskExecutionsRequest {
+                namespace: self.namespace.clone(),
+                workflow_id: workflow_id.clone(),
+                execution_id: execution_id.clone(),
+                next_page_token,
+                ..Default::default()
+            };
+            let response = self
+                .query_client
+                .clone()
+                .get_task_executions(self.call(request))
+                .await
+                .map_err(|s| crate::wire::status::for_workflow(s, &workflow_id))?
+                .into_inner();
+            tasks.extend(
+                response
+                    .tasks
+                    .into_iter()
+                    .map(TaskExecutionInfo::from_proto),
+            );
+            if response.next_page_token.is_empty() {
+                return Ok(tasks);
+            }
+            next_page_token = response.next_page_token;
+        }
+    }
+
     /// Lists workflow executions, optionally filtered.
     ///
     /// Returns one page of workflow summaries; pass the page's
@@ -1290,6 +1337,17 @@ impl WorkflowHandle {
     pub async fn describe(&self) -> Result<WorkflowExecutionDescription> {
         self.client
             .describe_workflow(
+                &self.execution.workflow_id,
+                Some(self.execution.run_id.clone()),
+            )
+            .await
+    }
+
+    /// Returns every attempt of every task this execution scheduled; see
+    /// [`WorkflowClient::task_executions`].
+    pub async fn task_executions(&self) -> Result<Vec<TaskExecutionInfo>> {
+        self.client
+            .task_executions(
                 &self.execution.workflow_id,
                 Some(self.execution.run_id.clone()),
             )
