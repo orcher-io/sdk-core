@@ -57,6 +57,9 @@ pub struct Scenario {
     /// Sustained load instead of `runs` started together: this many runs in
     /// flight for this long, each started as another ends.
     pub sustain: Option<Sustain>,
+    /// The one-process scenario a sustained load on several is measured
+    /// against: runs/s on n processes over n times its runs/s.
+    pub scales_from: Option<&'static str>,
 }
 
 /// Sustained load: `concurrency` runs in flight for `secs` seconds.
@@ -81,6 +84,7 @@ impl Scenario {
             task_concurrency: 100,
             deadline_secs: 1200,
             sustain: None,
+            scales_from: None,
         }
     }
 
@@ -267,7 +271,38 @@ pub fn all() -> Vec<Scenario> {
             },
         )
         .sustain(50, 60),
+        scaling(1),
+        scaling(2),
+        scaling(4),
     ]
+}
+
+/// Sustained load on `processes` worker processes serving one queue, with 50
+/// runs in flight for each, so the load grows with the workers: how close
+/// runs/s comes to growing with them (`scaling_efficiency`, against
+/// `scaling-1`).
+fn scaling(processes: u32) -> Scenario {
+    let (name, about) = match processes {
+        1 => (
+            "scaling-1",
+            "sustained load on one worker process: 50 runs in flight for 60 s, each of 3 no-op tasks in sequence",
+        ),
+        2 => (
+            "scaling-2",
+            "the same load on 2 worker processes serving the queue: 100 runs in flight for 60 s",
+        ),
+        4 => (
+            "scaling-4",
+            "the same load on 4 worker processes serving the queue: 200 runs in flight for 60 s",
+        ),
+        _ => unreachable!("no scaling scenario for {processes} processes"),
+    };
+    Scenario {
+        scales_from: Some("scaling-1"),
+        ..Scenario::new(name, about, Program::Sequence { n: 3, task: noop() })
+            .sustain(50 * u64::from(processes), 60)
+            .worker_processes(processes)
+    }
 }
 
 /// What a scenario measured.
@@ -323,12 +358,23 @@ pub struct Throughput {
     /// The window runs were started in.
     pub secs: f64,
     pub concurrency: u64,
+    /// Worker processes serving the queue.
+    #[serde(default = "one")]
+    pub worker_processes: u32,
+    /// The one-process scenario this one is measured against, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scales_from: Option<String>,
     pub runs_per_s: f64,
+    /// Tasks run per second by every worker process together.
     pub tasks_per_s: f64,
     /// From a run's start request to its result, as the client saw it.
     pub end_to_end: Percentiles,
     /// From a task being scheduled to being started, from the engine's rows.
     pub schedule_to_start: Percentiles,
+}
+
+fn one() -> u32 {
+    1
 }
 
 /// What the measured worker did and cost over one phase.
@@ -538,7 +584,12 @@ impl Bench {
             result.helper_rpc = Some(helper_proxy.stats().since(&helper_before));
         }
         if !peers.is_empty() {
-            result.peers_rpc = Some(peers_proxy.stats().since(&peers_before));
+            let peers_rpc = peers_proxy.stats().since(&peers_before);
+            // The other processes ran tasks too; a rate is for them all.
+            if let Some(throughput) = result.throughput.as_mut() {
+                throughput.tasks_per_s += peers_rpc.tasks_claimed() as f64 / throughput.secs;
+            }
+            result.peers_rpc = Some(peers_rpc);
         }
         measured.stop().await;
         for peer in peers {
@@ -754,6 +805,8 @@ impl Bench {
             result.throughput = Some(Throughput {
                 secs: window,
                 concurrency: sustain.concurrency,
+                worker_processes: scenario.worker_processes,
+                scales_from: scenario.scales_from.map(str::to_string),
                 runs_per_s: result.runs_completed as f64 / window,
                 tasks_per_s: result.busy.worker.tasks as f64 / window,
                 end_to_end,

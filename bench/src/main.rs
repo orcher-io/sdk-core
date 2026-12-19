@@ -219,6 +219,7 @@ async fn suite(args: &[String]) -> Result<(), String> {
                 .unwrap_or_default()
         );
         results.scenarios.push(report::Scenario { derived, result });
+        report::add_scaling(&mut results);
         // Written after every scenario, so a long suite stopped half-way
         // keeps what it measured.
         let json = serde_json::to_string_pretty(&results).map_err(|e| e.to_string())?;

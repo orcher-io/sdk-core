@@ -26,6 +26,8 @@ bench/run.sh my-change --only sequential-100,heartbeat-100
 bench/run.sh my-change --engine-version 0.5.5
 bench/run.sh my-change --engine-image orcher-local/engine:abc1234   # an unreleased engine build
 bench/run.sh my-change --only throughput-1,throughput-10   # sustained load: runs/s, latency
+bench/run.sh my-change --only scaling-1,scaling-2,scaling-4   # runs/s on 1, 2 and 4 worker processes
+bench/run.sh my-change --only scaling-1,scaling-2 --worker python   # the same for an SDK
 bench/run.sh my-change-shared --upstream shared   # see "#38" below
 bench/compare.sh bench/results/baseline-2026-10-18.json bench/results/my-change.json
 ```
@@ -182,6 +184,7 @@ does not start until the worker has settled:
 | `footprint-task-worker` | a task-only worker, settled after start-up, 60 s idle, then 1,000 tasks of 20 ms through 100 slots | a task-only worker's footprint idle and busy, and claimed-but-not-started tasks (#33) |
 | `heartbeat-100/1000` | k tasks running at once for 15 s, heartbeat timeout 3 s, on a task-only worker | heartbeat RPC rate and Postgres writes per heartbeat against concurrency (#35) |
 | `throughput-1`, `throughput-10` | sustained load: 100 (or 50) runs kept in flight for 60 s, each of 1 (or 10) no-op tasks, a new run started as each ends | runs/s and tasks/s at saturation, end-to-end p50/p99 from the client, and schedule-to-start p50/p99 from the engine's task rows (#108). Rates are a laptop's wall clock: compare them only on a hosted runner |
+| `scaling-1`, `scaling-2`, `scaling-4` | sustained load on 1, 2 or 4 worker processes serving one queue, 50 runs in flight for each process (so 50, 100 or 200) for 60 s, each run of 3 no-op tasks in sequence | how runs/s grows with worker processes: `scaling_efficiency` against `scaling-1` run in the same suite. With `--worker python` or `typescript`, every process is that SDK. This replaces the engine's `scripts/benchmark.sh` (#108). Run on a laptop, the engine and Postgres share its CPUs with the workers, so the efficiency says more about the laptop than the engine there |
 
 In the footprint and heartbeat scenarios the runs' workflows are run by a
 second worker that is not measured (its RPCs are recorded as `helper_rpc`, for diagnosis); the
@@ -221,6 +224,11 @@ Postgres numbers, the top statements, the phase's worker cost).
 | `idle_rss_bytes`, `idle_heap_bytes`, `idle_tokio_tasks` | the worker's resident set (read with `ps`, every worker), live heap and tokio tasks (the Rust worker alone) at the end of the idle phase |
 | `idle_climbing` | how many of CPU rate, resident set, live heap and tokio tasks kept climbing across the idle windows: 0, or a leak (see "The idle phase") |
 | `startup_cpu_ms`, `startup_secs` | the worker's CPU time, and the time, from saying it was ready until it settled. CPU spent before ready is in the results as `startup.before_ready_cpu_us`, not here |
+| `runs_per_s`, `tasks_per_s` | of a sustained-load scenario: runs completed and tasks run per second over the window, by every worker process together |
+| `end_to_end_p50_ms`, `end_to_end_p99_ms` | of a sustained-load scenario: from a run's start request to its result, as the client saw it |
+| `schedule_to_start_p50_ms`, `schedule_to_start_p99_ms` | of a sustained-load scenario: from a task being scheduled to being started, from the engine's task rows |
+| `worker_processes` | of a sustained-load scenario: the worker processes serving its queue |
+| `scaling_efficiency` | of a `scaling-n` scenario: its runs/s over n times the runs/s of `scaling-1` in the same suite; 1 is linear. Absent when `scaling-1` did not run |
 
 ## Regression gate
 
