@@ -490,7 +490,13 @@ impl From<proto::PollWorkflowExecutionResponse> for WorkflowExecutionTask {
         // The token must name the activation, not only the workflow, so the
         // engine can tell a repeat of a completion from a new one. An engine
         // that returns no token gets an empty one back, which it ignores.
-        let task_token = poll_response.stream_entry_id.clone().into_bytes();
+        // A verify activation names no claim: its verify token names it
+        // instead, so the activations the worker holds stay apart.
+        let task_token = if poll_response.stream_entry_id.is_empty() {
+            poll_response.verify_token.clone().into_bytes()
+        } else {
+            poll_response.stream_entry_id.clone().into_bytes()
+        };
         let client_workflow_id =
             client_workflow_id(poll_response.client_workflow_id, &poll_response.workflow_id);
 
@@ -522,6 +528,7 @@ impl From<proto::PollWorkflowExecutionResponse> for WorkflowExecutionTask {
             history_lineage: poll_response.history_lineage,
             // Set by the poller, which knows whether it joined the journal.
             journal_extended: false,
+            verify_token: Some(poll_response.verify_token).filter(|token| !token.is_empty()),
         }
     }
 }

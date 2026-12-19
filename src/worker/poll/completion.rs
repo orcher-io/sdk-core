@@ -76,7 +76,8 @@ use orcher_proto::orcher::v1::{
     actor_service_client::ActorServiceClient, execution_service_client::ExecutionServiceClient,
     Command, CompleteActorOperationRequest, CompleteTaskExecutionRequest,
     CompleteWorkflowExecutionRequest, FailTaskExecutionRequest, FailWorkflowExecutionRequest,
-    Failure, QueryResult, TaskCapabilities, UpdateResult,
+    Failure, QueryResult, RecordReplayVerdictRequest, ReplayVerdict, TaskCapabilities,
+    UpdateResult,
 };
 use prost::Message as _;
 
@@ -507,6 +508,15 @@ pub(crate) enum Report {
         leftover: crate::worker::lifecycle::Leftover,
         after: Duration,
     },
+    /// A verify activation's verdict, for the release check that sent it.
+    /// Nothing is applied to the run.
+    Verdict {
+        workflow_id: String,
+        run_id: String,
+        /// The activation's verify token, which names it to the engine.
+        token: String,
+        verdict: ReplayVerdict,
+    },
 }
 
 impl Report {
@@ -521,6 +531,7 @@ impl Report {
         match self {
             Report::Complete { token, .. } | Report::Fail { token, .. } => token,
             Report::Release(leftover) | Report::Retry { leftover, .. } => &leftover.token,
+            Report::Verdict { token, .. } => token.as_bytes(),
         }
     }
 
@@ -534,6 +545,11 @@ impl Report {
                 ..
             }
             | Report::Fail {
+                workflow_id,
+                run_id,
+                ..
+            }
+            | Report::Verdict {
                 workflow_id,
                 run_id,
                 ..
@@ -756,6 +772,57 @@ impl Completer {
                 )
                 .await;
             }
+            Report::Verdict {
+                workflow_id,
+                run_id,
+                token,
+                verdict,
+            } => {
+                let request = RecordReplayVerdictRequest {
+                    namespace: self.caller.namespace.clone(),
+                    identity: self.caller.identity.clone(),
+                    verify_token: token,
+                    workflow_id: workflow_id.clone(),
+                    execution_id: run_id.clone(),
+                    verdict: Some(verdict),
+                    ..Default::default()
+                };
+                self.record_verdict(&workflow_id, &run_id, request).await;
+            }
+        }
+    }
+
+    /// Send a verify activation's verdict. One that is not delivered is
+    /// dropped: the engine offers the activation again once its lease runs
+    /// out, so the run is checked again.
+    async fn record_verdict(
+        &self,
+        workflow_id: &str,
+        run_id: &str,
+        request: RecordReplayVerdictRequest,
+    ) {
+        let max = self.max_message_bytes();
+        let subject = Subject {
+            method: "/orcher.v1.ExecutionService/RecordReplayVerdict",
+            what: "replay verdict",
+            ids: Ids::Workflow {
+                workflow_id,
+                run_id,
+            },
+        };
+        let delivery = self
+            .deliver(subject, request, move |channel, request| async move {
+                sized!(ExecutionServiceClient::new(channel), max)
+                    .record_replay_verdict(request)
+                    .await
+            })
+            .await;
+        if let Delivery::Delivered(_) = delivery {
+            tracing::debug!(
+                workflow_id = %workflow_id,
+                run_id = %run_id,
+                "Replay verdict recorded"
+            );
         }
     }
 

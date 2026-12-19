@@ -50,6 +50,8 @@ struct Held {
     resolved: Option<kernel::Resolved>,
     /// Set when the activation went out as a continuation.
     continued: Option<Continued>,
+    /// Set for a verify activation: its verify token.
+    verify_token: Option<String>,
 }
 
 /// What a continuation was sent in place of.
@@ -217,31 +219,36 @@ impl Workflows {
         // where that activation's reading ended. One the SDK holds that is
         // sent a full activation is forgotten here, as the SDK drops it on
         // receiving one.
+        // A verify activation (a release check's) is always a full one, and
+        // its run is never held after it.
+        let verify = work.task.verify_token.is_some();
         let live_run = self.live.as_ref().and_then(|live| {
             live.lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .runs
                 .pop(&work.task.execution.run_id)
         });
-        let (mut activation, resolved, earlier) = match live_run.and_then(|held| {
-            let LiveRun {
-                last,
-                calls,
-                resolved,
-            } = held;
-            kernel::resolve_after(&work.task, &self.namespace, resolved)
-                .map(|(activation, resolved)| (activation, resolved, (last, calls)))
-        }) {
-            Some((activation, resolved, earlier)) => (activation, resolved, Some(earlier)),
-            None => {
-                let (activation, resolved) = kernel::resolve_through(&work.task, &self.namespace);
-                (activation, resolved, None)
-            }
-        };
+        let (mut activation, resolved, earlier) =
+            match live_run.filter(|_| !verify).and_then(|held| {
+                let LiveRun {
+                    last,
+                    calls,
+                    resolved,
+                } = held;
+                kernel::resolve_after(&work.task, &self.namespace, resolved)
+                    .map(|(activation, resolved)| (activation, resolved, (last, calls)))
+            }) {
+                Some((activation, resolved, earlier)) => (activation, resolved, Some(earlier)),
+                None => {
+                    let (activation, resolved) =
+                        kernel::resolve_through(&work.task, &self.namespace);
+                    (activation, resolved, None)
+                }
+            };
         // An update not yet journaled is resolved last, but is journaled
         // wherever the engine puts its answer: the outcomes after it may
         // then be numbered otherwise, so its run is not resumed after it.
-        let last = if work.task.updates.is_empty() {
+        let last = if work.task.updates.is_empty() && !verify {
             activation
                 .resolutions
                 .iter()
@@ -261,12 +268,18 @@ impl Workflows {
                 task: work.task.clone(),
             }
         });
-        let ahead = work.step_results.take().map(|sink| Ahead {
-            sink,
-            journal: work.task.journal.clone(),
-            steps: None,
-            sent: HashSet::new(),
-        });
+        // Nothing of a verify activation is recorded, ahead of its answer or
+        // with it.
+        let ahead = work
+            .step_results
+            .take()
+            .filter(|_| !verify)
+            .map(|sink| Ahead {
+                sink,
+                journal: work.task.journal.clone(),
+                steps: None,
+                sent: HashSet::new(),
+            });
         self.held_activations().insert(
             activation.activation_id.clone(),
             Held {
@@ -277,8 +290,9 @@ impl Workflows {
                 stream_entry_id: work.stream_entry_id.clone(),
                 ahead,
                 last,
-                resolved: self.live.is_some().then_some(resolved),
+                resolved: (self.live.is_some() && !verify).then_some(resolved),
                 continued,
+                verify_token: work.task.verify_token.clone(),
             },
         );
         Some(activation)
@@ -320,6 +334,7 @@ impl Workflows {
             &answer,
             earlier.as_deref(),
         );
+        let old_branch_patches = old_branch_patches(&answer);
         if let Some(earlier) = earlier {
             put_ahead(&mut answer, earlier);
         }
@@ -332,6 +347,8 @@ impl Workflows {
                 task_token: held.task_token,
                 stream_entry_id: held.stream_entry_id,
                 result,
+                old_branch_patches,
+                verify_token: held.verify_token,
             })
             .await
             .map_err(|_| Error::WorkerError("the workflow driver has stopped".to_string()))
@@ -431,7 +448,12 @@ impl Workflows {
                 "Workflow activations unanswered at shutdown; handing them back"
             );
         }
-        for held in held.into_values() {
+        // A verify activation is not handed back: the engine offers it
+        // again once its lease runs out.
+        for held in held
+            .into_values()
+            .filter(|held| held.verify_token.is_none())
+        {
             let _ = self
                 .results
                 .send(WorkflowWorkResult {
@@ -443,6 +465,8 @@ impl Workflows {
                     result: Err(Error::Protocol(
                         "the worker stopped before the activation was answered".to_string(),
                     )),
+                    old_branch_patches: Vec::new(),
+                    verify_token: held.verify_token,
                 })
                 .await;
         }
@@ -456,6 +480,28 @@ impl Workflows {
 }
 
 /// Whether `answer` says the SDK does not hold the run a continuation is for.
+/// The patch ids whose `patched` call answered false in `answer`, each once,
+/// in the order they were first asked: the old branches the run takes.
+fn old_branch_patches(answer: &RunActivationResult) -> Vec<String> {
+    let Some(run_activation_result::Outcome::Commands(commands)) = &answer.outcome else {
+        return Vec::new();
+    };
+    let mut asked: Vec<&str> = Vec::new();
+    let mut old = Vec::new();
+    for call in &commands.commands {
+        if let Some(command::What::Patch(patch)) = &call.what {
+            if asked.contains(&patch.patch_id.as_str()) {
+                continue;
+            }
+            asked.push(&patch.patch_id);
+            if !patch.taken {
+                old.push(patch.patch_id.clone());
+            }
+        }
+    }
+    old
+}
+
 fn not_held(answer: &RunActivationResult) -> bool {
     matches!(
         &answer.outcome,
@@ -543,7 +589,7 @@ mod tests {
     use super::*;
     use crate::kernel::resolve;
     use crate::proto::kernel::v1::{
-        command, run_activation_result, Command, Commands, Patch, RunTask,
+        command, run_activation_result, ActivationMode, Command, Commands, Patch, RunTask,
     };
     use crate::types::WorkflowExecution;
     use crate::worker::WorkflowExecutionTask;
@@ -585,6 +631,7 @@ mod tests {
             step_ids: None,
             history_lineage: String::new(),
             journal_extended: false,
+            verify_token: None,
         };
         work_tx
             .send(WorkflowWork {
@@ -688,6 +735,7 @@ mod tests {
                 step_ids: None,
                 history_lineage: String::new(),
                 journal_extended: extended,
+                verify_token: None,
             },
             stream_entry_id: None,
             step_results: None,
@@ -802,6 +850,54 @@ mod tests {
             sent.reached_steps,
             Some(vec!["charge_1".to_string(), "charge_2".to_string()])
         );
+    }
+
+    /// A verify activation (a release check's) is always a full one: a run
+    /// the SDK holds is dropped, not continued, and the verified run is not
+    /// held after it. Its answer names the patches that took the old branch.
+    #[tokio::test]
+    async fn a_verify_activation_is_whole_and_leaves_nothing_held() {
+        let mut driver = driver(8);
+        let first = driver.activate(work("act-1", journal(&[], 0), false)).await;
+        driver.answer(&first, vec![charge("charge_1", false)]).await;
+
+        let mut verify = work("check-1", journal(&["charge_1"], 1), true);
+        verify.task.verify_token = Some("check-1".into());
+        let activation = driver.activate(verify).await;
+        assert!(!activation.continues);
+        assert_eq!(activation.mode(), ActivationMode::Verify);
+        assert_eq!(activation.resolutions.len(), 2);
+
+        let patch = |id: &str, taken: bool| Command {
+            what: Some(command::What::Patch(Patch {
+                patch_id: id.into(),
+                taken,
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        driver
+            .workflows
+            .complete(calls(
+                &activation,
+                vec![
+                    patch("fraud-check", false),
+                    charge("charge_1", true),
+                    patch("fraud-check", false),
+                    charge("charge_2", false),
+                ],
+            ))
+            .await
+            .unwrap();
+        let answered = driver.results.recv().await.unwrap();
+        assert_eq!(answered.old_branch_patches, vec!["fraud-check".to_string()]);
+
+        // Nothing of the run is held: its next activation is a full one.
+        let next = driver
+            .activate(work("act-3", journal(&["charge_1"], 1), true))
+            .await;
+        assert!(!next.continues);
+        assert_eq!(next.mode(), ActivationMode::Normal);
     }
 
     /// Without live runs, or with a journal sent whole, every activation is

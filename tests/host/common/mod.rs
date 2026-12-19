@@ -35,6 +35,10 @@ pub struct Script {
     pub workflow_completions: Vec<CompleteWorkflowExecutionRequest>,
     pub workflow_failures: Vec<FailWorkflowExecutionRequest>,
     pub releases: Vec<ReleaseWorkflowExecutionRequest>,
+    /// The verdicts verify activations were answered with.
+    pub verdicts: Vec<RecordReplayVerdictRequest>,
+    /// Whether each workflow poll asked for verify activations.
+    pub polled_verify: Vec<bool>,
     /// Whether heartbeats are answered with a cancellation request.
     pub cancel_requested: bool,
     pub completed: Vec<CompleteTaskExecutionRequest>,
@@ -213,9 +217,9 @@ impl ExecutionService for Engine {
     ) -> Result<Response<PollWorkflowExecutionResponse>, Status> {
         let next = {
             let mut script = self.script();
-            script
-                .polled_step_ids
-                .push(request.into_inner().supported_step_ids);
+            let poll = request.into_inner();
+            script.polled_verify.push(poll.verify_activations);
+            script.polled_step_ids.push(poll.supported_step_ids);
             script.activations.pop_front()
         };
         match next {
@@ -318,6 +322,14 @@ impl ExecutionService for Engine {
         _: Request<RespondUpdateTaskRequest>,
     ) -> Result<Response<RespondUpdateTaskResponse>, Status> {
         Err(Status::unimplemented("fake engine"))
+    }
+
+    async fn record_replay_verdict(
+        &self,
+        request: Request<RecordReplayVerdictRequest>,
+    ) -> Result<Response<RecordReplayVerdictResponse>, Status> {
+        self.script().verdicts.push(request.into_inner());
+        Ok(Response::new(RecordReplayVerdictResponse::default()))
     }
 
     async fn release_workflow_execution(

@@ -21,9 +21,9 @@
 use std::sync::Arc;
 
 use crate::proto::kernel::v1::{
-    outcome, resolution, CancelAsked, ChildSettled, ChildStarted, End, EventArrived, Failure,
-    FailureCode, Outcome, Payload, QueryAsked, Resolution, RunActivation, RunRef, RunStarted,
-    StepSettled, TimerElapsed, UpdateArrived,
+    outcome, resolution, ActivationMode, CancelAsked, ChildSettled, ChildStarted, End,
+    EventArrived, Failure, FailureCode, Outcome, Payload, QueryAsked, Resolution, RunActivation,
+    RunRef, RunStarted, StepSettled, TimerElapsed, UpdateArrived,
 };
 use crate::proto::prost_types::Timestamp;
 use crate::types::StepIdScheme;
@@ -433,6 +433,13 @@ fn activation(
             .collect(),
         recorded_patches: Vec::clone(&binding.recorded_patches),
         recorded_steps: Vec::clone(&binding.recorded_steps),
+        // A release check's: the code replays the history and nothing it
+        // answers is applied.
+        mode: if task.verify_token.is_some() {
+            ActivationMode::Verify as i32
+        } else {
+            ActivationMode::Normal as i32
+        },
         ..Default::default()
     }
 }
@@ -696,6 +703,7 @@ mod tests {
             step_ids: None,
             history_lineage: String::new(),
             journal_extended: false,
+            verify_token: None,
         }
     }
 

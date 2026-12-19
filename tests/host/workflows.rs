@@ -9,7 +9,9 @@ use orcher_proto::kernel::v1::{
     command, outcome, resolution, run_activation_result, Command, Commands, End, Failure, Outcome,
     Payload, ProtocolError, RecordValue, RunActivationResult, RunTask, StartChild, StepIdScheme,
 };
+use orcher_proto::kernel::v1::{ActivationMode, Patch};
 use orcher_proto::orcher::v1::command::Attributes;
+use orcher_proto::orcher::v1::{replay_verdict, PollWorkflowExecutionResponse, ReplayClean};
 use orcher_sdk_core::{Host, HostConfig, Registrations};
 
 async fn workflow_worker(engine: &Engine) -> Host {
@@ -580,5 +582,137 @@ async fn no_step_is_sent_ahead_while_history_is_still_replaying() {
         .unwrap();
     eventually("the step sent", || steps_sent(&engine).len() == 1).await;
     assert_eq!(steps_sent(&engine), [["note_1"]]);
+    host.shutdown().await;
+}
+
+// ── Verify activations (release checks) ─────────────────────────────────────
+
+/// A verify activation: the recorded run, marked for a release check, naming
+/// no claim.
+fn verify_activation(token: &str) -> PollWorkflowExecutionResponse {
+    PollWorkflowExecutionResponse {
+        stream_entry_id: String::new(),
+        verify_token: token.into(),
+        ..activation("unused")
+    }
+}
+
+/// A worker that runs verify activations asks for them on its polls, runs
+/// each in verify mode, and answers it with a verdict: the code replays the
+/// history, with the patches that took their old branch, or the first call
+/// that disagrees. Nothing is completed, failed or released.
+#[tokio::test]
+async fn a_verify_activation_is_answered_with_a_verdict() {
+    let engine = Engine::default();
+    engine
+        .script()
+        .activations
+        .extend([verify_activation("check-1"), verify_activation("check-2")]);
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_version_id("release-b")
+            .with_verify_activations(),
+        Registrations::new(["checkout"], [] as [&str; 0], [] as [&str; 0]),
+    )
+    .await
+    .unwrap();
+
+    // Replays: a patch asked before the recorded task keeps the old branch.
+    let run = host.typed().next_activation().await.expect("an activation");
+    assert_eq!(run.mode(), ActivationMode::Verify);
+    assert_eq!(run.activation_id, b"check-1");
+    host.typed()
+        .complete_activation(RunActivationResult {
+            activation_id: run.activation_id,
+            outcome: Some(run_activation_result::Outcome::Commands(Commands {
+                commands: vec![
+                    Command {
+                        seq: 0,
+                        what: Some(command::What::Patch(Patch {
+                            patch_id: "fraud-check".into(),
+                            taken: false,
+                            ..Default::default()
+                        })),
+                        ..Default::default()
+                    },
+                    call(0, true, "charge_0", "charge"),
+                    call(1, false, "", "ship"),
+                ],
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    // Diverges: another task where history recorded `charge`.
+    let run = host.typed().next_activation().await.expect("an activation");
+    assert_eq!(run.activation_id, b"check-2");
+    host.typed()
+        .complete_activation(RunActivationResult {
+            activation_id: run.activation_id,
+            outcome: Some(run_activation_result::Outcome::Commands(Commands {
+                commands: vec![call(0, false, "charge_0", "validate")],
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    eventually("both verdicts", || engine.script().verdicts.len() == 2).await;
+    let (polled_verify, mut verdicts, answered) = {
+        let script = engine.script();
+        (
+            script.polled_verify.clone(),
+            script.verdicts.clone(),
+            script.workflow_completions.len()
+                + script.workflow_failures.len()
+                + script.releases.len(),
+        )
+    };
+    assert!(polled_verify.iter().all(|asked| *asked));
+    // Nothing is completed, failed or released.
+    assert_eq!(answered, 0);
+    verdicts.sort_by(|a, b| a.verify_token.cmp(&b.verify_token));
+    assert_eq!(verdicts[0].verify_token, "check-1");
+    assert_eq!(verdicts[0].execution_id, "run-1");
+    assert_eq!(
+        verdicts[0].verdict.as_ref().unwrap().outcome,
+        Some(replay_verdict::Outcome::Replays(ReplayClean {
+            old_branch_patches: vec!["fraud-check".into()],
+            ..Default::default()
+        }))
+    );
+    let Some(replay_verdict::Outcome::Diverged(diverged)) =
+        &verdicts[1].verdict.as_ref().unwrap().outcome
+    else {
+        panic!("{:?}", verdicts[1]);
+    };
+    assert_eq!(diverged.step_id, "charge_0");
+    assert_eq!(diverged.kind, "task type");
+    assert_eq!(diverged.expected, r#"task "charge_0" of type "charge""#);
+    assert_eq!(diverged.actual, r#"task "charge_0" of type "validate""#);
+    host.shutdown().await;
+}
+
+/// A worker that declares no release, or whose SDK does not run verify
+/// activations, asks for none.
+#[tokio::test]
+async fn a_worker_without_a_release_asks_for_no_verify_activations() {
+    let engine = Engine::default();
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_verify_activations(),
+        Registrations::new(["checkout"], [] as [&str; 0], [] as [&str; 0]),
+    )
+    .await
+    .unwrap();
+    eventually("a poll", || !engine.script().polled_verify.is_empty()).await;
+    assert!(engine.script().polled_verify.iter().all(|asked| !asked));
     host.shutdown().await;
 }

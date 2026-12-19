@@ -67,6 +67,7 @@ struct Script {
     shutdowns: Vec<ShutdownWorkerRequest>,
     /// ReleaseWorkflowExecution calls that arrived.
     releases: Vec<ReleaseWorkflowExecutionRequest>,
+    verdicts: Vec<orcher_proto::orcher::v1::RecordReplayVerdictRequest>,
     /// The instance id each poll carried.
     poll_instance_ids: Vec<String>,
     /// The failures the failure reports carried, in order.
@@ -333,6 +334,13 @@ impl ExecutionService for Engine {
     ) -> Result<Response<RespondUpdateTaskResponse>, Status> {
         Err(Status::unimplemented("scripted engine"))
     }
+    async fn record_replay_verdict(
+        &self,
+        request: Request<orcher_proto::orcher::v1::RecordReplayVerdictRequest>,
+    ) -> Result<Response<orcher_proto::orcher::v1::RecordReplayVerdictResponse>, Status> {
+        self.0.lock().unwrap().verdicts.push(request.into_inner());
+        Ok(Response::new(Default::default()))
+    }
     async fn release_workflow_execution(
         &self,
         request: Request<ReleaseWorkflowExecutionRequest>,
@@ -486,6 +494,8 @@ async fn the_poll_token_comes_back_on_completion_and_failure() {
         );
         let result = if task.execution.workflow_id == "wf-ok" {
             WorkflowWorkResult {
+                old_branch_patches: Vec::new(),
+                verify_token: None,
                 workflow_id: task.execution.workflow_id.clone(),
                 client_workflow_id: task.execution.workflow_id.clone(),
                 run_id: task.execution.run_id.clone(),
@@ -500,6 +510,8 @@ async fn the_poll_token_comes_back_on_completion_and_failure() {
             }
         } else {
             WorkflowWorkResult {
+                old_branch_patches: Vec::new(),
+                verify_token: None,
                 workflow_id: task.execution.workflow_id.clone(),
                 client_workflow_id: task.execution.workflow_id.clone(),
                 run_id: task.execution.run_id.clone(),
@@ -566,6 +578,8 @@ async fn no_token_from_the_poll_means_an_empty_one_back() {
     assert_eq!(work.stream_entry_id, None);
     result_tx
         .send(WorkflowWorkResult {
+            old_branch_patches: Vec::new(),
+            verify_token: None,
             workflow_id: work.task.execution.workflow_id.clone(),
             client_workflow_id: work.task.execution.workflow_id.clone(),
             run_id: work.task.execution.run_id.clone(),
@@ -807,6 +821,8 @@ async fn a_result_queued_at_shutdown_is_still_sent() {
 
     result_tx
         .send(WorkflowWorkResult {
+            old_branch_patches: Vec::new(),
+            verify_token: None,
             workflow_id: "wf-1".into(),
             client_workflow_id: "wf-1".into(),
             run_id: "exec-1".into(),
@@ -1007,6 +1023,8 @@ async fn callers_without_a_connection_share_one_connect() {
 
 fn failed_result(token: &str) -> WorkflowWorkResult {
     WorkflowWorkResult {
+        old_branch_patches: Vec::new(),
+        verify_token: None,
         workflow_id: "wf-1".into(),
         client_workflow_id: "wf-1".into(),
         run_id: "exec-1".into(),
@@ -1148,6 +1166,8 @@ async fn completions_in_flight_are_capped_and_counted_when_they_land() {
     let running = tokio::spawn(async move { driver.run().await });
 
     let succeeded = |token: &str| WorkflowWorkResult {
+        old_branch_patches: Vec::new(),
+        verify_token: None,
         workflow_id: "wf-1".into(),
         client_workflow_id: "wf-1".into(),
         run_id: "exec-1".into(),
@@ -1457,6 +1477,8 @@ async fn slow_completions_and_a_capped_sdk_do_not_lock_the_driver() {
             tokio::spawn(async move {
                 let task = work.task;
                 let result = WorkflowWorkResult {
+                    old_branch_patches: Vec::new(),
+                    verify_token: None,
                     workflow_id: task.execution.workflow_id.clone(),
                     client_workflow_id: task.execution.workflow_id.clone(),
                     run_id: task.execution.run_id.clone(),
@@ -1527,6 +1549,8 @@ fn completing_sdk(
                 tokio::time::sleep(delay).await;
                 let _ = result_tx
                     .send(WorkflowWorkResult {
+                        old_branch_patches: Vec::new(),
+                        verify_token: None,
                         workflow_id: task.execution.workflow_id.clone(),
                         client_workflow_id: task.execution.workflow_id.clone(),
                         run_id: task.execution.run_id.clone(),
@@ -1804,6 +1828,8 @@ async fn held_by_one_report(
 /// The language SDK's successful answer to an activation it was handed.
 fn answered(work: &crate::worker::drivers::WorkflowWork) -> WorkflowWorkResult {
     WorkflowWorkResult {
+        old_branch_patches: Vec::new(),
+        verify_token: None,
         workflow_id: work.task.execution.workflow_id.clone(),
         client_workflow_id: work.task.execution.workflow_id.clone(),
         run_id: work.task.execution.run_id.clone(),
@@ -2041,6 +2067,8 @@ async fn the_whole_shutdown_fits_in_one_grace() {
     let task = work.task;
     result_tx
         .send(WorkflowWorkResult {
+            old_branch_patches: Vec::new(),
+            verify_token: None,
             workflow_id: task.execution.workflow_id.clone(),
             client_workflow_id: task.execution.workflow_id.clone(),
             run_id: task.execution.run_id.clone(),
@@ -2180,6 +2208,8 @@ async fn an_activation_whose_commands_contradict_its_journal_is_retried_not_fail
         };
         result_tx
             .send(WorkflowWorkResult {
+                old_branch_patches: Vec::new(),
+                verify_token: None,
                 workflow_id: task.execution.workflow_id.clone(),
                 client_workflow_id: task.execution.workflow_id.clone(),
                 run_id: task.execution.run_id.clone(),
@@ -2345,6 +2375,8 @@ async fn a_run_whose_recorded_steps_the_code_leaves_behind_is_retried_not_carrie
         let new_code = task.execution.workflow_id == "wf-new-code";
         result_tx
             .send(WorkflowWorkResult {
+                old_branch_patches: Vec::new(),
+                verify_token: None,
                 workflow_id: task.execution.workflow_id.clone(),
                 client_workflow_id: task.execution.workflow_id.clone(),
                 run_id: task.execution.run_id.clone(),
@@ -2430,6 +2462,8 @@ async fn a_held_activation_is_handed_back_at_once_on_shutdown() {
     let task = work.task;
     result_tx
         .send(WorkflowWorkResult {
+            old_branch_patches: Vec::new(),
+            verify_token: None,
             workflow_id: task.execution.workflow_id.clone(),
             client_workflow_id: task.execution.workflow_id.clone(),
             run_id: task.execution.run_id.clone(),
@@ -2638,6 +2672,13 @@ mod size_limits {
             &self,
             _: Request<RespondUpdateTaskRequest>,
         ) -> Result<Response<RespondUpdateTaskResponse>, Status> {
+            Err(Status::unimplemented("size engine"))
+        }
+        async fn record_replay_verdict(
+            &self,
+            _: Request<orcher_proto::orcher::v1::RecordReplayVerdictRequest>,
+        ) -> Result<Response<orcher_proto::orcher::v1::RecordReplayVerdictResponse>, Status>
+        {
             Err(Status::unimplemented("size engine"))
         }
         async fn release_workflow_execution(
