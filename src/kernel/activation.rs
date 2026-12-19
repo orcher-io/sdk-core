@@ -18,6 +18,8 @@
 //! Step ids are the ones the run recorded, so a run replays under the scheme it
 //! started with. Assigning ids is the kernel's next step.
 
+use std::sync::Arc;
+
 use crate::proto::kernel::v1::{
     outcome, resolution, CancelAsked, ChildSettled, ChildStarted, End, EventArrived, Failure,
     FailureCode, Outcome, Payload, QueryAsked, Resolution, RunActivation, RunRef, RunStarted,
@@ -44,11 +46,11 @@ pub(crate) struct RunBinding {
     pub history_lineage: String,
     /// Every patch id the run's history holds a marker for: `patched`
     /// answers true for these.
-    pub recorded_patches: Vec<String>,
+    pub recorded_patches: Arc<Vec<String>>,
     /// Every step the run's history records, settled or still open, by the
     /// key its outcomes name it by, in journal order: what a `patched` call
     /// is placed against.
-    pub recorded_steps: Vec<String>,
+    pub recorded_steps: Arc<Vec<String>>,
 }
 
 impl RunBinding {
@@ -63,8 +65,8 @@ impl RunBinding {
             run_id: run_id.to_string(),
             step_ids: None,
             history_lineage: String::new(),
-            recorded_patches: Vec::new(),
-            recorded_steps: Vec::new(),
+            recorded_patches: Arc::default(),
+            recorded_steps: Arc::default(),
         }
     }
 
@@ -84,8 +86,10 @@ impl RunBinding {
 /// scheduled or started it, so one still open counts too.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RecordedMarks {
-    patches: Vec<String>,
-    steps: Vec<String>,
+    /// Shared with the bindings made from these marks, and added to in
+    /// place once those have let go.
+    patches: Arc<Vec<String>>,
+    steps: Arc<Vec<String>>,
     seen: std::collections::HashSet<String>,
 }
 
@@ -103,7 +107,7 @@ impl RecordedMarks {
             let step = match entry.attributes.as_ref() {
                 Some(Attributes::PatchRecorded(patch)) => {
                     if !patch.patch_id.is_empty() && !self.patches.contains(&patch.patch_id) {
-                        self.patches.push(patch.patch_id.clone());
+                        Arc::make_mut(&mut self.patches).push(patch.patch_id.clone());
                     }
                     continue;
                 }
@@ -118,7 +122,7 @@ impl RecordedMarks {
                 _ => continue,
             };
             if !step.is_empty() && self.seen.insert(step.clone()) {
-                self.steps.push(step.clone());
+                Arc::make_mut(&mut self.steps).push(step.clone());
             }
         }
     }
@@ -427,8 +431,8 @@ fn activation(
                 ..Default::default()
             })
             .collect(),
-        recorded_patches: binding.recorded_patches,
-        recorded_steps: binding.recorded_steps,
+        recorded_patches: Vec::clone(&binding.recorded_patches),
+        recorded_steps: Vec::clone(&binding.recorded_steps),
         ..Default::default()
     }
 }
@@ -681,7 +685,7 @@ mod tests {
             workflow_type: "checkout".into(),
             task_queue: "orders".into(),
             input: serde_json::json!({"n": 1}),
-            journal,
+            journal: journal.into(),
             started_event_id: 1,
             previous_started_event_id: 0,
             attempt: 1,
