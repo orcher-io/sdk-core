@@ -351,6 +351,10 @@ pub struct TaskExecutionTask {
     /// Heartbeat timeout, if the task has one.
     #[allow(dead_code)]
     pub heartbeat_timeout: Option<Duration>,
+
+    /// The priority the task was scheduled with; higher first. 0 from an
+    /// engine that does not report it.
+    pub priority: u32,
 }
 
 /// Poller for workflow execution steps.
@@ -1726,6 +1730,9 @@ impl TaskExecutionPoller {
                         }
                         tasks.extend(self.accept(task).await);
                     }
+                    // Started highest priority first, in the engine's order
+                    // within one (sdk-core#40).
+                    tasks.sort_by_key(|task| std::cmp::Reverse(task.priority));
                     return Ok(tasks);
                 }
                 Err(e) if e.code() == tonic::Code::Unimplemented => {

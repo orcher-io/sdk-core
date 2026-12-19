@@ -247,6 +247,7 @@ impl TaskExecutionTask {
             attempt: 0,
             start_to_close_timeout: None,
             heartbeat_timeout: None,
+            priority: 0,
         }
     }
 }

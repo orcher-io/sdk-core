@@ -2116,6 +2116,7 @@ fn schedule(task_id: &str, task_type: &str) -> BridgeCommand {
         heartbeat_timeout: None,
         retry_policy: None,
         headers: vec![],
+        priority: 0,
     })
 }
 

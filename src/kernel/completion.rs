@@ -306,6 +306,7 @@ fn engine_command(command: KernelCommand) -> Result<Command> {
                 .into_iter()
                 .map(|(name, value)| (name, payload(value)))
                 .collect(),
+            priority: task.priority,
         }),
         Some(command::What::StartTimer(timer)) => Command::StartTimer(StartTimerCommand {
             sequence: seq,
@@ -582,6 +583,7 @@ mod tests {
                     command::What::RunTask(RunTask {
                         task_type: "ship".into(),
                         input: vec![json(r#"{"to":"home"}"#)],
+                        priority: 9,
                         ..Default::default()
                     }),
                 ),
@@ -612,6 +614,7 @@ mod tests {
         assert_eq!(task.input[0].data, br#"{"to":"home"}"#);
         assert_eq!(task.timeout, DEFAULT_TASK_TIMEOUT);
         assert!(task.retry_policy.is_none());
+        assert_eq!(task.priority, 9, "the task's priority was dropped");
     }
 
     /// A retry policy's unset delays take the kernel's defaults, the same

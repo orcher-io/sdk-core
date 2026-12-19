@@ -295,6 +295,11 @@ pub struct ScheduleTaskCommand {
 
     /// Task headers (metadata).
     pub headers: Vec<(String, Payload)>,
+
+    /// Dispatch priority among the queue's waiting tasks; higher first, 0
+    /// the default. An engine that does not order by it ignores it.
+    #[serde(default)]
+    pub priority: u32,
 }
 
 /// Retry policy for a task.
