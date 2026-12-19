@@ -384,6 +384,13 @@ impl ExecutionService for Engine {
     ) -> std::result::Result<Response<RespondUpdateTaskResponse>, Status> {
         Err(Status::unimplemented("scripted engine"))
     }
+    async fn record_replay_verdict(
+        &self,
+        _: Request<orcher_proto::orcher::v1::RecordReplayVerdictRequest>,
+    ) -> std::result::Result<Response<orcher_proto::orcher::v1::RecordReplayVerdictResponse>, Status>
+    {
+        Err(Status::unimplemented("scripted engine"))
+    }
     async fn release_workflow_execution(
         &self,
         _: Request<ReleaseWorkflowExecutionRequest>,

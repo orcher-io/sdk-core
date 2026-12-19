@@ -165,6 +165,9 @@ pub(crate) struct Leftover {
     /// earlier ones are not held. The next activation of the run carries
     /// the whole journal.
     pub(crate) history_missing: bool,
+    /// A verify activation (a release check's), which holds no claim and is
+    /// never handed back: the engine offers it again once its lease runs out.
+    pub(crate) verify: bool,
 }
 
 /// Hand an activation back to the engine over the driver's connection. One
@@ -210,6 +213,14 @@ pub(crate) async fn release_on(
     leftover: Leftover,
     timeout: Duration,
 ) {
+    if leftover.verify {
+        tracing::debug!(
+            workflow_id = %leftover.workflow_id,
+            run_id = %leftover.run_id,
+            "Verify activation not judged; the engine offers it again once its lease runs out"
+        );
+        return;
+    }
     let body = ReleaseWorkflowExecutionRequest {
         workflow_id: leftover.workflow_id.clone(),
         execution_id: leftover.run_id.clone(),

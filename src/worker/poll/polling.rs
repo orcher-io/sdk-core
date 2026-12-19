@@ -153,6 +153,13 @@ pub struct PollerConfig {
     /// the worker gets only runs no scheme is bound to.
     pub supported_step_ids: Vec<crate::types::StepIdScheme>,
 
+    /// Ask for verify activations on every workflow poll: the language SDK
+    /// runs them (see
+    /// [`HostConfig::verify_activations`](crate::HostConfig::verify_activations)).
+    /// Sent only with a [`version_id`](Self::version_id), the release they
+    /// check. Default: `false`.
+    pub verify_activations: bool,
+
     /// Whether to tell the engine that this poller's tasks are heartbeated automatically.
     ///
     /// When set, each task poll tells the engine that the tasks it brings back
@@ -198,6 +205,7 @@ impl std::fmt::Debug for PollerConfig {
             connect_timeout,
             version_id,
             supported_step_ids,
+            verify_activations,
             auto_heartbeat,
             max_message_bytes,
             history_cache_bytes,
@@ -216,6 +224,7 @@ impl std::fmt::Debug for PollerConfig {
             .field("connect_timeout", connect_timeout)
             .field("version_id", version_id)
             .field("supported_step_ids", supported_step_ids)
+            .field("verify_activations", verify_activations)
             .field("auto_heartbeat", auto_heartbeat)
             .field("max_message_bytes", max_message_bytes)
             .field("history_cache_bytes", history_cache_bytes)
@@ -240,6 +249,7 @@ impl Default for PollerConfig {
             api_key: None,
             version_id: None,
             supported_step_ids: Vec::new(),
+            verify_activations: false,
             tls_config: None,
             connect_timeout: crate::client::connection::DEFAULT_CONNECT_TIMEOUT,
             auto_heartbeat: false,
@@ -321,6 +331,12 @@ pub struct WorkflowExecutionTask {
     /// that activation was this process's, and nothing of the run happened
     /// elsewhere since. `false` for a journal sent whole.
     pub journal_extended: bool,
+
+    /// Set for a verify activation (a release check's): the token its
+    /// verdict is reported with. Nothing of it is applied to the run, it
+    /// holds no claim, and it is never released; see
+    /// `docs/workflow-versioning.md`. `None`: an ordinary activation.
+    pub verify_token: Option<String>,
 }
 
 /// A task execution polled from the server, waiting to be processed.
@@ -499,6 +515,10 @@ impl WorkflowExecutionPoller {
                 .iter()
                 .map(|&scheme| i32::from(scheme))
                 .collect(),
+            // A release check hands a release's workers verify activations;
+            // a worker that declares none checks none.
+            verify_activations: config.verify_activations
+                && config.version_id.as_deref().is_some_and(|v| !v.is_empty()),
             ..Default::default()
         };
         let histories = (config.history_cache_bytes > 0)
@@ -954,6 +974,7 @@ impl WorkflowExecutionPoller {
     /// exit before it is answered. That leaves the activation to its claim
     /// timeout, just as if no release had been sent.
     async fn release(&self, task: WorkflowExecutionTask) {
+        let verify = task.verify_token.is_some();
         let token = crate::worker::poll::completion::activation_token(
             task.task_token,
             task.stream_entry_id.as_deref(),
@@ -970,6 +991,7 @@ impl WorkflowExecutionPoller {
                 token,
                 retried: false,
                 history_missing: false,
+                verify,
             },
             crate::worker::lifecycle::SHUTDOWN_NOTICE_TIMEOUT,
         )
@@ -1126,6 +1148,9 @@ impl WorkflowExecutionPoller {
             return None;
         }
         let joined = match self.histories {
+            // A verify activation carries the whole journal, and is no
+            // activation of the run here: nothing of it is kept.
+            Some(_) if !response.verify_token.is_empty() => Ok(false),
             Some(histories) => histories.join(&mut response),
             // Keeping nothing, this poller said so: every activation carries
             // the whole journal.
@@ -1147,6 +1172,7 @@ impl WorkflowExecutionPoller {
                     run_id: response.execution_id,
                     retried: false,
                     history_missing: true,
+                    verify: false,
                 },
                 crate::worker::lifecycle::SHUTDOWN_NOTICE_TIMEOUT,
             )
@@ -1198,6 +1224,7 @@ impl WorkflowExecutionPoller {
             run_id: response.execution_id,
             retried: true,
             history_missing: false,
+            verify: !response.verify_token.is_empty(),
         };
         let client = self.client.clone();
         let config = Arc::clone(&self.config);
@@ -2563,6 +2590,7 @@ mod tests {
             organization_id: Some("org-123".to_string()),
             version_id: None,
             supported_step_ids: vec![],
+            verify_activations: false,
             api_key: None,
             tls_config: None,
             connect_timeout: crate::client::connection::DEFAULT_CONNECT_TIMEOUT,

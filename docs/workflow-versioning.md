@@ -169,18 +169,12 @@ message RunActivation {
   // ... existing 1-4
   repeated string recorded_patches = 5;  // patch ids the history holds
   repeated string recorded_steps = 6;    // every recorded step, by its outcome key
-  ActivationMode mode = ...;             // phase 3: NORMAL, VERIFY, CANDIDATE
+  ActivationMode mode = 9;               // NORMAL, VERIFY; CANDIDATE comes with phase 4
 }
-
-message ActivationResult {
-  // ... existing fields
-  Verdict verdict = 8;                   // set for VERIFY and CANDIDATE
-}
-message Verdict {
-  oneof what {
-    Replays replays = 1;                 // carries the patch ids answered false
-    DeterminismViolation diverged = 2;
-  }
+enum ActivationMode { ACTIVATION_MODE_NORMAL = 0; ACTIVATION_MODE_VERIFY = 1; }
+message Capabilities {
+  // ... existing 1-3
+  bool verify_activations = 4;           // the SDK runs nothing the history does not answer
 }
 
 // types.proto (engine wire)
@@ -190,9 +184,33 @@ message RecordPatchCommandAttributes { string patch_id = 1; }
 enum EntryType { ... ENTRY_TYPE_PATCH_RECORDED = 100; }
 message JournalEntry { oneof attributes { ... PatchRecordedEventAttributes patch_recorded = 100; } }
 message PatchRecordedEventAttributes { string patch_id = 1; }
+
+// execution_service.proto (engine wire): release checks
+message PollWorkflowExecutionRequest { ... bool verify_activations = 12; }
+message PollWorkflowExecutionResponse { ... string verify_token = 22; }  // set: a verify activation
+rpc RecordReplayVerdict(RecordReplayVerdictRequest) returns (RecordReplayVerdictResponse);
+message RecordReplayVerdictRequest {
+  string namespace = 1; string identity = 2; string verify_token = 3;
+  string workflow_id = 4; string execution_id = 5; ReplayVerdict verdict = 6;
+}
+message ReplayVerdict {
+  oneof outcome {
+    ReplayClean replays = 1;             // carries the patch ids answered false
+    ReplayDiverged diverged = 2;         // the first disagreeing call
+    ReplayFailed failed = 3;             // the replay could not be judged
+  }
+}
 ```
 
-The patch fields are assigned (protos#68). `mode`, `ActivationResult.verdict` and `Verdict` are phase 3 and get their numbers then: `RunActivation` fields from 7 on belong to the workflow cache’s incremental activations.
+The patch fields are assigned (protos#68), and so are the release-check fields (protos#72). `RunActivation` fields 7 and 8 belong to the workflow cache’s continuations.
+
+**How a verify activation runs.** The language SDK answers a verify activation as it answers any other: it runs the code against the resolutions and returns its calls. The SDK doesn't judge anything. sdk-core judges the answer with the same check it applies before sending any answer (and that `check_recorded` applies offline). Then it reports the verdict with `RecordReplayVerdict` instead of completing the activation:
+
+- A clean replay reports `replays`, with the patch ids the code answered false.
+- A disagreement reports `diverged`, with the first violation.
+- An answer that fails the workflow, or that the worker cannot carry, reports `failed`.
+
+A verify activation claims nothing, so it is never completed, released or checkpointed, and nothing is recorded ahead of it. It is always a full activation and is never held as a live run. The SDK's only part is in verify mode: it runs no closure whose value the history does not record, and waits there instead, so a check never runs user code that has side effects. A worker asks for verify activations only when its SDK says it can run them (`HostConfig::with_verify_activations`) and it declares a release (`version_id`).
 
 A kernel that predates markers skips a `PATCH_RECORDED` entry, and code built on it has no `patched` calls to answer, so its workers replay runs with markers unchanged. An engine has to store markers before workers that send them are deployed.
 
