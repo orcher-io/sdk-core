@@ -71,10 +71,11 @@ use crate::transport::limits::{refused_as_too_large, sized, too_large_to_send, P
 use crate::worker::drivers::{
     proto_task_to_task_work, ActorDriverConfig, TaskDriverConfig, TaskWork, WorkflowDriverConfig,
 };
+use crate::worker::governor::{Credit, Credits};
 use crate::worker::heartbeat::TaskHeartbeats;
 use orcher_proto::orcher::v1::{
     actor_service_client::ActorServiceClient, execution_service_client::ExecutionServiceClient,
-    Command, CompleteActorOperationRequest, CompleteTaskExecutionRequest,
+    Command, CommandType, CompleteActorOperationRequest, CompleteTaskExecutionRequest,
     CompleteWorkflowExecutionRequest, FailTaskExecutionRequest, FailWorkflowExecutionRequest,
     Failure, QueryResult, TaskCapabilities, UpdateResult,
 };
@@ -363,9 +364,63 @@ pub(crate) struct EagerTasks {
     /// The task driver's heartbeats, which the tasks join; none for a bare
     /// work channel, whose tasks nothing heartbeats.
     pub(crate) heartbeats: Option<TaskHeartbeats>,
+    /// The task driver's credits, from which each completion reserves the
+    /// slots it offers the engine for eager tasks; none for a bare work
+    /// channel. See [`EagerTasks::reserve`].
+    pub(crate) credits: Option<Arc<Credits>>,
     /// The queue for an eager task that names none: the one the workflow was
     /// polled from.
     pub(crate) default_queue: String,
+}
+
+/// The most tasks one completion asks the engine to hand back with its
+/// answer. Tasks past it wait for a poll, as they did before eager tasks.
+const MAX_EAGER_TASKS: usize = 100;
+
+/// The task slots a completion reserved for tasks the engine hands back with
+/// its answer.
+pub(crate) enum EagerSlots {
+    /// Credits taken from the task driver, one per slot: each task handed
+    /// back spends one, and those left over are given back when this drops.
+    Credits(Vec<Credit>),
+    /// Room in a bare work channel, which has no credits.
+    Room(usize),
+}
+
+impl EagerSlots {
+    fn count(&self) -> usize {
+        match self {
+            EagerSlots::Credits(credits) => credits.len(),
+            EagerSlots::Room(room) => *room,
+        }
+    }
+}
+
+impl EagerTasks {
+    /// Reserve room for the tasks a completion schedules, so the engine can
+    /// hand them back with its answer: one task driver credit per task, as
+    /// many as are free now, up to [`MAX_EAGER_TASKS`]. The engine hands back
+    /// at most as many as are reserved, so a task it hands back always has a
+    /// slot to run in, and the worker never claims more than its limit.
+    pub(crate) fn reserve(&self, scheduled: usize) -> EagerSlots {
+        let wanted = scheduled.min(MAX_EAGER_TASKS);
+        match &self.credits {
+            Some(credits) => EagerSlots::Credits(
+                std::iter::from_fn(|| credits.try_acquire_extra())
+                    .take(wanted)
+                    .collect(),
+            ),
+            None => EagerSlots::Room(wanted.min(self.sender.capacity())),
+        }
+    }
+}
+
+/// How many tasks the commands schedule.
+fn scheduled_tasks(commands: &[Command]) -> usize {
+    commands
+        .iter()
+        .filter(|command| command.command_type == CommandType::ScheduleTask as i32)
+        .count()
 }
 
 /// What kind of work a report answers. Only the log lines differ.
@@ -837,6 +892,12 @@ impl Completer {
         request: CompleteWorkflowExecutionRequest,
     ) -> Delivery<()> {
         let max = self.max_message_bytes();
+        let mut request = request;
+        let slots = self
+            .eager_task_injector
+            .as_ref()
+            .map(|eager| eager.reserve(scheduled_tasks(&request.commands)));
+        request.eager_task_slots = slots.as_ref().map_or(0, |slots| slots.count() as u32);
         let delivery = self
             .deliver(
                 Subject {
@@ -865,6 +926,7 @@ impl Completer {
                 // Forward any eagerly-returned tasks to the task driver's work channel.
                 if let Some(ref eager) = self.eager_task_injector {
                     let tasks = response.eager_tasks;
+                    let mut slots = slots;
                     if !tasks.is_empty() {
                         tracing::debug!(
                             count = tasks.len(),
@@ -874,14 +936,29 @@ impl Completer {
                             let Some(proto_task) = self.open_eager(proto_task).await else {
                                 continue;
                             };
+                            let token = proto_task.task_token.clone();
                             let work = proto_task_to_task_work(
                                 proto_task,
                                 &eager.default_queue,
                                 eager.heartbeats.as_ref(),
                             );
                             if eager.sender.try_send(work).is_err() {
-                                // Channel full or closed: the poller picks the task up normally.
+                                // Closed: the worker is stopping. The engine
+                                // started the task, so it waits out its
+                                // timeouts, as a polled task does then.
+                                tracing::warn!(
+                                    "Eager task not handed over: the worker is stopping"
+                                );
                                 break;
+                            }
+                            // Held under the task's token, as a polled task's
+                            // credit is, and given back when it is reported.
+                            if let (Some(EagerSlots::Credits(credits)), Some(owner)) =
+                                (slots.as_mut(), eager.credits.as_ref())
+                            {
+                                if let Some(credit) = credits.pop() {
+                                    owner.spend(credit, token, None);
+                                }
                             }
                         }
                     }

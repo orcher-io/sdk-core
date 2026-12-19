@@ -50,6 +50,10 @@ pub(crate) fn proto_task_to_task_work(
 pub struct EagerTaskInjector {
     pub(crate) sender: mpsc::Sender<TaskWork>,
     pub(crate) heartbeats: Option<TaskHeartbeats>,
+    /// The task driver's credits, from which a completion reserves the
+    /// slots it tells the engine it has for eager tasks; none for a bare work
+    /// channel, which offers the room left in the channel instead.
+    pub(crate) credits: Option<Arc<Credits>>,
 }
 
 /// Build an injector from a bare work channel.
@@ -61,6 +65,7 @@ impl From<mpsc::Sender<TaskWork>> for EagerTaskInjector {
         Self {
             sender,
             heartbeats: None,
+            credits: None,
         }
     }
 }
@@ -973,6 +978,7 @@ impl TaskDriver {
         EagerTaskInjector {
             sender: self.work_sender.clone(),
             heartbeats: Some(self.heartbeats.clone()),
+            credits: Some(Arc::clone(&self.credits)),
         }
     }
 }

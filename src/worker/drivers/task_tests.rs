@@ -93,6 +93,8 @@ struct Script {
     workflow_eager: Option<Vec<PollTaskExecutionResponse>>,
     /// The eager-task capabilities each accepted workflow completion declared.
     eager_capabilities: Vec<Option<TaskCapabilities>>,
+    /// The eager task slots each accepted workflow completion offered.
+    eager_slots: Vec<u32>,
     /// Hand out several tasks to a poll that asks for them; refuse such
     /// polls as unimplemented otherwise, as an engine that predates them does.
     serves_batches: bool,
@@ -299,9 +301,11 @@ impl ExecutionService for Engine {
             return Err(Status::unimplemented("scripted engine"));
         };
         let eager_tasks = std::mem::take(eager);
+        let request = request.into_inner();
+        script.eager_slots.push(request.eager_task_slots);
         script
             .eager_capabilities
-            .push(request.into_inner().eager_task_capabilities);
+            .push(request.eager_task_capabilities);
         Ok(Response::new(CompleteWorkflowExecutionResponse {
             eager_tasks,
             ..Default::default()
@@ -2081,6 +2085,7 @@ async fn eager_tasks_join_the_task_drivers_heartbeats_and_say_so() {
             eager_task_injector: Some(EagerTasks {
                 sender: injector.sender,
                 heartbeats: injector.heartbeats,
+                credits: injector.credits,
                 default_queue: "default".into(),
             }),
             heartbeats: None,
@@ -2118,6 +2123,95 @@ async fn eager_tasks_join_the_task_drivers_heartbeats_and_say_so() {
             None
         ]
     );
+
+    handle.shutdown();
+    stops_within(running, GRACE + MARGIN).await;
+}
+
+/// A completion offers the engine one slot for each task it schedules, as
+/// many as the task driver has credits free: slots the engine hands no task
+/// back for are free again for the next completion, and a task it hands back
+/// keeps its slot until it is done.
+#[tokio::test]
+async fn a_completion_offers_the_task_slots_that_are_free() {
+    let engine = Engine::default();
+    engine.script().workflow_eager = Some(vec![]);
+    let (addr, _stop) = serve_until_stopped(engine.clone()).await;
+    let mut parts = task_driver_at(
+        addr,
+        TaskDriverConfig {
+            max_concurrent_executions: 3,
+            ..TaskDriverConfig::default()
+        },
+    )
+    .await;
+    let handle = parts.driver.shutdown_handle();
+    let injector = parts.driver.eager_task_injector();
+    let mut driver = parts.driver;
+    let running = tokio::spawn(async move { driver.run().await });
+    // Long enough for the loop to have reserved its place.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let (_shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
+    let completer = Completer {
+        caller: Arc::new(Caller::from(&WorkflowDriverConfig::default())),
+        channel_manager: Arc::new(ChannelManager::new(format!("http://{addr}"))),
+        retry: quick(),
+        shutdown: shutdown_rx,
+        eager_task_injector: Some(EagerTasks {
+            sender: injector.sender,
+            heartbeats: injector.heartbeats,
+            credits: injector.credits,
+            default_queue: "default".into(),
+        }),
+        heartbeats: None,
+    };
+    let schedule = |n: usize| -> Vec<Command> {
+        (0..n)
+            .map(|i| Command {
+                command_type: CommandType::ScheduleTask as i32,
+                attributes: Some(command::Attributes::ScheduleTask(
+                    ScheduleTaskCommandAttributes {
+                        task_id: format!("t-{i}"),
+                        task_type: "work".into(),
+                        ..Default::default()
+                    },
+                )),
+                ..Default::default()
+            })
+            .collect()
+    };
+    let complete = |i: usize, scheduled: usize| {
+        completer.send(Report::Complete {
+            workflow_id: "wf-1".into(),
+            run_id: "run-1".into(),
+            token: format!("activation-{i}").into_bytes(),
+            stream_entry_id: String::new(),
+            commands: schedule(scheduled),
+            query_results: vec![],
+            update_results: vec![],
+        })
+    };
+
+    // Nothing scheduled: nothing offered.
+    complete(0, 0).await;
+    // Five scheduled, three credits free: three offered, and given back when
+    // the engine hands nothing back.
+    complete(1, 5).await;
+    complete(2, 5).await;
+    // One scheduled: one offered, and the task handed back keeps it.
+    engine.script().workflow_eager = Some(vec![task("t-e", "tok-e")]);
+    complete(3, 1).await;
+    let work = next_work(&mut parts.work_rx).await;
+    assert_eq!(work.task.task_id, "t-e");
+    engine.script().workflow_eager = Some(vec![]);
+    complete(4, 5).await;
+    // Done, its slot is free again.
+    parts.result_tx.send(succeeded(&work)).await.unwrap();
+    wait_for(|| engine.completes().len() == 1).await;
+    complete(5, 5).await;
+
+    assert_eq!(engine.script().eager_slots, vec![0, 3, 3, 1, 2, 3]);
 
     handle.shutdown();
     stops_within(running, GRACE + MARGIN).await;
@@ -2797,6 +2891,7 @@ mod sealed {
             eager_task_injector: Some(EagerTasks {
                 sender,
                 heartbeats: None,
+                credits: None,
                 default_queue: "default".into(),
             }),
             heartbeats: None,
