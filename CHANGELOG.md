@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.24.0](https://github.com/orcher-io/sdk-core/compare/v0.23.6...v0.24.0) (2026-12-19)
+
+
+### Features
+
+* **bench:** measure throughput scaling across worker processes ([#201](https://github.com/orcher-io/sdk-core/issues/201)) ([6587dac](https://github.com/orcher-io/sdk-core/commit/6587dac2003d80b751e5b91efd15378dcb2307ec)), closes [#108](https://github.com/orcher-io/sdk-core/issues/108)
+* carry a task's priority to the engine, and start a batch's higher-priority tasks first ([#202](https://github.com/orcher-io/sdk-core/issues/202)) ([724515a](https://github.com/orcher-io/sdk-core/commit/724515ab8478b23b9379712074c7ee2b42585757)), closes [#40](https://github.com/orcher-io/sdk-core/issues/40)
+* tell whether a recorded activation carries its run's whole journal ([#204](https://github.com/orcher-io/sdk-core/issues/204)) ([3f0ab4a](https://github.com/orcher-io/sdk-core/commit/3f0ab4afa56c3ef7f9eb580c8cbefc2085fdfdad))
+
+
+### Documentation
+
+* propose workflow versioning with release checks and patches ([#203](https://github.com/orcher-io/sdk-core/issues/203)) ([525c51d](https://github.com/orcher-io/sdk-core/commit/525c51df7f48ce81d74baacb8e3e473d8a92463b))
+
+
+### Chores
+
+* release 0.24.0 ([#206](https://github.com/orcher-io/sdk-core/issues/206)) ([cf153f6](https://github.com/orcher-io/sdk-core/commit/cf153f6c9738e469e8e053a5c19492c33eadacbd))
+
 ## [0.23.6](https://github.com/orcher-io/sdk-core/compare/v0.23.5...v0.23.6) (2026-12-18)
 
 
