@@ -158,6 +158,24 @@ pub(crate) fn activation(response: &PollWorkflowExecutionResponse) {
     );
 }
 
+/// Records an activation the engine sent, carrying `journal`, the run's
+/// whole journal joined from the entries the process holds, when recording
+/// is on.
+pub(crate) fn activation_with(
+    response: &PollWorkflowExecutionResponse,
+    journal: &std::sync::Arc<Vec<orcher_proto::orcher::v1::JournalEntry>>,
+) {
+    if recording_dir().is_none() {
+        return;
+    }
+    let whole = PollWorkflowExecutionResponse {
+        journal: Vec::clone(journal),
+        history_after_entry_id: 0,
+        ..response.clone()
+    };
+    activation(&whole);
+}
+
 /// Records the commands the worker answers an activation with, when
 /// recording is on.
 pub(crate) fn completion(request: &CompleteWorkflowExecutionRequest) {

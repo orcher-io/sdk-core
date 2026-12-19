@@ -60,11 +60,10 @@ struct Continued {
     /// satisfied by now: put ahead of the answer's own, so the answer is
     /// checked against the journal as a full replay's is.
     calls: Vec<KernelCommand>,
-    /// The task the continuation was resolved from, its journal aside: the
-    /// full activation, sent instead if the SDK no longer holds the run, is
-    /// resolved from it only then.
+    /// The task the continuation was resolved from: the full activation,
+    /// sent instead if the SDK no longer holds the run, is resolved from it
+    /// only then.
     task: WorkflowExecutionTask,
-    journal: Arc<Vec<JournalEntry>>,
 }
 
 /// A run whose code the language SDK holds suspended between activations.
@@ -158,12 +157,17 @@ impl Workflows {
 
     /// Remembers what the language SDK holds of a run after it answered
     /// an activation with `answer`, or forgets the run when it holds none.
+    ///
+    /// `earlier` are the calls the run's code made in its earlier
+    /// activations, already bare, when `answer` answers a continuation:
+    /// only the answer's own calls are bared, and they are kept after them.
     fn keep_live(
         &self,
         run_id: &str,
         last: Option<Resolution>,
         resolved: Option<kernel::Resolved>,
         answer: &RunActivationResult,
+        earlier: Option<&[KernelCommand]>,
     ) {
         let Some(live) = &self.live else {
             return;
@@ -175,7 +179,11 @@ impl Workflows {
                 Some(last),
                 Some(resolved),
             ) if !commands.commands.iter().any(ends_the_run) => {
-                (commands.commands.iter().map(bare).collect(), last, resolved)
+                let earlier = earlier.unwrap_or_default();
+                let mut calls = Vec::with_capacity(earlier.len() + commands.commands.len());
+                calls.extend_from_slice(earlier);
+                calls.extend(commands.commands.iter().map(bare));
+                (calls, last, resolved)
             }
             // Code that failed or ended the run is not held by an SDK, and
             // one whose last outcome may move is not resumed after it.
@@ -252,14 +260,12 @@ impl Workflows {
         };
         // The patch rule reads the steps the journal records.
         let run = resolved.binding(&work.task);
-        let journal = Arc::new(std::mem::take(&mut work.task.journal));
         let continued = earlier.map(|(last, calls)| {
             activation.continues = true;
             activation.resumes_after = last.sequence;
             Continued {
                 calls,
                 task: work.task.clone(),
-                journal: journal.clone(),
             }
         });
         // Nothing of a verify activation is recorded, ahead of its answer or
@@ -270,7 +276,7 @@ impl Workflows {
             .filter(|_| !verify)
             .map(|sink| Ahead {
                 sink,
-                journal,
+                journal: work.task.journal.clone(),
                 steps: None,
                 sent: HashSet::new(),
             });
@@ -304,30 +310,34 @@ impl Workflows {
                     .to_string(),
             ));
         };
+        let mut earlier = None;
         if let Some(continued) = held.continued.take() {
             if not_held(&answer) {
                 // The SDK no longer holds the run: it gets the whole of it,
                 // as from a worker that never held it. The engine sees
                 // nothing of this.
                 self.release(&held.run.run_id);
-                let mut task = continued.task;
-                task.journal = Vec::clone(&continued.journal);
-                let full = kernel::resolve(&task, &self.namespace);
+                let full = kernel::resolve(&continued.task, &self.namespace);
                 self.held_activations()
                     .insert(full.activation_id.clone(), held);
                 return self.again.send(full).map_err(|_| {
                     Error::WorkerError("the workflow driver has stopped".to_string())
                 });
             }
-            put_ahead(&mut answer, continued.calls);
+            earlier = Some(continued.calls);
         }
+        // Kept from the answer's own calls, before the earlier ones join them.
         self.keep_live(
             &held.run.run_id,
             held.last.take(),
             held.resolved.take(),
             &answer,
+            earlier.as_deref(),
         );
         let old_branch_patches = old_branch_patches(&answer);
+        if let Some(earlier) = earlier {
+            put_ahead(&mut answer, earlier);
+        }
         let result = kernel::execution_result(&held.run, answer);
         self.results
             .send(WorkflowWorkResult {
@@ -503,17 +513,29 @@ fn not_held(answer: &RunActivationResult) -> bool {
 /// Puts `earlier`, the calls a run's code made in earlier activations, ahead
 /// of the calls `answer` carries, so the kernel reads it as a full replay's
 /// answer.
-fn put_ahead(answer: &mut RunActivationResult, earlier: Vec<KernelCommand>) {
-    let join = |now: &mut Vec<KernelCommand>| {
-        let mut all = earlier.clone();
+fn put_ahead(answer: &mut RunActivationResult, mut earlier: Vec<KernelCommand>) {
+    let join = |now: &mut Vec<KernelCommand>, earlier: Vec<KernelCommand>| {
+        let mut all = earlier;
         all.append(now);
         *now = all;
     };
+    // An answer carries its calls in one place or the other: those of its
+    // commands, or those made before it failed. Both are joined if both
+    // are set, the first to a copy.
+    let both = matches!(
+        answer.outcome,
+        Some(run_activation_result::Outcome::Commands(_))
+    ) && answer.calls_before_failure.is_some();
     if let Some(run_activation_result::Outcome::Commands(commands)) = &mut answer.outcome {
-        join(&mut commands.commands);
+        let these = if both {
+            earlier.clone()
+        } else {
+            std::mem::take(&mut earlier)
+        };
+        join(&mut commands.commands, these);
     }
     if let Some(calls) = &mut answer.calls_before_failure {
-        join(&mut calls.commands);
+        join(&mut calls.commands, earlier);
     }
 }
 
@@ -598,7 +620,7 @@ mod tests {
             workflow_type: "checkout".into(),
             task_queue: "orders".into(),
             input: serde_json::json!({}),
-            journal: vec![scheduled],
+            journal: vec![scheduled].into(),
             started_event_id: 1,
             previous_started_event_id: 0,
             attempt: 1,
@@ -702,7 +724,7 @@ mod tests {
                 workflow_type: "checkout".into(),
                 task_queue: "orders".into(),
                 input: serde_json::json!({}),
-                journal,
+                journal: journal.into(),
                 started_event_id: 1,
                 previous_started_event_id: 0,
                 attempt: 1,

@@ -69,7 +69,7 @@ fn replay_all(dir: &std::path::Path) {
                     }
                     let task = WorkflowExecutionTask::from(response.clone());
                     let mut replayer = Replayer::new(ReplayConfig::default());
-                    match replayer.replay(task.execution.clone(), task.journal.clone()) {
+                    match replayer.replay(task.execution.clone(), Vec::clone(&task.journal)) {
                         Ok(result) if result.has_critical_violations() => problems.push(format!(
                             "{}/{}: critical violations: {:?}",
                             run.workflow_id, run.run_id, result.violations

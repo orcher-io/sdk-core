@@ -510,7 +510,7 @@ impl From<proto::PollWorkflowExecutionResponse> for WorkflowExecutionTask {
             task_queue: poll_response.task_queue,
             input: serde_json::from_slice(&poll_response.input)
                 .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
-            journal: poll_response.journal,
+            journal: std::sync::Arc::new(poll_response.journal),
             started_event_id: poll_response.started_event_id,
             previous_started_event_id: poll_response.previous_started_event_id,
             attempt: poll_response.attempt,
