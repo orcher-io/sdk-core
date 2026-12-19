@@ -54,14 +54,7 @@ pub(crate) struct RunBinding {
 impl RunBinding {
     /// The binding an activation of `task` carries.
     pub(crate) fn of(task: &WorkflowExecutionTask) -> Self {
-        let (recorded_patches, recorded_steps) = recorded_marks(&task.journal);
-        Self {
-            run_id: task.execution.run_id.clone(),
-            step_ids: task.step_ids,
-            history_lineage: task.history_lineage.clone(),
-            recorded_patches,
-            recorded_steps,
-        }
+        RecordedMarks::of(&task.journal).binding(task)
     }
 
     /// A run whose SDK supplies its step ids.
@@ -82,54 +75,138 @@ impl RunBinding {
 }
 
 /// The patch ids a journal holds markers for, and the steps it records, each
-/// once, in journal order.
+/// once, in journal order: read a part at a time, as a held run's journal
+/// grows.
 ///
 /// A step is keyed the way the run's outcomes name it (`Resolution.step_id`):
 /// a task by its step id, a timer by its timer id, a child by its workflow
 /// id, a recorded value by its step name. A step counts from the entry that
 /// scheduled or started it, so one still open counts too.
-pub(crate) fn recorded_marks(journal: &[JournalEntry]) -> (Vec<String>, Vec<String>) {
-    let mut patches: Vec<String> = Vec::new();
-    let mut steps: Vec<String> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for entry in journal {
-        let step = match entry.attributes.as_ref() {
-            Some(Attributes::PatchRecorded(patch)) => {
-                if !patch.patch_id.is_empty() && !patches.contains(&patch.patch_id) {
-                    patches.push(patch.patch_id.clone());
-                }
-                continue;
-            }
-            Some(Attributes::TaskScheduled(task)) => &task.task_id,
-            Some(Attributes::TimerStarted(timer)) => &timer.timer_id,
-            Some(Attributes::ChildWorkflowExecutionStarted(child)) => &child.workflow_id,
-            Some(Attributes::StepCompleted(step)) if step.step_type == StepType::Closure as i32 => {
-                &step.step_name
-            }
-            _ => continue,
-        };
-        if !step.is_empty() && seen.insert(step.clone()) {
-            steps.push(step.clone());
-        }
-    }
-    (patches, steps)
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RecordedMarks {
+    patches: Vec<String>,
+    steps: Vec<String>,
+    seen: std::collections::HashSet<String>,
 }
 
-/// Resolves the history an activation carries into the [`RunActivation`] the
-/// language SDK runs the workflow against.
-///
-/// `namespace` is the namespace the worker polled, which the engine does not
-/// repeat in the activation.
-pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
-    let mut resolutions: Vec<(Option<Timestamp>, i64, Resolution)> = Vec::new();
-    let mut started_at = None;
-    // The run already observed every outcome up to the journal entry its
-    // last applied activation read to, which the engine reports; 0, an
-    // engine that reports none or a run's first activation, marks nothing.
-    let observed_through = task.previous_started_event_id;
-    let observed = |entry_id: i64| observed_through > 0 && entry_id <= observed_through;
+impl RecordedMarks {
+    /// The marks of `journal`.
+    pub(crate) fn of(journal: &[JournalEntry]) -> Self {
+        let mut marks = Self::default();
+        marks.extend(journal);
+        marks
+    }
 
-    for entry in &task.journal {
+    /// Adds the marks of `entries`, the entries after those read so far.
+    pub(crate) fn extend(&mut self, entries: &[JournalEntry]) {
+        for entry in entries {
+            let step = match entry.attributes.as_ref() {
+                Some(Attributes::PatchRecorded(patch)) => {
+                    if !patch.patch_id.is_empty() && !self.patches.contains(&patch.patch_id) {
+                        self.patches.push(patch.patch_id.clone());
+                    }
+                    continue;
+                }
+                Some(Attributes::TaskScheduled(task)) => &task.task_id,
+                Some(Attributes::TimerStarted(timer)) => &timer.timer_id,
+                Some(Attributes::ChildWorkflowExecutionStarted(child)) => &child.workflow_id,
+                Some(Attributes::StepCompleted(step))
+                    if step.step_type == StepType::Closure as i32 =>
+                {
+                    &step.step_name
+                }
+                _ => continue,
+            };
+            if !step.is_empty() && self.seen.insert(step.clone()) {
+                self.steps.push(step.clone());
+            }
+        }
+    }
+
+    /// The binding of `task`'s run, whose journal these marks were read
+    /// from.
+    pub(crate) fn binding(&self, task: &WorkflowExecutionTask) -> RunBinding {
+        RunBinding {
+            run_id: task.execution.run_id.clone(),
+            step_ids: task.step_ids,
+            history_lineage: task.history_lineage.clone(),
+            recorded_patches: self.patches.clone(),
+            recorded_steps: self.steps.clone(),
+        }
+    }
+}
+
+/// Where an outcome falls in the order a run observes its outcomes: its
+/// recorded time, when it has one, then its journal position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    at: Option<(i64, i32)>,
+    entry_id: i64,
+}
+
+impl Place {
+    fn of(entry: &JournalEntry) -> Self {
+        Self {
+            at: entry.timestamp.as_ref().map(|t| (t.seconds, t.nanos)),
+            entry_id: entry.entry_id,
+        }
+    }
+}
+
+impl Ord for Place {
+    /// By recorded time, then journal position. An outcome with no recorded
+    /// time keeps its place after those that have one.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        match (self.at, other.at) {
+            (Some(a), Some(b)) => a.cmp(&b).then(self.entry_id.cmp(&other.entry_id)),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => self.entry_id.cmp(&other.entry_id),
+        }
+    }
+}
+
+impl PartialOrd for Place {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// How far an activation's resolving read its run's journal: what the run's
+/// next activation, when its journal extends this one, carries on from.
+#[derive(Debug, Clone)]
+pub(crate) struct Resolved {
+    /// How many journal entries were read.
+    entries: usize,
+    /// Where the last of them falls, `None` before any: a journal that
+    /// extends this one has it there still.
+    last_entry: Option<Place>,
+    /// The place of the last journaled outcome, `None` before any.
+    last_place: Option<Place>,
+    /// The sequence of that outcome: 1, the run's start, before any.
+    last_sequence: u64,
+    /// The marks of the entries read.
+    marks: RecordedMarks,
+}
+
+impl Resolved {
+    /// The binding of `task`'s run, whose journal this was read from.
+    pub(crate) fn binding(&self, task: &WorkflowExecutionTask) -> RunBinding {
+        self.marks.binding(task)
+    }
+}
+
+/// The journaled outcomes of `entries`, each at its place, and the time the
+/// run started, if one of them records it.
+fn journaled(
+    entries: &[JournalEntry],
+    observed_through: i64,
+) -> (Vec<(Place, Resolution)>, Option<Timestamp>) {
+    let observed = |entry_id: i64| observed_through > 0 && entry_id <= observed_through;
+    let mut started_at = None;
+    let mut resolutions = Vec::new();
+    for entry in entries {
         let Some((step_id, what)) = resolution_for(entry) else {
             if entry.entry_type == EntryType::WorkflowExecutionStarted as i32 {
                 started_at = started_at.or(entry.timestamp);
@@ -137,8 +214,7 @@ pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
             continue;
         };
         resolutions.push((
-            entry.timestamp,
-            entry.entry_id,
+            Place::of(entry),
             Resolution {
                 step_id,
                 at: entry.timestamp,
@@ -148,31 +224,31 @@ pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
             },
         ));
     }
-    // By recorded time, then journal position. An outcome with no recorded
-    // time keeps its place after those that have one.
-    resolutions.sort_by(|(a_at, a_id, _), (b_at, b_id, _)| {
-        let key = |at: &Option<Timestamp>| at.as_ref().map(|t| (t.seconds, t.nanos));
-        match (key(a_at), key(b_at)) {
-            (Some(a), Some(b)) => a.cmp(&b).then(a_id.cmp(b_id)),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => a_id.cmp(b_id),
-        }
-    });
+    resolutions.sort_by_key(|(place, _)| *place);
+    (resolutions, started_at)
+}
 
-    let binding = RunBinding::of(task);
-    let recorded_patches = binding.recorded_patches.clone();
-    let recorded_steps = binding.recorded_steps.clone();
-    // The id the run's code is told. A run under the kernel's scheme derives
-    // nothing from it, so it is told the id its users know it by. A run under
-    // an SDK's own scheme keeps the engine's id, which that SDK may derive
-    // values from (its random seed among them): told another id part way
-    // through, it would replay differently.
-    let workflow_id = if binding.kernel_assigns() {
-        task.client_workflow_id.clone()
-    } else {
-        task.execution.workflow_id.clone()
-    };
+/// Resolves the history an activation carries into the [`RunActivation`] the
+/// language SDK runs the workflow against.
+///
+/// `namespace` is the namespace the worker polled, which the engine does not
+/// repeat in the activation.
+pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
+    resolve_through(task, namespace).0
+}
+
+/// [`resolve`], and how far it read the journal.
+pub(crate) fn resolve_through(
+    task: &WorkflowExecutionTask,
+    namespace: &str,
+) -> (RunActivation, Resolved) {
+    // The run already observed every outcome up to the journal entry its
+    // last applied activation read to, which the engine reports; 0, an
+    // engine that reports none or a run's first activation, marks nothing.
+    let observed_through = task.previous_started_event_id;
+    let (resolutions, started_at) = journaled(&task.journal, observed_through);
+    let marks = RecordedMarks::of(&task.journal);
+    let binding = marks.binding(task);
     let started = Resolution {
         step_id: String::new(),
         at: started_at,
@@ -193,10 +269,107 @@ pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
                 Vec::new()
             },
             step_ids: binding.step_ids.map_or(0, i32::from),
-            history_lineage: binding.history_lineage,
+            history_lineage: binding.history_lineage.clone(),
             ..Default::default()
         })),
         ..Default::default()
+    };
+    // The start is the first outcome, then each journaled one in order.
+    let resolved = Resolved {
+        entries: task.journal.len(),
+        last_entry: task.journal.last().map(Place::of),
+        last_place: resolutions.last().map(|(place, _)| *place),
+        last_sequence: 1 + resolutions.len() as u64,
+        marks,
+    };
+    let activation = activation(
+        task,
+        namespace,
+        binding,
+        std::iter::once(started).chain(resolutions.into_iter().map(|(_, r)| r)),
+        1,
+    );
+    (activation, resolved)
+}
+
+/// The outcomes of `task` after those of its run's last activation, which
+/// read its journal as far as `before`: their activation, numbered on from
+/// the last activation's, and how far it reads. `None` when `task`'s journal
+/// does not extend that one, or an outcome in what it adds falls before the
+/// last one that activation had: the run's outcomes are then numbered
+/// otherwise, and only a full activation says how.
+pub(crate) fn resolve_after(
+    task: &WorkflowExecutionTask,
+    namespace: &str,
+    before: Resolved,
+) -> Option<(RunActivation, Resolved)> {
+    if !task.journal_extended || before.entries > task.journal.len() {
+        return None;
+    }
+    // The entries read before must be where they were: the last of them,
+    // and the one the last outcome was read from.
+    let read = &task.journal[..before.entries];
+    let found = |entry_id: i64| {
+        usize::try_from(entry_id - 1)
+            .ok()
+            .and_then(|at| read.get(at))
+            .map(Place::of)
+    };
+    if read.last().map(Place::of) != before.last_entry
+        || before
+            .last_place
+            .is_some_and(|last| found(last.entry_id) != Some(last))
+    {
+        return None;
+    }
+    let added = &task.journal[before.entries..];
+    let (resolutions, _) = journaled(added, task.previous_started_event_id);
+    if let (Some(last), Some((first, _))) = (before.last_place, resolutions.first()) {
+        if *first <= last {
+            return None;
+        }
+    }
+    let mut marks = before.marks;
+    marks.extend(added);
+    let binding = marks.binding(task);
+    let resolved = Resolved {
+        entries: task.journal.len(),
+        last_entry: task.journal.last().map(Place::of),
+        last_place: resolutions
+            .last()
+            .map(|(place, _)| *place)
+            .or(before.last_place),
+        last_sequence: before.last_sequence + resolutions.len() as u64,
+        marks,
+    };
+    let activation = activation(
+        task,
+        namespace,
+        binding,
+        resolutions.into_iter().map(|(_, r)| r),
+        before.last_sequence + 1,
+    );
+    Some((activation, resolved))
+}
+
+/// The activation of `task` carrying `resolutions`, numbered from `first`,
+/// then the updates waiting to be applied.
+fn activation(
+    task: &WorkflowExecutionTask,
+    namespace: &str,
+    binding: RunBinding,
+    resolutions: impl Iterator<Item = Resolution>,
+    first: u64,
+) -> RunActivation {
+    // The id the run's code is told. A run under the kernel's scheme derives
+    // nothing from it, so it is told the id its users know it by. A run under
+    // an SDK's own scheme keeps the engine's id, which that SDK may derive
+    // values from (its random seed among them): told another id part way
+    // through, it would replay differently.
+    let workflow_id = if binding.kernel_assigns() {
+        task.client_workflow_id.clone()
+    } else {
+        task.execution.workflow_id.clone()
     };
 
     RunActivation {
@@ -209,8 +382,7 @@ pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
             namespace: namespace.to_string(),
             ..Default::default()
         }),
-        resolutions: std::iter::once(started)
-            .chain(resolutions.into_iter().map(|(_, _, resolution)| resolution))
+        resolutions: resolutions
             // Updates waiting to be applied in this activation. The engine
             // journals an update only once the worker has answered it, so
             // these are never also among the journaled ones above; they come
@@ -233,7 +405,7 @@ pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
                 })),
                 ..Default::default()
             }))
-            .zip(1..)
+            .zip(first..)
             // Each outcome's place in the order the run observes them, from 1:
             // the one exact before/after between two outcomes, for every SDK.
             .map(|(resolution, sequence)| Resolution {
@@ -255,8 +427,8 @@ pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
                 ..Default::default()
             })
             .collect(),
-        recorded_patches,
-        recorded_steps,
+        recorded_patches: binding.recorded_patches,
+        recorded_steps: binding.recorded_steps,
         ..Default::default()
     }
 }
@@ -530,6 +702,107 @@ mod tests {
             EntryType::WorkflowExecutionStarted,
             Attributes::WorkflowExecutionStarted(WorkflowExecutionStartedEventAttributes::default()),
         )
+    }
+
+    /// A step scheduled at `ms` as entry `id`, and, when `settled_ms` is
+    /// given, settled then as the entry after it.
+    fn step(id: i64, ms: i64, name: &str, settled_ms: Option<i64>) -> Vec<JournalEntry> {
+        use orcher_proto::orcher::v1::TaskScheduledEventAttributes;
+        let mut entries = vec![entry(
+            id,
+            ms,
+            EntryType::TaskScheduled,
+            Attributes::TaskScheduled(TaskScheduledEventAttributes {
+                task_id: name.into(),
+                task_type: "charge".into(),
+                ..Default::default()
+            }),
+        )];
+        if let Some(settled) = settled_ms {
+            entries.push(entry(
+                id + 1,
+                settled,
+                EntryType::StepCompleted,
+                Attributes::StepCompleted(StepCompletedEventAttributes {
+                    step_name: name.into(),
+                    result: b"1".to_vec(),
+                    ..Default::default()
+                }),
+            ));
+        }
+        entries
+    }
+
+    /// The journal of a run that ran `steps`, the `n`th scheduled at
+    /// `n * 1000` and settled 500 ms later.
+    fn steps_journal(steps: i64) -> Vec<JournalEntry> {
+        let mut journal = vec![started(0)];
+        for n in 1..=steps {
+            let id = journal.len() as i64 + 1;
+            journal.extend(step(
+                id,
+                n * 1_000,
+                &format!("charge_{n}"),
+                Some(n * 1_000 + 500),
+            ));
+        }
+        journal
+    }
+
+    /// A journal read in parts, as a held run's grows, resolves the outcomes
+    /// it adds as the whole journal does, numbered on from those before.
+    #[test]
+    fn an_extended_journal_resolves_its_new_outcomes_as_the_whole_does() {
+        let whole = steps_journal(5);
+        for cut in 1..whole.len() {
+            let (_, before) = resolve_through(&task(whole[..cut].to_vec()), "default");
+            let mut extended = task(whole.clone());
+            extended.journal_extended = true;
+            let (after, read) = resolve_after(&extended, "default", before).unwrap();
+            let (full, read_whole) = resolve_through(&extended, "default");
+            let tail: Vec<_> = full
+                .resolutions
+                .iter()
+                .filter(|r| {
+                    r.sequence > full.resolutions.len() as u64 - after.resolutions.len() as u64
+                })
+                .cloned()
+                .collect();
+            assert_eq!(after.resolutions, tail, "cut at {cut}");
+            assert_eq!(after.recorded_steps, full.recorded_steps, "cut at {cut}");
+            assert_eq!(after.recorded_patches, full.recorded_patches);
+            assert_eq!(after.run, full.run);
+            assert_eq!(read.entries, read_whole.entries);
+            assert_eq!(read.last_sequence, read_whole.last_sequence);
+            assert_eq!(read.last_place, read_whole.last_place);
+        }
+    }
+
+    /// An outcome added before the last one already read, a journal not
+    /// marked as extending the one read, or one whose read entries moved,
+    /// is not resolved in part: only a full activation numbers it.
+    #[test]
+    fn a_journal_that_does_not_extend_the_one_read_is_not_resolved_in_part() {
+        let read = steps_journal(2);
+        let before = || resolve_through(&task(read.clone()), "default").1;
+
+        // A step settled at 1,200 ms, before charge_2's outcome at 2,500.
+        let mut earlier = read.clone();
+        earlier.extend(step(read.len() as i64 + 1, 1_100, "charge_3", Some(1_200)));
+        let mut extended = task(earlier);
+        extended.journal_extended = true;
+        assert!(resolve_after(&extended, "default", before()).is_none());
+
+        let mut later = read.clone();
+        later.extend(step(read.len() as i64 + 1, 3_000, "charge_3", Some(3_500)));
+        let unmarked = task(later.clone());
+        assert!(resolve_after(&unmarked, "default", before()).is_none());
+
+        let mut moved = later;
+        moved[4].timestamp = at(2_600);
+        let mut moved = task(moved);
+        moved.journal_extended = true;
+        assert!(resolve_after(&moved, "default", before()).is_none());
     }
 
     /// A child the run started is resolved as started, under the id history

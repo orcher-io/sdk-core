@@ -17,6 +17,13 @@ pub(crate) struct JournalSequence {
 }
 
 impl JournalSequence {
+    /// A sequence whose first `entries` entries were accepted before.
+    pub(crate) fn after(entries: i64) -> Self {
+        Self {
+            last_entry_id: entries,
+        }
+    }
+
     /// Accepts the next entry.
     ///
     /// # Errors

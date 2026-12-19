@@ -375,7 +375,15 @@ pub(crate) struct JournalSteps {
 impl JournalSteps {
     pub(crate) fn from_journal(journal: &[JournalEntry]) -> Self {
         let mut steps = Self::default();
-        for entry in journal {
+        steps.extend(journal);
+        steps
+    }
+
+    /// Adds the steps of `entries`, the entries that follow those these
+    /// steps were read from.
+    pub(crate) fn extend(&mut self, entries: &[JournalEntry]) {
+        let steps = self;
+        for entry in entries {
             let step = match &entry.attributes {
                 Some(Attributes::TaskScheduled(attrs)) => Step {
                     kind: StepKind::Task,
@@ -431,7 +439,6 @@ impl JournalSteps {
             steps.recorded.push(step.clone());
             steps.by_id.insert(key, step);
         }
-        steps
     }
 
     /// Check one activation's result: its commands as
@@ -899,6 +906,18 @@ impl Replayer {
         execution: WorkflowExecution,
         journal: Vec<JournalEntry>,
     ) -> Result<ReplayResult> {
+        self.replay_from(execution, &journal, 0)
+    }
+
+    /// Replays `journal` from the entry at `from` (0-based), its entries
+    /// before that already replayed by this process: as [`Self::replay`],
+    /// at the cost of the new entries alone.
+    pub(crate) fn replay_from(
+        &mut self,
+        execution: WorkflowExecution,
+        journal: &[JournalEntry],
+        from: usize,
+    ) -> Result<ReplayResult> {
         tracing::info!(
             workflow_id = %execution.workflow_id,
             run_id = %execution.run_id,
@@ -910,7 +929,7 @@ impl Replayer {
         self.seen_event_ids.clear();
 
         let mut violations = Vec::new();
-        let mut journal_sequence = JournalSequence::default();
+        let mut journal_sequence = JournalSequence::after(from as i64);
 
         if self.config.max_events > 0 && journal.len() > self.config.max_events {
             return Err(Error::InvalidExecutionJournal {
@@ -922,7 +941,7 @@ impl Replayer {
             });
         }
 
-        for (idx, entry) in journal.iter().enumerate() {
+        for (idx, entry) in journal.iter().enumerate().skip(from) {
             tracing::debug!(
                 workflow_id = %execution.workflow_id,
                 entry_id = entry.entry_id,
@@ -1821,6 +1840,54 @@ mod tests {
             violation.to_string(),
             r#"Non-deterministic workflow: step 3 of the journal (entry 6) is timer "event_timeout_status_2", which the workflow code no longer reaches: replaying the journal, the code instead issued new work, task "escalate_1" of type "escalate". Recorded steps not reached: timer "event_timeout_status_2" (entry 6), task "applyStatus_1" of type "applyStatus" (entry 8), timer "event_timeout_status_3" (entry 10): expected timer "event_timeout_status_2", actual task "escalate_1" of type "escalate""#
         );
+    }
+
+    /// Steps read in two parts, as a held run's journal arrives, check an
+    /// activation as the steps of the whole journal do.
+    #[test]
+    fn steps_read_in_parts_check_as_the_whole_journal() {
+        let journal = three_quiet_rounds();
+        let whole = JournalSteps::from_journal(&journal);
+        for cut in 0..=journal.len() {
+            let mut parts = JournalSteps::from_journal(&journal[..cut]);
+            parts.extend(&journal[cut..]);
+            for result in [
+                activation(
+                    vec![task("escalate_1", "escalate")],
+                    &["event_timeout_status_1", "applyStatus_0", "escalate_1"],
+                ),
+                activation(vec![task("applyStatus_2", "applyStatus")], &[]),
+            ] {
+                let said = |steps: &JournalSteps| {
+                    steps
+                        .check_activation(&result)
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(said(&parts), said(&whole), "cut at {cut}");
+            }
+        }
+    }
+
+    /// A journal replayed from where an earlier read of it ended takes the
+    /// new entries in sequence, and refuses a gap among them.
+    #[test]
+    fn a_journal_is_replayed_from_where_its_last_read_ended() {
+        let journal = three_quiet_rounds();
+        let from = 4;
+        let result = Replayer::default()
+            .replay_from(create_test_execution(), &journal, from)
+            .unwrap();
+        assert!(result.success, "{:?}", result.violations);
+        assert!(result.violations.is_empty());
+
+        let mut gapped = journal.clone();
+        gapped.remove(from + 1);
+        let result = Replayer::default()
+            .replay_from(create_test_execution(), &gapped, from)
+            .unwrap();
+        assert!(!result.success);
     }
 
     /// The unchanged code replays the same journal through all three rounds

@@ -329,7 +329,24 @@ struct Recorded {
     workflow_type: String,
     /// The steps its journal recorded, when commands are verified.
     steps: Option<JournalSteps>,
+    /// How many entries its journal has.
+    entries: usize,
 }
+
+/// What the driver read of a run's journal at its last activation here: kept
+/// so the next, when its journal extends that one, reads only the new
+/// entries.
+struct Indexed {
+    /// How many entries were read.
+    entries: usize,
+    /// The steps they record, when commands are verified.
+    steps: Option<JournalSteps>,
+}
+
+/// How many runs' journals the driver keeps what it read of, the least
+/// recently activated dropped first. A run's is its step ids, a few bytes
+/// each.
+const INDEXED_RUNS: usize = 10_000;
 
 /// How long to hold the `attempt`th activation in a row of one run found
 /// non-deterministic: `initial`, doubled for each attempt after the first,
@@ -362,6 +379,10 @@ pub struct WorkflowDriver {
     /// Each activation handed to the language SDK, by run, until its result
     /// comes back: what its journal recorded, to check the result against.
     journal_steps: std::sync::Mutex<HashMap<String, Recorded>>,
+
+    /// What was read of each run's journal at its last activation; see
+    /// [`Indexed`].
+    indexed: std::sync::Mutex<lru::LruCache<String, Indexed>>,
 
     /// How many activations of each run in a row were found
     /// non-deterministic, which sets how long the next is held before it is
@@ -507,6 +528,9 @@ impl WorkflowDriver {
             channel_manager,
             replay_config,
             journal_steps: Default::default(),
+            indexed: std::sync::Mutex::new(lru::LruCache::new(
+                std::num::NonZeroUsize::new(INDEXED_RUNS).expect("not zero"),
+            )),
             non_deterministic: Default::default(),
             shutdown,
             shutdown_sender,
@@ -930,9 +954,18 @@ impl WorkflowDriver {
         };
         let token = activation_token(task.task_token.clone(), stream_entry_id.as_deref());
 
+        // A journal that extends the one this driver read at the run's last
+        // activation is read from where that one ended.
+        let indexed = self
+            .indexed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pop(&run_id)
+            .filter(|indexed| task.journal_extended && indexed.entries <= task.journal.len());
+        let read_from = indexed.as_ref().map_or(0, |indexed| indexed.entries);
         let replay_result = {
             let mut replayer = Replayer::new(self.replay_config.clone());
-            match replayer.replay(execution, task.journal.clone()) {
+            match replayer.replay_from(execution, &task.journal, read_from) {
                 Ok(result) => result,
                 Err(e) => {
                     tracing::error!(
@@ -996,10 +1029,16 @@ impl WorkflowDriver {
                 run_id.clone(),
                 Recorded {
                     workflow_type: workflow_type.clone(),
-                    steps: self
-                        .replay_config
-                        .verify_commands
-                        .then(|| JournalSteps::from_journal(&task.journal)),
+                    steps: self.replay_config.verify_commands.then(|| {
+                        match indexed.and_then(|indexed| indexed.steps) {
+                            Some(mut steps) => {
+                                steps.extend(&task.journal[read_from..]);
+                                steps
+                            }
+                            None => JournalSteps::from_journal(&task.journal),
+                        }
+                    }),
+                    entries: task.journal.len(),
                 },
             );
 
@@ -1174,6 +1213,20 @@ impl WorkflowDriver {
             return failed(error_msg, non_retryable);
         }
         self.forget_non_deterministic(&run_id);
+        // The journal read so far stands: the next activation of the run,
+        // when its journal extends this one, reads only what was added.
+        if let Some(recorded) = recorded {
+            self.indexed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .put(
+                    run_id.clone(),
+                    Indexed {
+                        entries: recorded.entries,
+                        steps: recorded.steps,
+                    },
+                );
+        }
 
         let query_results = crate::wire::engine::query_answers(&execution_result.query_responses);
         let update_results = crate::wire::engine::update_answers(&execution_result.update_results);
