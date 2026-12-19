@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.25.1](https://github.com/orcher-io/sdk-core/compare/v0.25.0...v0.25.1) (2026-12-19)
+
+
+### Features
+
+* **worker:** answer verify activations with replay verdicts ([#218](https://github.com/orcher-io/sdk-core/issues/218)) ([bca7fa0](https://github.com/orcher-io/sdk-core/commit/bca7fa044553ed7c1eadbb1e8ed41b5adca24ee8))
+
+
+### Performance
+
+* **worker:** read only what a held run's journal added ([#216](https://github.com/orcher-io/sdk-core/issues/216)) ([582ceec](https://github.com/orcher-io/sdk-core/commit/582ceecc107503f065546e7fb86d73e05aae51c9))
+* **worker:** stop copying a run's history on every activation ([#219](https://github.com/orcher-io/sdk-core/issues/219)) ([e5d2ee5](https://github.com/orcher-io/sdk-core/commit/e5d2ee5060577da8f212b32a90d47cad0d65448b))
+
 ## [0.25.0](https://github.com/orcher-io/sdk-core/compare/v0.24.0...v0.25.0) (2026-12-19)
 
 
