@@ -21,6 +21,8 @@
 //!   may have left running.
 //! - Commands that end the run, cancel a step, or set labels are not steps and
 //!   have no id.
+//! - A `patched` answer is not a durable call: it takes no number of the
+//!   sequence, so adding or removing one never shifts a later step's id.
 //!
 //! The scheme is frozen: changing any rule here would change the ids of
 //! histories already written under it. A different rule is a new scheme.
@@ -75,7 +77,8 @@ fn kind_of(call: &command::What) -> Option<StepKind> {
         | command::What::FailRun(_)
         | command::What::EndCancelled(_)
         | command::What::RestartFresh(_)
-        | command::What::UpsertLabels(_) => return None,
+        | command::What::UpsertLabels(_)
+        | command::What::Patch(_) => return None,
     })
 }
 

@@ -126,21 +126,25 @@ Setting the current release back to A moves runs to A under the same rule: only 
 
 **The rule**
 
-At the call, the SDK knows its position: the number of steps the code has issued so far. The activation tells it which patch ids the run’s history holds and how many steps history records.
+At the call, the SDK knows which steps its code has issued so far. The activation tells it which patch ids the run’s history holds (`recorded_patches`) and every step history records, settled or still open (`recorded_steps`), keyed the way outcomes name them: a task’s or timer’s step id, a child’s workflow id, a recorded value’s name.
 
 | History holds the id | Code is inside recorded history | Result | Recorded |
 | --- | --- | --- | --- |
 | Yes | Either | `true` | Already |
-| No | Yes: steps are recorded after this point | `false`: the run predates the patch | Nothing |
-| No | No: the code has reached the end of history | `true`: new work takes the new path | A marker, with the next step’s position |
+| No | Yes: some recorded step is not yet issued | `false`: the run predates the patch | Nothing |
+| No | No: every recorded step is issued | `true`: new work takes the new path | A marker, at this place among the activation’s commands |
+
+An id asked again in one activation repeats its first answer.
 
 The second row is the one a naive design misses. A run started on old code has no marker at all. If the marker took a step number, the first step after it would land on the wrong id and every open run would diverge.
 
 **Kernel semantics**
 
 - **Not a step.** A marker carries a `seq` equal to the next step’s number, as `UpsertLabels` does, but takes no step id, does not advance the sequence, and stays outside the `KERNEL_V1` id rules. The frozen scheme doesn’t change.
-- **Matched by id, not by position.** The kernel checks that the SDK’s answer matches the table above, and reports a violation if it doesn’t. A marker in history that the code no longer asks for is allowed. That makes removing a patch a single step, with no deprecate call.
-- **Atomic.** New markers are written with the rest of the activation’s commands, in the same completion, so a crash can’t leave a marker without the steps it guards, or the reverse.
+- **Placed by step keys, not by a count.** The journal records no call sequence numbers, and the legacy step-id schemes don’t encode one, so “inside recorded history” is decided by which recorded steps the code has issued, not by comparing numbers. That works the same under every scheme.
+- **Sent in full.** `recorded_patches` and `recorded_steps` are sent whole on every activation, including incremental ones, so the SDK keeps nothing between activations for them.
+- **Matched by id, not by position.** The kernel recomputes the answer from the same table and refuses one that differs as a protocol error: that is the SDK’s mistake, not the code’s, so the run is released for another worker, not held. A marker in history that the code no longer asks for is allowed. That makes removing a patch a single step, with no deprecate call.
+- **Atomic.** New markers are written with the rest of the activation’s commands, in the same completion, so a crash can’t leave a marker without the steps it guards, or the reverse. An activation that records a new marker sends no step results ahead of its completion.
 - **Indexed by the engine.** The engine records each marker as a run label, `orcher.patch.<id>`, with no `UpsertLabels` call and no search-attribute setup.
 - **One id, one meaning.** Ids are unique per workflow type. Reusing an id for a different change is caught by the release check, because old runs replay against the wrong branch.
 
@@ -161,10 +165,10 @@ message Command {
 message Patch { string patch_id = 1; bool taken = 2; }
 
 message RunActivation {
-  // ... existing fields
-  repeated string recorded_patches = 20; // patch ids the history holds
-  uint64 recorded_steps = 21;            // steps the history records
-  ActivationMode mode = 22;              // NORMAL, VERIFY, CANDIDATE
+  // ... existing 1-4
+  repeated string recorded_patches = 5;  // patch ids the history holds
+  repeated string recorded_steps = 6;    // every recorded step, by its outcome key
+  ActivationMode mode = ...;             // phase 3: NORMAL, VERIFY, CANDIDATE
 }
 
 message ActivationResult {
@@ -177,9 +181,19 @@ message Verdict {
     DeterminismViolation diverged = 2;
   }
 }
+
+// types.proto (engine wire)
+enum CommandType { ... COMMAND_TYPE_RECORD_PATCH = 16; }
+message Command { oneof attributes { ... RecordPatchCommandAttributes record_patch = 25; } }
+message RecordPatchCommandAttributes { string patch_id = 1; }
+enum EntryType { ... ENTRY_TYPE_PATCH_RECORDED = 100; }
+message JournalEntry { oneof attributes { ... PatchRecordedEventAttributes patch_recorded = 100; } }
+message PatchRecordedEventAttributes { string patch_id = 1; }
 ```
 
-Field numbers are placeholders until checked against the current protos.
+The patch fields are assigned (protos#68). `mode`, `ActivationResult.verdict` and `Verdict` are phase 3 and get their numbers then: `RunActivation` fields from 7 on belong to the workflow cache’s incremental activations.
+
+A kernel that predates markers skips a `PATCH_RECORDED` entry, and code built on it has no `patched` calls to answer, so its workers replay runs with markers unchanged. An engine has to store markers before workers that send them are deployed.
 
 ## Developer experience
 

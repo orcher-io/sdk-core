@@ -26,7 +26,7 @@ use crate::proto::kernel::v1::{
 use crate::proto::prost_types::Timestamp;
 use crate::types::StepIdScheme;
 use crate::worker::poll::polling::WorkflowExecutionTask;
-use orcher_proto::orcher::v1::{journal_entry::Attributes, EntryType, JournalEntry};
+use orcher_proto::orcher::v1::{journal_entry::Attributes, EntryType, JournalEntry, StepType};
 
 /// What the engine bound a run to at its first activation: how its step ids
 /// are made, and the history lineage its default child ids and random seed
@@ -42,15 +42,25 @@ pub(crate) struct RunBinding {
     /// that binds none, which binds no scheme either, so the run's SDK
     /// supplies its ids and the kernel derives nothing from it.
     pub history_lineage: String,
+    /// Every patch id the run's history holds a marker for: `patched`
+    /// answers true for these.
+    pub recorded_patches: Vec<String>,
+    /// Every step the run's history records, settled or still open, by the
+    /// key its outcomes name it by, in journal order: what a `patched` call
+    /// is placed against.
+    pub recorded_steps: Vec<String>,
 }
 
 impl RunBinding {
     /// The binding an activation of `task` carries.
     pub(crate) fn of(task: &WorkflowExecutionTask) -> Self {
+        let (recorded_patches, recorded_steps) = recorded_marks(&task.journal);
         Self {
             run_id: task.execution.run_id.clone(),
             step_ids: task.step_ids,
             history_lineage: task.history_lineage.clone(),
+            recorded_patches,
+            recorded_steps,
         }
     }
 
@@ -60,6 +70,8 @@ impl RunBinding {
             run_id: run_id.to_string(),
             step_ids: None,
             history_lineage: String::new(),
+            recorded_patches: Vec::new(),
+            recorded_steps: Vec::new(),
         }
     }
 
@@ -67,6 +79,40 @@ impl RunBinding {
     pub(crate) fn kernel_assigns(&self) -> bool {
         self.step_ids == Some(StepIdScheme::Kernel)
     }
+}
+
+/// The patch ids a journal holds markers for, and the steps it records, each
+/// once, in journal order.
+///
+/// A step is keyed the way the run's outcomes name it (`Resolution.step_id`):
+/// a task by its step id, a timer by its timer id, a child by its workflow
+/// id, a recorded value by its step name. A step counts from the entry that
+/// scheduled or started it, so one still open counts too.
+pub(crate) fn recorded_marks(journal: &[JournalEntry]) -> (Vec<String>, Vec<String>) {
+    let mut patches: Vec<String> = Vec::new();
+    let mut steps: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in journal {
+        let step = match entry.attributes.as_ref() {
+            Some(Attributes::PatchRecorded(patch)) => {
+                if !patch.patch_id.is_empty() && !patches.contains(&patch.patch_id) {
+                    patches.push(patch.patch_id.clone());
+                }
+                continue;
+            }
+            Some(Attributes::TaskScheduled(task)) => &task.task_id,
+            Some(Attributes::TimerStarted(timer)) => &timer.timer_id,
+            Some(Attributes::ChildWorkflowExecutionStarted(child)) => &child.workflow_id,
+            Some(Attributes::StepCompleted(step)) if step.step_type == StepType::Closure as i32 => {
+                &step.step_name
+            }
+            _ => continue,
+        };
+        if !step.is_empty() && seen.insert(step.clone()) {
+            steps.push(step.clone());
+        }
+    }
+    (patches, steps)
 }
 
 /// Resolves the history an activation carries into the [`RunActivation`] the
@@ -115,6 +161,8 @@ pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
     });
 
     let binding = RunBinding::of(task);
+    let recorded_patches = binding.recorded_patches.clone();
+    let recorded_steps = binding.recorded_steps.clone();
     // The id the run's code is told. A run under the kernel's scheme derives
     // nothing from it, so it is told the id its users know it by. A run under
     // an SDK's own scheme keeps the engine's id, which that SDK may derive
@@ -207,6 +255,8 @@ pub fn resolve(task: &WorkflowExecutionTask, namespace: &str) -> RunActivation {
                 ..Default::default()
             })
             .collect(),
+        recorded_patches,
+        recorded_steps,
         ..Default::default()
     }
 }
@@ -948,5 +998,89 @@ mod tests {
         task.previous_started_event_id = 0;
         let activation = resolve(&task, "default");
         assert!(activation.resolutions.iter().all(|r| !r.replaying));
+    }
+
+    /// The activation names every marker the history holds and every step it
+    /// records, open ones included, each once, by the key its outcome uses.
+    #[test]
+    fn an_activation_carries_the_runs_markers_and_recorded_steps() {
+        use orcher_proto::orcher::v1::{
+            ChildWorkflowExecutionStartedEventAttributes, PatchRecordedEventAttributes,
+            TaskScheduledEventAttributes, TimerStartedEventAttributes,
+        };
+        let marker = |id: i64, patch: &str| {
+            entry(
+                id,
+                id,
+                EntryType::PatchRecorded,
+                Attributes::PatchRecorded(PatchRecordedEventAttributes {
+                    patch_id: patch.into(),
+                    ..Default::default()
+                }),
+            )
+        };
+        let journal = vec![
+            started(1),
+            entry(
+                2,
+                2,
+                EntryType::TaskScheduled,
+                Attributes::TaskScheduled(TaskScheduledEventAttributes {
+                    task_id: "task-0".into(),
+                    task_type: "charge".into(),
+                    ..Default::default()
+                }),
+            ),
+            // The task's result names the same step: it is not counted twice.
+            entry(
+                3,
+                3,
+                EntryType::StepCompleted,
+                Attributes::StepCompleted(StepCompletedEventAttributes {
+                    step_name: "task-0".into(),
+                    step_type: StepType::Task as i32,
+                    ..Default::default()
+                }),
+            ),
+            marker(4, "v2"),
+            entry(
+                5,
+                5,
+                EntryType::StepCompleted,
+                Attributes::StepCompleted(StepCompletedEventAttributes {
+                    step_name: "value-1".into(),
+                    step_type: StepType::Closure as i32,
+                    ..Default::default()
+                }),
+            ),
+            entry(
+                6,
+                6,
+                EntryType::TimerStarted,
+                Attributes::TimerStarted(TimerStartedEventAttributes {
+                    timer_id: "timer-2".into(),
+                    ..Default::default()
+                }),
+            ),
+            entry(
+                7,
+                7,
+                EntryType::ChildWorkflowExecutionStarted,
+                Attributes::ChildWorkflowExecutionStarted(
+                    ChildWorkflowExecutionStartedEventAttributes {
+                        workflow_id: "lineage-1-child-3".into(),
+                        ..Default::default()
+                    },
+                ),
+            ),
+            marker(8, "v2"),
+            marker(9, "fraud-check"),
+        ];
+        let activation = resolve(&task(journal), "default");
+        assert_eq!(activation.recorded_patches, vec!["v2", "fraud-check"]);
+        assert_eq!(
+            activation.recorded_steps,
+            vec!["task-0", "value-1", "timer-2", "lineage-1-child-3"]
+        );
     }
 }

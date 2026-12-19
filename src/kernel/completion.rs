@@ -44,10 +44,10 @@ use crate::proto::prost_types;
 use crate::protocol::result::{
     AnsweredCall, AnsweredKind, CancelChildWorkflowCommand, CancelTimerCommand,
     CancelWorkflowCommand, Command, CompleteWorkflowCommand, ExecutionError, ExecutionResult,
-    FailWorkflowCommand, OrphanPolicy, QueryResponse, QueryResult, RecordStepResultCommand,
-    RestartFreshCommand, ScheduleTaskCommand, SendEventCommand, StartChildWorkflowCommand,
-    StartTimerCommand, StepFailure, TaskRetryPolicy, UpdateResponse, UpdateResult,
-    WaitForEventCommand, WorkflowRetryPolicy,
+    FailWorkflowCommand, OrphanPolicy, QueryResponse, QueryResult, RecordPatchCommand,
+    RecordStepResultCommand, RestartFreshCommand, ScheduleTaskCommand, SendEventCommand,
+    StartChildWorkflowCommand, StartTimerCommand, StepFailure, TaskRetryPolicy, UpdateResponse,
+    UpdateResult, WaitForEventCommand, WorkflowRetryPolicy,
 };
 
 /// How long a task attempt may run when the command does not say.
@@ -86,6 +86,12 @@ pub(crate) fn execution_result(
         if let Some(calls) = &mut answer.calls_before_failure {
             assign_step_ids(&mut calls.commands, &run.history_lineage)?;
         }
+    }
+    if let Some(run_activation_result::Outcome::Commands(commands)) = &mut answer.outcome {
+        check_patches(run, &mut commands.commands)?;
+    }
+    if let Some(calls) = &mut answer.calls_before_failure {
+        check_patches(run, &mut calls.commands)?;
     }
     let run_id = run.run_id.as_str();
     let mut result =
@@ -213,6 +219,82 @@ fn assign_step_ids(calls: &mut [KernelCommand], lineage: &str) -> Result<()> {
             )));
         }
         call.step_id = id;
+    }
+    Ok(())
+}
+
+/// Holds every `patched` answer among `calls` to the rule
+/// (`docs/workflow-versioning.md`, Patches), and leaves unsatisfied only the
+/// answers that record a new marker.
+///
+/// A patch answers true when the run's history holds its marker. Otherwise it
+/// answers false while the code has not yet issued every step history
+/// records (the run passed this point on code without the patch), and true
+/// once it has (new work takes the new path, and a marker is recorded).
+/// An id answered again in one activation repeats its first answer.
+///
+/// # Errors
+///
+/// Returns [`Error::Protocol`] for an answer the rule does not give: that is
+/// the SDK's mistake, not the code's, so the run is released, not held.
+fn check_patches(run: &RunBinding, calls: &mut [KernelCommand]) -> Result<()> {
+    let mut issued = std::collections::HashSet::new();
+    let mut answered: Vec<(String, bool)> = Vec::new();
+    for call in calls {
+        let Some(what) = call.what.as_ref() else {
+            continue;
+        };
+        let patch = match what {
+            command::What::Patch(patch) => patch,
+            command::What::StartChild(child) => {
+                issued.insert(child.workflow_id.clone());
+                continue;
+            }
+            _ => {
+                if !call.step_id.is_empty() {
+                    issued.insert(call.step_id.clone());
+                }
+                continue;
+            }
+        };
+        let id = patch.patch_id.as_str();
+        if id.is_empty() {
+            return Err(Error::Protocol(format!(
+                "call {} answers patched() for no patch id",
+                call.seq
+            )));
+        }
+        let recorded = run.recorded_patches.iter().any(|p| p == id);
+        let expected = match answered.iter().find(|(p, _)| p == id) {
+            Some((_, first)) => *first,
+            None => recorded || run.recorded_steps.iter().all(|s| issued.contains(s)),
+        };
+        if patch.taken != expected {
+            let why = if recorded {
+                "its history holds the patch's marker".to_string()
+            } else if expected {
+                "the code had issued every step its history records".to_string()
+            } else {
+                let ahead = run
+                    .recorded_steps
+                    .iter()
+                    .find(|s| !issued.contains(*s))
+                    .cloned()
+                    .unwrap_or_default();
+                format!("its history records step {ahead:?} after this point")
+            };
+            return Err(Error::Protocol(format!(
+                "patched({id:?}) answered {}, but the rule answers {expected} for this run: {why}",
+                patch.taken
+            )));
+        }
+        let first = !answered.iter().any(|(p, _)| p == id);
+        if first {
+            answered.push((id.to_string(), expected));
+        }
+        // Only a first answer that took the patch, with no marker in history
+        // yet, records one.
+        call.satisfied = !(first && expected && !recorded);
     }
     Ok(())
 }
@@ -363,6 +445,9 @@ fn engine_command(command: KernelCommand) -> Result<Command> {
                 execution_attempt: attempts,
             })
         }
+        Some(command::What::Patch(patch)) => Command::RecordPatch(RecordPatchCommand {
+            patch_id: patch.patch_id,
+        }),
         Some(command::What::AwaitEvent(wait)) => Command::WaitForEvent(WaitForEventCommand {
             step_id,
             event_name: wait.name,
@@ -1287,6 +1372,8 @@ mod tests {
                 run_id: "run-1".into(),
                 step_ids: Some(crate::types::StepIdScheme::Kernel),
                 history_lineage: "lineage-1".into(),
+                recorded_patches: Vec::new(),
+                recorded_steps: Vec::new(),
             },
             answer,
         )
@@ -1564,5 +1651,201 @@ mod tests {
         calls[1].what = Some(command::What::StartTimer(StartTimer::default()));
         let violations = checked(calls);
         assert!(violations.is_empty(), "{violations:?}");
+    }
+
+    /// A run under the kernel's scheme whose history holds `patches` and
+    /// records `steps`.
+    fn patched_run(patches: &[&str], steps: &[&str]) -> RunBinding {
+        RunBinding {
+            run_id: "run-1".into(),
+            step_ids: Some(crate::types::StepIdScheme::Kernel),
+            history_lineage: "lineage-1".into(),
+            recorded_patches: patches.iter().map(|p| p.to_string()).collect(),
+            recorded_steps: steps.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    fn task_call(seq: u64, satisfied: bool) -> KernelCommand {
+        call(
+            seq,
+            satisfied,
+            "",
+            command::What::RunTask(RunTask {
+                task_type: format!("task-type-{seq}"),
+                ..Default::default()
+            }),
+        )
+    }
+
+    fn patch(seq: u64, id: &str, taken: bool) -> KernelCommand {
+        call(
+            seq,
+            false,
+            "",
+            command::What::Patch(crate::proto::kernel::v1::Patch {
+                patch_id: id.into(),
+                taken,
+                ..Default::default()
+            }),
+        )
+    }
+
+    fn markers(result: &ExecutionResult) -> Vec<String> {
+        result
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                Command::RecordPatch(marker) => Some(marker.patch_id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A run that passed the patch's place on old code has steps recorded
+    /// after it: the patch answers false, and nothing is recorded.
+    #[test]
+    fn a_run_past_the_patch_takes_the_old_path() {
+        let run = patched_run(&[], &["task-0", "task-1"]);
+        let result = super::execution_result(
+            &run,
+            answered(vec![
+                task_call(0, true),
+                patch(1, "v2", false),
+                task_call(1, true),
+            ]),
+        )
+        .unwrap();
+        assert!(markers(&result).is_empty());
+
+        let wrong = super::execution_result(
+            &run,
+            answered(vec![
+                task_call(0, true),
+                patch(1, "v2", true),
+                task_call(1, true),
+            ]),
+        )
+        .unwrap_err();
+        assert!(
+            wrong.to_string().contains("\"task-1\""),
+            "the error names the step ahead: {wrong}"
+        );
+    }
+
+    /// Code that has reached the end of history takes the new path and
+    /// records one marker, in its place among the new commands, which moves
+    /// no step's id.
+    #[test]
+    fn a_run_at_the_end_of_history_takes_the_new_path_and_records_a_marker() {
+        let run = patched_run(&[], &["task-0"]);
+        let result = super::execution_result(
+            &run,
+            answered(vec![
+                task_call(0, true),
+                patch(1, "v2", true),
+                patch(1, "v2", true),
+                task_call(1, false),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(markers(&result), vec!["v2".to_string()]);
+        let kinds: Vec<&str> = result.commands.iter().map(Command::command_type).collect();
+        assert_eq!(kinds, vec!["RecordPatch", "ScheduleTask"]);
+        match &result.commands[1] {
+            Command::ScheduleTask(task) => assert_eq!(task.task_id, "task-1"),
+            other => panic!("expected the task, got {other:?}"),
+        }
+
+        let wrong = super::execution_result(
+            &run,
+            answered(vec![task_call(0, true), patch(1, "v2", false)]),
+        );
+        assert!(
+            wrong.is_err(),
+            "the new path is the only answer at the end of history"
+        );
+    }
+
+    /// A marker in history answers true wherever the call stands, and is
+    /// not recorded again.
+    #[test]
+    fn a_recorded_marker_answers_true_and_is_not_recorded_again() {
+        let run = patched_run(&["v2"], &["task-0", "task-1"]);
+        let result = super::execution_result(
+            &run,
+            answered(vec![
+                task_call(0, true),
+                patch(1, "v2", true),
+                task_call(1, true),
+            ]),
+        )
+        .unwrap();
+        assert!(markers(&result).is_empty());
+
+        let wrong = super::execution_result(
+            &run,
+            answered(vec![task_call(0, true), patch(1, "v2", false)]),
+        );
+        assert!(wrong.is_err());
+    }
+
+    /// A second call with the same id repeats the first answer, even where
+    /// the code has since caught up with history.
+    #[test]
+    fn an_id_asked_again_repeats_its_first_answer() {
+        let run = patched_run(&[], &["task-0"]);
+        let result = super::execution_result(
+            &run,
+            answered(vec![
+                patch(0, "v2", false),
+                task_call(0, true),
+                patch(1, "v2", false),
+            ]),
+        )
+        .unwrap();
+        assert!(markers(&result).is_empty());
+
+        let changed = super::execution_result(
+            &run,
+            answered(vec![
+                patch(0, "v2", false),
+                task_call(0, true),
+                patch(1, "v2", true),
+            ]),
+        );
+        assert!(changed.is_err());
+    }
+
+    /// A marker in history that the code no longer asks for is allowed:
+    /// removing a patch needs no other call.
+    #[test]
+    fn a_marker_the_code_no_longer_asks_for_is_allowed() {
+        let run = patched_run(&["v1"], &["task-0"]);
+        let result = super::execution_result(
+            &run,
+            answered(vec![task_call(0, true), task_call(1, false)]),
+        )
+        .unwrap();
+        assert!(markers(&result).is_empty());
+        assert_eq!(result.commands.len(), 1);
+    }
+
+    /// The calls a failed activation made are held to the rule too, and a
+    /// patch with no id is refused.
+    #[test]
+    fn calls_before_a_failure_and_unnamed_patches_are_checked() {
+        let run = patched_run(&[], &["task-0", "task-1"]);
+        let failed = RunActivationResult {
+            outcome: Some(run_activation_result::Outcome::WorkflowFailed(
+                Failure::default(),
+            )),
+            calls_before_failure: Some(Commands {
+                commands: vec![task_call(0, true), patch(1, "v2", true)],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(super::execution_result(&run, failed).is_err());
+        assert!(super::execution_result(&run, answered(vec![patch(0, "", false)])).is_err());
     }
 }

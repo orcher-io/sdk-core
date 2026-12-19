@@ -214,6 +214,10 @@ pub enum Command {
 
     /// Park the workflow until an external event arrives. Has no server-side command.
     WaitForEvent(WaitForEventCommand),
+
+    /// Record a patch marker: the run took the new path of `patched(id)`.
+    /// Not a step: it moves no step's position.
+    RecordPatch(RecordPatchCommand),
 }
 
 impl Command {
@@ -233,6 +237,7 @@ impl Command {
             Command::RestartFresh(_) => "RestartFresh",
             Command::QueryChildWorkflow(_) => "QueryChildWorkflow",
             Command::RecordStepResult(_) => "RecordStepResult",
+            Command::RecordPatch(_) => "RecordPatch",
             Command::WaitForEvent(_) => "WaitForEvent",
         }
     }
@@ -510,6 +515,17 @@ pub struct QueryChildWorkflowCommand {
 
     /// Query arguments.
     pub arguments: Vec<Payload>,
+}
+
+/// Records that the run reached `patched(patch_id)` on code with the patch.
+///
+/// The engine journals it with the activation's other commands, so every
+/// later replay of the run answers the call true, and indexes the run under
+/// the label `orcher.patch.<patch_id>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordPatchCommand {
+    /// The patch's id, unique per workflow type.
+    pub patch_id: String,
 }
 
 /// Records the result of a step so it is not executed again on replay.
@@ -932,8 +948,12 @@ mod bridge_command_defaults {
                 event_name: "e".into(),
                 ..Default::default()
             }),
+            Command::RecordPatch(RecordPatchCommand {
+                patch_id: "p".into(),
+                ..Default::default()
+            }),
         ];
-        assert_eq!(commands.len(), 14);
+        assert_eq!(commands.len(), 15);
         let _ = StepFailure {
             message: "m".into(),
             ..Default::default()

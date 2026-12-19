@@ -250,6 +250,7 @@ fn strip_command_payload_bytes(command: &mut Command, comparison: PayloadCompari
         | Some(Attributes::CancelChildWorkflow(_))
         | Some(Attributes::RequestCancellation(_))
         | Some(Attributes::UpsertLabels(_))
+        | Some(Attributes::RecordPatch(_))
         | None => {}
     }
 }

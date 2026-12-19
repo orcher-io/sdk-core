@@ -132,7 +132,8 @@ impl Workflows {
     ///
     /// Nothing is sent while the calls do not replay the run's history in
     /// full, as the answer's would be checked: code still replaying it, or no
-    /// longer able to. Nor when the engine does not record results ahead of
+    /// longer able to. Nor once they record a new patch marker, which the
+    /// answer carries with the steps after it. Nor when the engine does not record results ahead of
     /// an answer, or the activation's claim is not renewed: the answer then
     /// carries them, as it always does.
     ///
@@ -153,6 +154,17 @@ impl Workflows {
             return Ok(());
         };
         let so_far = kernel::execution_result(&activation.run, progress)?;
+        // A new patch marker goes with the answer, in the same completion as
+        // the steps it guards. A step result sent ahead of it would leave a
+        // run that crashes now with a step of the patch's new path in
+        // history and no marker, which a replay would put on the old path.
+        if so_far
+            .commands
+            .iter()
+            .any(|command| matches!(command, BridgeCommand::RecordPatch(_)))
+        {
+            return Ok(());
+        }
         let unsent: Vec<BridgeCommand> = so_far
             .commands
             .iter()

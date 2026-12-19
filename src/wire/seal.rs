@@ -95,7 +95,8 @@ fn open_journal_entry(with: Option<&PayloadSeal>, entry: &mut JournalEntry) -> R
         | A::TimerFired(_)
         | A::TimerCanceled(_)
         | A::ChildWorkflowExecutionStarted(_)
-        | A::ChildWorkflowExecutionTimedOut(_) => Ok(()),
+        | A::ChildWorkflowExecutionTimedOut(_)
+        | A::PatchRecorded(_) => Ok(()),
     }
 }
 
@@ -184,7 +185,8 @@ fn seal_command(with: Option<&PayloadSeal>, command: &mut Command) -> Result<()>
         | A::RequestCancelTask(_)
         | A::CancelChildWorkflow(_)
         | A::RequestCancellation(_)
-        | A::UpsertLabels(_) => Ok(()),
+        | A::UpsertLabels(_)
+        | A::RecordPatch(_) => Ok(()),
     }
 }
 
