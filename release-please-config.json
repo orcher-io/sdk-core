@@ -4,7 +4,6 @@
     ".": {
       "release-type": "rust",
       "package-name": "orcher-sdk-core",
-      "release-as": "0.25.0",
       "changelog-path": "CHANGELOG.md",
       "pull-request-title-pattern": "chore${scope}: release${component} ${version}",
       "include-component-in-tag": false,
