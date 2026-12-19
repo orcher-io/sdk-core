@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.25.0](https://github.com/orcher-io/sdk-core/compare/v0.24.0...v0.25.0) (2026-12-19)
+
+
+### Features
+
+* answer patched() by recorded patches and steps, and record new markers ([#208](https://github.com/orcher-io/sdk-core/issues/208)) ([b8d431f](https://github.com/orcher-io/sdk-core/commit/b8d431f4ea177e5092f5931581be0254e81689d8))
+* **worker:** live runs: continue a run the language SDK holds ([#211](https://github.com/orcher-io/sdk-core/issues/211)) ([dab9d63](https://github.com/orcher-io/sdk-core/commit/dab9d63074b3caab8b506d5532f733b11623567f))
+
+
+### Documentation
+
+* propose live runs, keeping a workflow's state between activations ([#209](https://github.com/orcher-io/sdk-core/issues/209)) ([62a9741](https://github.com/orcher-io/sdk-core/commit/62a97419fcc963597467cfa557814bd08342643c))
+
 ## [0.24.0](https://github.com/orcher-io/sdk-core/compare/v0.23.6...v0.24.0) (2026-12-19)
 
 
