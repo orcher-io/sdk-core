@@ -137,6 +137,23 @@ fn the_replay_tools_refuse_bytes_that_are_not_the_message() {
         encoded::check_recorded(&charged(), &garbage),
         Err(orcher_sdk_core::Error::Protocol(_))
     ));
+    assert!(matches!(
+        encoded::carries_whole_journal(&garbage),
+        Err(orcher_sdk_core::Error::Protocol(_))
+    ));
+}
+
+/// A replay starts only from an activation that carries the run's whole
+/// journal, never from one that carried only the entries its worker lacked.
+#[test]
+fn only_an_activation_with_the_whole_journal_is_a_history_to_replay() {
+    use orcher_proto::orcher::v1::PollWorkflowExecutionResponse;
+
+    assert!(encoded::carries_whole_journal(&charged()).unwrap());
+
+    let mut partial = PollWorkflowExecutionResponse::decode(charged().as_slice()).unwrap();
+    partial.history_after_entry_id = 1;
+    assert!(!encoded::carries_whole_journal(&partial.encode_to_vec()).unwrap());
 }
 
 /// An answer that makes the recorded call again and goes on replays its

@@ -28,6 +28,20 @@ pub fn resolve_recorded(recorded: &[u8], namespace: &str) -> Result<Vec<u8>> {
     Ok(wire::encode(&super::resolve(&task, namespace)))
 }
 
+/// Whether a recorded activation (an encoded
+/// `orcher.v1.PollWorkflowExecutionResponse`) carries its run's whole
+/// journal. One sent to a worker that held the run's earlier entries carries
+/// only the entries after them (`history_after_entry_id`), and is not a
+/// history a replay can start from: a replay tool passes it over.
+///
+/// # Errors
+///
+/// [`Error::Protocol`](crate::Error::Protocol) for bytes that are not a
+/// recorded activation.
+pub fn carries_whole_journal(recorded: &[u8]) -> Result<bool> {
+    Ok(wire::recorded_activation(recorded)?.history_after_entry_id == 0)
+}
+
 /// Checks the language's answer to a recorded activation (an encoded
 /// `orcher.kernel.v1.RunActivationResult`) against the history the
 /// activation carried: the checks the worker runs before it sends an answer
