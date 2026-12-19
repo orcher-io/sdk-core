@@ -26,10 +26,10 @@ pub(crate) fn commands(
         command::Attributes, CancelChildWorkflowCommandAttributes, CancelTimerCommandAttributes,
         CancelWorkflowCommandAttributes, Command as ProtoCommand, CommandType,
         CompleteWorkflowCommandAttributes, FailWorkflowCommandAttributes,
-        OrphanPolicy as ProtoOrphanPolicy, RecordStepResultCommandAttributes,
-        RestartFreshCommandAttributes, RetryPolicy, ScheduleTaskCommandAttributes,
-        SendEventCommandAttributes, StartChildWorkflowCommandAttributes,
-        StartTimerCommandAttributes,
+        OrphanPolicy as ProtoOrphanPolicy, RecordPatchCommandAttributes,
+        RecordStepResultCommandAttributes, RestartFreshCommandAttributes, RetryPolicy,
+        ScheduleTaskCommandAttributes, SendEventCommandAttributes,
+        StartChildWorkflowCommandAttributes, StartTimerCommandAttributes,
     };
 
     let mut proto_commands = Vec::new();
@@ -265,6 +265,15 @@ pub(crate) fn commands(
                     ..Default::default()
                 }
             }
+
+            BridgeCommand::RecordPatch(cmd) => ProtoCommand {
+                command_type: CommandType::RecordPatch as i32,
+                attributes: Some(Attributes::RecordPatch(RecordPatchCommandAttributes {
+                    patch_id: cmd.patch_id,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            },
 
             BridgeCommand::CancelChildWorkflow(cmd) => ProtoCommand {
                 command_type: CommandType::CancelChildWorkflow as i32,

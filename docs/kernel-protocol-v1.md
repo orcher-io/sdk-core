@@ -91,6 +91,9 @@ message RunActivation {
   RunRef run = 2;                           // workflow_id, run_id, workflow_type, task_queue, namespace
   repeated Resolution resolutions = 3;      // always the full ordered list in v1 (§4)
   repeated QueryAsked queries = 4;          // answered after the handler has run
+  repeated string recorded_patches = 5;     // patch markers the history holds
+  repeated string recorded_steps = 6;       // every recorded step, by outcome key: places a `patched` call;
+                                            // a value read back is sent as a satisfied RecordValue to count
 }
 
 message Resolution {
@@ -135,6 +138,7 @@ message Command {
     AwaitEvent await_event = 17;           // was WaitForEvent; no longer dropped
     CompleteRun complete = 18;  FailRun fail = 19;  EndCancelled cancelled = 20;
     RestartFresh restart = 21;  UpsertLabels labels = 22;
+    Patch patch = 23;                      // a `patched` answer: not a step, no id (workflow-versioning.md)
   }
 }
 message DeterminismViolation {             // kernel → SDK (for its error/log) and → engine (as the failure detail)
@@ -202,6 +206,7 @@ Comparison is a structured key per command, field by field, not a hash of the se
 | `CancelTimer` / `CancelChild` | target step | |
 | terminal commands | kind | result payload |
 | `UpsertLabels` | kind | the labels |
+| `Patch` | not a step: its answer is held to the patch rule (`workflow-versioning.md`), and a wrong answer is a protocol error | |
 
 - The table is data in one place in the kernel, and changes only with a protocol version bump (§15), so comparison never shifts silently with a release.
 - **Intended incompatible changes go through workflow versioning, not a looser table.** Runs stay bound to the release that started them, so an incompatible change ships as a new release while open runs finish on the old code.
