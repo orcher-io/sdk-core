@@ -245,6 +245,31 @@ pub(crate) struct StepResults {
 }
 
 impl StepResults {
+    /// Results sent to no engine: each send is refused. For tests.
+    #[cfg(test)]
+    pub(crate) fn nowhere() -> Self {
+        struct Nowhere;
+        impl crate::worker::claim_renewal::SendCheckpoints for Nowhere {
+            fn send(
+                &self,
+                _batch: Vec<crate::worker::claim_renewal::Checkpoint>,
+                _timeout: std::time::Duration,
+            ) -> futures::future::BoxFuture<
+                'static,
+                std::result::Result<Vec<tonic::Code>, tonic::Code>,
+            > {
+                Box::pin(async { Err(tonic::Code::Unavailable) })
+            }
+        }
+        Self {
+            renewals: ClaimRenewals::with_sender(
+                Arc::new(Nowhere),
+                Arc::new(crate::worker::governor::Credits::new(1)),
+            ),
+            token: b"act-1".to_vec(),
+        }
+    }
+
     /// Send `steps`, `RecordStepResult` commands for steps the activation
     /// has finished. `false` when they cannot be sent ahead of its answer.
     pub(crate) fn send(&self, steps: Vec<crate::protocol::Command>) -> bool {

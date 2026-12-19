@@ -78,6 +78,9 @@ impl Workflows {
     pub(crate) async fn next(&self) -> Option<RunActivation> {
         let mut work = self.work.lock().await.recv().await?;
         let activation = kernel::resolve(&work.task, &self.namespace);
+        // Bound before the journal is moved out for the results sent ahead:
+        // the patch rule reads the steps it records.
+        let run = kernel::RunBinding::of(&work.task);
         let ahead = work.step_results.take().map(|sink| Ahead {
             sink,
             journal: std::mem::take(&mut work.task.journal),
@@ -89,7 +92,7 @@ impl Workflows {
             Held {
                 workflow_id: work.task.execution.workflow_id.clone(),
                 client_workflow_id: work.task.client_workflow_id.clone(),
-                run: kernel::RunBinding::of(&work.task),
+                run,
                 task_token: work.task.task_token.clone(),
                 stream_entry_id: work.stream_entry_id.clone(),
                 ahead,
@@ -236,5 +239,93 @@ impl Workflows {
         self.held
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::kernel::v1::{
+        command, run_activation_result, Command, Commands, Patch, RunTask,
+    };
+    use crate::types::WorkflowExecution;
+    use crate::worker::WorkflowExecutionTask;
+    use orcher_proto::orcher::v1::journal_entry::Attributes;
+    use orcher_proto::orcher::v1::{EntryType, TaskScheduledEventAttributes};
+
+    /// A run handed over with a sink for results sent ahead is still held to
+    /// the steps its history records: a patch asked before them answers
+    /// false, and that answer is accepted.
+    #[tokio::test]
+    async fn a_run_with_results_sent_ahead_keeps_its_recorded_steps_for_the_patch_rule() {
+        let (work_tx, work_rx) = mpsc::channel(1);
+        let (results_tx, mut results_rx) = mpsc::channel(1);
+        let workflows = Workflows::new("default".into(), work_rx, results_tx);
+        let scheduled = JournalEntry {
+            entry_id: 2,
+            entry_type: EntryType::TaskScheduled as i32,
+            attributes: Some(Attributes::TaskScheduled(TaskScheduledEventAttributes {
+                task_id: "charge_1".into(),
+                task_type: "charge".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let task = WorkflowExecutionTask {
+            execution: WorkflowExecution::new("engine-id", "run-1"),
+            client_workflow_id: "order-7".into(),
+            workflow_type: "checkout".into(),
+            task_queue: "orders".into(),
+            input: serde_json::json!({}),
+            journal: vec![scheduled],
+            started_event_id: 1,
+            previous_started_event_id: 0,
+            attempt: 1,
+            task_token: b"act-1".to_vec(),
+            stream_entry_id: None,
+            queries: vec![],
+            updates: vec![],
+            step_ids: None,
+            history_lineage: String::new(),
+        };
+        work_tx
+            .send(WorkflowWork {
+                task,
+                stream_entry_id: None,
+                step_results: Some(StepResults::nowhere()),
+            })
+            .await
+            .unwrap();
+        let activation = workflows.next().await.unwrap();
+        assert_eq!(activation.recorded_steps, vec!["charge_1".to_string()]);
+
+        let answer = RunActivationResult {
+            activation_id: activation.activation_id,
+            outcome: Some(run_activation_result::Outcome::Commands(Commands {
+                commands: vec![
+                    Command {
+                        what: Some(command::What::Patch(Patch {
+                            patch_id: "v2".into(),
+                            taken: false,
+                        })),
+                        ..Default::default()
+                    },
+                    Command {
+                        satisfied: true,
+                        step_id: "charge_1".into(),
+                        what: Some(command::What::RunTask(RunTask {
+                            task_type: "charge".into(),
+                            ..Default::default()
+                        })),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        workflows.complete(answer).await.unwrap();
+        let sent = results_rx.recv().await.unwrap();
+        assert!(sent.result.is_ok(), "{:?}", sent.result.err());
     }
 }
