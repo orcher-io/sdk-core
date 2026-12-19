@@ -57,7 +57,7 @@ in full on every activation, so a continuation needs nothing more for them.
 - `RunActivationResult`: on a continuation, `commands` carries only the calls
   the code made in this activation. `satisfied` keeps its meaning: a call made
   now whose outcome was already in `resolutions`.
-- `FailureCode.RUN_NOT_HELD` on `protocol_error`. The SDK does not hold the
+- `ProtocolErrorKind.RUN_NOT_HELD` on `protocol_error`. The SDK does not hold the
   run a continuation is for: it was evicted, the process restarted, or the
   count disagrees. The kernel answers by building a full activation of the
   same run from the journal it still has, and hands that to the SDK at once.

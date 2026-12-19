@@ -81,6 +81,14 @@ impl EncodedHost {
         self.host.checkpoint_activation(progress)
     }
 
+    /// The language SDK dropped the code it held for `run_id` (its cache was
+    /// full, the run ended, the code failed): the run's next activation is a
+    /// full one. Only for an SDK that keeps live runs
+    /// ([`HostConfig::with_live_runs`](crate::HostConfig::with_live_runs)).
+    pub fn release_run(&self, run_id: &str) {
+        self.host.release_run(run_id);
+    }
+
     /// The next task to run, once there is one: an encoded
     /// `orcher.host.v1.TaskAssignment`. `None` once the worker has stopped
     /// and every task it took has been handed over, and at once for a worker
