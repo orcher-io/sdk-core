@@ -2393,6 +2393,52 @@ async fn a_driver_asks_for_as_many_tasks_as_it_has_room_for_in_one_poll() {
     stops_within(running, GRACE + MARGIN).await;
 }
 
+/// Of a batch a poll brings, the higher-priority tasks are handed over
+/// first, and those of one priority in the engine's order (sdk-core#40).
+#[tokio::test]
+async fn a_batchs_higher_priority_tasks_are_handed_over_first() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.serves_batches = true;
+        for (n, priority) in [0, 5, 0, 5].into_iter().enumerate() {
+            script.tasks.push_back(PollTaskExecutionResponse {
+                priority,
+                ..task(&format!("t-{n}"), &format!("tok-{n}"))
+            });
+        }
+    }
+    let mut parts = task_driver(
+        &engine,
+        TaskDriverConfig {
+            max_concurrent_executions: 4,
+            ..TaskDriverConfig::default()
+        },
+    )
+    .await;
+    let handle = parts.driver.shutdown_handle();
+    let mut driver = parts.driver;
+    let running = tokio::spawn(async move { driver.run().await });
+
+    let mut handed = Vec::new();
+    for _ in 0..4 {
+        let work = next_work(&mut parts.work_rx).await;
+        handed.push((work.task.task_id, work.task.priority));
+    }
+    assert_eq!(
+        handed,
+        [
+            ("t-1".to_string(), 5),
+            ("t-3".to_string(), 5),
+            ("t-0".to_string(), 0),
+            ("t-2".to_string(), 0)
+        ]
+    );
+
+    handle.shutdown();
+    stops_within(running, GRACE + MARGIN).await;
+}
+
 /// A driver that shares the worker's budget claims no more than its share
 /// allows, though its own limit would let it run more.
 #[tokio::test]

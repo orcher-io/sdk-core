@@ -112,6 +112,7 @@ pub(crate) fn commands(
                         }),
                         retry_policy,
                         headers,
+                        priority: cmd.priority,
                         ..Default::default()
                     })),
                     ..Default::default()
@@ -537,6 +538,7 @@ impl From<proto::PollTaskExecutionResponse> for TaskExecutionTask {
             heartbeat_timeout: poll_response
                 .heartbeat_timeout
                 .map(|d| Duration::new(d.seconds as u64, d.nanos as u32)),
+            priority: poll_response.priority,
         }
     }
 }
@@ -586,6 +588,35 @@ mod tests {
         let task = TaskExecutionTask::from(task_poll("order-1001"));
         assert_eq!(task.client_workflow_id, "order-1001");
         assert_eq!(task.execution.workflow_id, "9b1c6f0e-engine-id");
+    }
+
+    /// A task's priority reaches the engine with its schedule command, and
+    /// comes back with the poll that hands it out (sdk-core#40).
+    #[test]
+    fn a_tasks_priority_goes_to_the_engine_and_comes_back() {
+        let sent = commands(
+            vec![BridgeCommand::ScheduleTask(
+                crate::protocol::ScheduleTaskCommand {
+                    task_id: "ship_0".into(),
+                    task_type: "ship".into(),
+                    priority: 7,
+                    ..Default::default()
+                },
+            )],
+            "orders",
+            "default",
+        )
+        .unwrap();
+        let Some(proto::command::Attributes::ScheduleTask(attrs)) = &sent[0].attributes else {
+            panic!("{sent:?}");
+        };
+        assert_eq!(attrs.priority, 7);
+
+        let polled = TaskExecutionTask::from(proto::PollTaskExecutionResponse {
+            priority: 7,
+            ..task_poll("order-1")
+        });
+        assert_eq!(polled.priority, 7);
     }
 
     /// An engine that reports no client id leaves the run named by the only

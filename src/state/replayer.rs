@@ -1371,6 +1371,7 @@ mod tests {
             heartbeat_timeout: None,
             retry_policy: None,
             headers: vec![],
+            priority: 0,
         })
     }
 

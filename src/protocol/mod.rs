@@ -52,6 +52,7 @@ mod tests {
             queue_timeout: None,
             retry_policy: None,
             headers: vec![],
+            priority: 0,
         });
 
         let json = serde_json::to_string(&command).unwrap();
