@@ -11,6 +11,7 @@
 //! - **Task**: a unit of work that a workflow schedules.
 //! - **Execution step**: a point where the workflow's code runs to decide what happens next.
 
+use crate::wire::history::Joined;
 use crate::worker::governor::{Credit, Credits};
 use crate::worker::poll::scaler::PollerScaler;
 
@@ -275,8 +276,10 @@ pub struct WorkflowExecutionTask {
     /// Workflow input parameters.
     pub input: serde_json::Value,
 
-    /// Execution journal entries.
-    pub journal: Vec<JournalEntry>,
+    /// Execution journal entries. Shared with the process's store of run
+    /// journals ([`crate::wire::history::RunHistories`]), which extends it in
+    /// place for the run's next activation instead of copying it.
+    pub journal: std::sync::Arc<Vec<JournalEntry>>,
 
     /// The activation token to report this activation's outcome with.
     ///
@@ -1129,9 +1132,9 @@ impl WorkflowExecutionPoller {
             Some(histories) => histories.join(&mut response),
             // Keeping nothing, this poller said so: every activation carries
             // the whole journal.
-            None => Ok(false),
+            None => Ok(Joined::whole(&mut response)),
         };
-        if joined.is_err() {
+        let Ok(joined) = joined else {
             crate::worker::lifecycle::release_on(
                 self.client.clone(),
                 &self.config.namespace,
@@ -1152,12 +1155,13 @@ impl WorkflowExecutionPoller {
             )
             .await;
             return None;
-        }
-        crate::worker::record::activation(&response);
+        };
+        crate::worker::record::activation_with(&response, &joined.journal);
         let claim_term = crate::wire::checkpoint::claim_term(&response);
         let takes_steps = response.checkpoint_commands_accepted;
         let mut task = WorkflowExecutionTask::from(response);
-        task.journal_extended = joined == Ok(true);
+        task.journal = joined.journal;
+        task.journal_extended = joined.extended;
         Some((task, claim_term, takes_steps))
     }
 

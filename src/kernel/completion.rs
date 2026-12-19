@@ -238,6 +238,14 @@ fn assign_step_ids(calls: &mut [KernelCommand], lineage: &str) -> Result<()> {
 /// Returns [`Error::Protocol`] for an answer the rule does not give: that is
 /// the SDK's mistake, not the code's, so the run is released, not held.
 fn check_patches(run: &RunBinding, calls: &mut [KernelCommand]) -> Result<()> {
+    // Most answers ask no `patched`: nothing to check, whatever their
+    // length.
+    if !calls
+        .iter()
+        .any(|call| matches!(call.what, Some(command::What::Patch(_))))
+    {
+        return Ok(());
+    }
     let mut issued = std::collections::HashSet::new();
     let mut answered: Vec<(String, bool)> = Vec::new();
     for call in calls {
@@ -1372,8 +1380,8 @@ mod tests {
                 run_id: "run-1".into(),
                 step_ids: Some(crate::types::StepIdScheme::Kernel),
                 history_lineage: "lineage-1".into(),
-                recorded_patches: Vec::new(),
-                recorded_steps: Vec::new(),
+                recorded_patches: Default::default(),
+                recorded_steps: Default::default(),
             },
             answer,
         )
@@ -1660,8 +1668,8 @@ mod tests {
             run_id: "run-1".into(),
             step_ids: Some(crate::types::StepIdScheme::Kernel),
             history_lineage: "lineage-1".into(),
-            recorded_patches: patches.iter().map(|p| p.to_string()).collect(),
-            recorded_steps: steps.iter().map(|s| s.to_string()).collect(),
+            recorded_patches: std::sync::Arc::new(patches.iter().map(|p| p.to_string()).collect()),
+            recorded_steps: std::sync::Arc::new(steps.iter().map(|s| s.to_string()).collect()),
         }
     }
 
