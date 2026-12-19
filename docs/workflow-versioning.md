@@ -233,7 +233,7 @@ or wrap the new call in ctx.patched("<id>") so the run takes the old path.
 
 **Test helper**
 
-Each SDK ships `replay_histories(dir)`, built on the kernel’s existing `Replayer`. A team runs it in CI against exported journals, and the build fails with the same verdicts the engine check gives.
+Each SDK ships `replay_histories(dir)`, built on the kernel’s existing replay tools (`kernel::encoded`). A team runs it in CI against exported journals, and the build fails with the same verdicts the engine check gives.
 
 **UI**
 
@@ -245,7 +245,7 @@ Each SDK ships `replay_histories(dir)`, built on the kernel’s existing `Replay
 
 Ship in four phases, each useful on its own. Everything rides on protocol version 4. Workers below 4 keep today’s behaviour and get no verify or candidate activations, so mixed fleets stay safe.
 
-1. **Offline check.** Expose the kernel `Replayer` as `replay_histories(dir)` in all three SDKs, and add `orcher history export`. Repos: `sdk-core`, `sdk-rust`, `sdk-ts`, `sdk-py`, `cli`. This gives CI a gate before any engine change.
+1. **Offline check.** Add a read-only `QueryService.GetReplayActivation` that returns the activation a worker would get for a run (whole journal, step-id scheme, history lineage) without claiming it. Add `orcher history export`, which writes open runs in the recorder's layout. Expose `replay_histories(dir)` in all three SDKs on the existing `kernel::encoded::resolve_recorded` and `check_recorded`. Repos: `protos`, `orcher`, `cli`, `sdk-rust`, `sdk-ts`, `sdk-py`. No kernel protocol change; this gives CI a gate before the engine check.
 2. **Patches.** Add `Patch`, `recorded_patches` and `recorded_steps` to `protos`; add the kernel rule, validation and conformance tests to `sdk-core`; add `patched` to the SDKs; have the engine store markers and labels. Repos: `protos`, `sdk-core`, the three SDKs, `orcher`.
 3. **Engine check.** Verify activations, a verdict table, `orcher release check` and `promote`, and the release page in `ui`. Repos: `protos`, `sdk-core`, `orcher`, `cli`, `ui`.
 4. **Upgrade on activation.** Candidate activations, the atomic rebind on completion, move policies, and rollback. The manual `rebind` endpoint keeps working, and gains the check. Repos: `orcher`, `sdk-core`, `cli`, `docs`.
