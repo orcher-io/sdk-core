@@ -200,6 +200,7 @@ pub fn derive(result: &ScenarioResult) -> BTreeMap<String, f64> {
     if let Some(t) = &result.throughput {
         d.insert("runs_per_s".into(), t.runs_per_s);
         d.insert("tasks_per_s".into(), t.tasks_per_s);
+        d.insert("worker_processes".into(), f64::from(t.worker_processes));
         d.insert("end_to_end_p50_ms".into(), t.end_to_end.p50_ms);
         d.insert("end_to_end_p99_ms".into(), t.end_to_end.p99_ms);
         d.insert(
@@ -213,6 +214,37 @@ pub fn derive(result: &ScenarioResult) -> BTreeMap<String, f64> {
     }
     d.retain(|_, v| v.is_finite());
     d
+}
+
+/// How close a sustained load on several worker processes comes to growing
+/// with them: its runs/s over the processes times the runs/s of the
+/// one-process scenario it scales from, when that one ran in the same suite.
+/// 1.0 is linear scaling.
+pub fn add_scaling(results: &mut Results) {
+    let rates: BTreeMap<String, f64> = results
+        .scenarios
+        .iter()
+        .filter_map(|s| {
+            Some((
+                s.result.name.clone(),
+                s.result.throughput.as_ref()?.runs_per_s,
+            ))
+        })
+        .collect();
+    for scenario in &mut results.scenarios {
+        let Some(t) = &scenario.result.throughput else {
+            continue;
+        };
+        let Some(base) = t.scales_from.as_ref().and_then(|b| rates.get(b)) else {
+            continue;
+        };
+        let linear = base * f64::from(t.worker_processes);
+        if linear > 0.0 {
+            scenario
+                .derived
+                .insert("scaling_efficiency".into(), t.runs_per_s / linear);
+        }
+    }
 }
 
 /// The columns of the summary, per scenario.
@@ -274,6 +306,8 @@ pub fn summary(results: &Results) -> String {
                 ("success_rate", "success"),
                 ("runs_per_s", "runs/s"),
                 ("tasks_per_s", "tasks/s"),
+                ("worker_processes", "processes"),
+                ("scaling_efficiency", "scaling efficiency"),
                 ("end_to_end_p50_ms", "end-to-end p50 ms"),
                 ("end_to_end_p99_ms", "end-to-end p99 ms"),
                 ("schedule_to_start_p50_ms", "schedule-to-start p50 ms"),
@@ -499,7 +533,7 @@ pub fn compare(a: &Results, b: &Results) -> String {
 mod tests {
     use super::*;
     use crate::idle::{IdleWindow, Startup};
-    use crate::scenarios::Phase;
+    use crate::scenarios::{Phase, Throughput};
 
     /// Results written before the idle phase was measured in windows still
     /// read, and compare with new ones.
@@ -564,6 +598,49 @@ mod tests {
         };
         assert_eq!(leaking.scenarios[0].derived["idle_climbing"], 1.0);
         assert!(summary(&leaking).contains("kept climbing across the idle windows: cpu_us_per_s"));
+    }
+
+    /// A load on several processes is measured against the one-process
+    /// scenario it scales from, when that one ran too.
+    #[test]
+    fn scaling_is_measured_against_one_process() {
+        let sustained = |name: &str, processes: u32, runs_per_s: f64| {
+            let result = ScenarioResult {
+                name: name.into(),
+                success_rate: 1.0,
+                throughput: Some(Throughput {
+                    worker_processes: processes,
+                    scales_from: Some("scaling-1".into()),
+                    runs_per_s,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            Scenario {
+                derived: derive(&result),
+                result,
+            }
+        };
+        let mut results = Results {
+            scenarios: vec![sustained("scaling-2", 2, 150.0)],
+            ..Default::default()
+        };
+        add_scaling(&mut results);
+        assert!(!results.scenarios[0]
+            .derived
+            .contains_key("scaling_efficiency"));
+
+        results
+            .scenarios
+            .insert(0, sustained("scaling-1", 1, 100.0));
+        results.scenarios.push(sustained("scaling-4", 4, 360.0));
+        add_scaling(&mut results);
+        let efficiency = |i: usize| results.scenarios[i].derived["scaling_efficiency"];
+        assert_eq!(efficiency(0), 1.0);
+        assert_eq!(efficiency(1), 0.75);
+        assert_eq!(efficiency(2), 0.9);
+        assert_eq!(results.scenarios[2].derived["worker_processes"], 4.0);
+        assert!(summary(&results).contains("scaling efficiency"));
     }
 
     #[test]
