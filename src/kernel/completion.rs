@@ -1701,6 +1701,34 @@ mod tests {
             .collect()
     }
 
+    /// A closure's value read back from history is sent as a satisfied
+    /// `RecordValue`: it places a later patch as any recorded step does, and
+    /// sends nothing to the engine.
+    #[test]
+    fn a_value_answered_from_history_places_a_patch_and_sends_nothing() {
+        let run = patched_run(&[], &["task-0", "value-1"]);
+        let value = call(
+            1,
+            true,
+            "",
+            command::What::RecordValue(crate::proto::kernel::v1::RecordValue::default()),
+        );
+        let result = super::execution_result(
+            &run,
+            answered(vec![task_call(0, true), value, patch(2, "v2", true)]),
+        )
+        .unwrap();
+        assert_eq!(markers(&result), vec!["v2".to_string()]);
+        assert_eq!(result.commands.len(), 1, "only the marker is sent");
+
+        let wrong = super::execution_result(
+            &run,
+            answered(vec![task_call(0, true), patch(1, "v2", true)]),
+        )
+        .unwrap_err();
+        assert!(wrong.to_string().contains("value-1"), "{wrong}");
+    }
+
     /// A run that passed the patch's place on old code has steps recorded
     /// after it: the patch answers false, and nothing is recorded.
     #[test]

@@ -92,7 +92,8 @@ message RunActivation {
   repeated Resolution resolutions = 3;      // always the full ordered list in v1 (§4)
   repeated QueryAsked queries = 4;          // answered after the handler has run
   repeated string recorded_patches = 5;     // patch markers the history holds
-  repeated string recorded_steps = 6;       // every recorded step, by outcome key: places a `patched` call
+  repeated string recorded_steps = 6;       // every recorded step, by outcome key: places a `patched` call;
+                                            // a value read back is sent as a satisfied RecordValue to count
 }
 
 message Resolution {
