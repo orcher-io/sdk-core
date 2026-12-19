@@ -167,6 +167,12 @@ pub struct HostConfig {
     /// One budget the workflow, task and actor drivers share, if any. `None` (the
     /// default) limits each driver by its own concurrency alone.
     pub work_budget: Option<WorkBudget>,
+    /// How many runs the language SDK keeps suspended between activations
+    /// ("live runs", `docs/workflow-cache.md`). A run it holds is sent a
+    /// continuation, carrying only its new outcomes, when nothing of the run
+    /// happened elsewhere since its last activation here. 0 (the default):
+    /// the SDK holds none, and every activation is a full one.
+    pub max_live_runs: usize,
 }
 
 impl HostConfig {
@@ -194,6 +200,7 @@ impl HostConfig {
             protocol_version: crate::worker_protocol::CANCEL_REQUEST,
             supported_step_ids: Vec::new(),
             work_budget: None,
+            max_live_runs: 0,
         }
     }
 
@@ -305,6 +312,16 @@ impl HostConfig {
     /// engine binds runs to them for good.
     pub fn with_step_ids(mut self, schemes: impl IntoIterator<Item = StepIdScheme>) -> Self {
         self.supported_step_ids = schemes.into_iter().collect();
+        self
+    }
+
+    /// Says the language SDK keeps up to `max_runs` runs suspended between
+    /// activations, so the runs it holds are sent continuations; see
+    /// [`max_live_runs`](Self::max_live_runs). Set only by an SDK that
+    /// implements continuations, and that drops what it holds for a run on
+    /// being sent a full activation of it.
+    pub fn with_live_runs(mut self, max_runs: usize) -> Self {
+        self.max_live_runs = max_runs;
         self
     }
 

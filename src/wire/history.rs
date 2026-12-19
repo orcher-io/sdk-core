@@ -82,7 +82,12 @@ impl RunHistories {
     /// joined to entries 1 to N held for the run: exactly those, numbered
     /// from 1, and the new ones following on. Anything else is `Missing`,
     /// and the run's entries are dropped.
-    pub(crate) fn join(&self, response: &mut PollWorkflowExecutionResponse) -> Result<(), Missing> {
+    ///
+    /// `Ok(true)` when the response's entries were joined to held ones.
+    pub(crate) fn join(
+        &self,
+        response: &mut PollWorkflowExecutionResponse,
+    ) -> Result<bool, Missing> {
         let run = response.execution_id.clone();
         let after = response.history_after_entry_id;
         let mut store = self.inner.lock();
@@ -95,13 +100,16 @@ impl RunHistories {
             whole.extend(std::mem::take(&mut response.journal));
             response.journal = whole;
             response.history_after_entry_id = 0;
-        } else {
-            store.take(&run);
+            if numbered_from_one(&response.journal) {
+                store.keep(run, response.journal.clone());
+            }
+            return Ok(true);
         }
+        store.take(&run);
         if numbered_from_one(&response.journal) {
             store.keep(run, response.journal.clone());
         }
-        Ok(())
+        Ok(false)
     }
 
     /// Drop what is held for `run`, which will not be activated again.

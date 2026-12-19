@@ -315,6 +315,12 @@ pub struct WorkflowExecutionTask {
     /// child workflow ids and random seed derive from. Empty from an engine
     /// that binds none.
     pub history_lineage: String,
+
+    /// The engine sent only the run's new journal entries, and this process
+    /// joined them to the ones it held from the run's previous activation:
+    /// that activation was this process's, and nothing of the run happened
+    /// elsewhere since. `false` for a journal sent whole.
+    pub journal_extended: bool,
 }
 
 /// A task execution polled from the server, waiting to be processed.
@@ -1123,7 +1129,7 @@ impl WorkflowExecutionPoller {
             Some(histories) => histories.join(&mut response),
             // Keeping nothing, this poller said so: every activation carries
             // the whole journal.
-            None => Ok(()),
+            None => Ok(false),
         };
         if joined.is_err() {
             crate::worker::lifecycle::release_on(
@@ -1150,11 +1156,9 @@ impl WorkflowExecutionPoller {
         crate::worker::record::activation(&response);
         let claim_term = crate::wire::checkpoint::claim_term(&response);
         let takes_steps = response.checkpoint_commands_accepted;
-        Some((
-            WorkflowExecutionTask::from(response),
-            claim_term,
-            takes_steps,
-        ))
+        let mut task = WorkflowExecutionTask::from(response);
+        task.journal_extended = joined == Ok(true);
+        Some((task, claim_term, takes_steps))
     }
 
     /// Say that `response` carries a payload this worker cannot open, and

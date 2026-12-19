@@ -281,11 +281,10 @@ impl Host {
                 }
             });
             stops.drivers.push(("workflow", stop, running));
-            Some(workflows::Workflows::new(
-                config.connection.namespace.clone(),
-                work,
-                results,
-            ))
+            Some(
+                workflows::Workflows::new(config.connection.namespace.clone(), work, results)
+                    .with_live_runs(config.max_live_runs),
+            )
         } else {
             None
         };
@@ -421,6 +420,15 @@ impl Host {
             None => Err(Error::Configuration(
                 "the worker runs no workflows".to_string(),
             )),
+        }
+    }
+
+    /// The language SDK no longer holds `run_id`'s code, so the run's next
+    /// activation is a full one. Advisory: a continuation already on its way
+    /// is answered with `PROTOCOL_ERROR_KIND_RUN_NOT_HELD`.
+    pub(crate) fn release_run(&self, run_id: &str) {
+        if let Some(workflows) = &self.inner.workflows {
+            workflows.release(run_id);
         }
     }
 

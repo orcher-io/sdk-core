@@ -519,6 +519,7 @@ mod tests {
             updates: vec![],
             step_ids: None,
             history_lineage: String::new(),
+            journal_extended: false,
         }
     }
 

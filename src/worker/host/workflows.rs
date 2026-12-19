@@ -14,10 +14,14 @@
 //! activation does not run them again.
 
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 use std::sync::Mutex;
 
 use crate::kernel;
-use crate::proto::kernel::v1::{RunActivation, RunActivationResult};
+use crate::proto::kernel::v1::{
+    command, run_activation_result, Command as KernelCommand, ProtocolErrorKind, Resolution,
+    RunActivation, RunActivationResult,
+};
 use crate::protocol::Command as BridgeCommand;
 use crate::state::replayer::JournalSteps;
 use crate::worker::drivers::StepResults;
@@ -38,6 +42,35 @@ struct Held {
     /// Where finished steps' results go ahead of the answer, and what they
     /// are checked against first; `None` when they go with the answer only.
     ahead: Option<Ahead>,
+    /// The last outcome the activation's run has, whether sent whole or as
+    /// a continuation; `None` when the run cannot be held past it.
+    last: Option<Resolution>,
+    /// Set when the activation went out as a continuation.
+    continued: Option<Continued>,
+}
+
+/// What a continuation was sent in place of.
+struct Continued {
+    /// The calls the run's code made in its earlier activations, every one
+    /// satisfied by now: put ahead of the answer's own, so the answer is
+    /// checked against the journal as a full replay's is.
+    calls: Vec<KernelCommand>,
+    /// The full activation, sent instead if the SDK no longer holds the run.
+    full: RunActivation,
+}
+
+/// A run whose code the language SDK holds suspended between activations.
+struct LiveRun {
+    /// The last outcome its code has been given.
+    last: Resolution,
+    /// Every call its code has made, marked satisfied.
+    calls: Vec<KernelCommand>,
+}
+
+/// The runs the language SDK holds, as far as the kernel knows: at most as
+/// many as the SDK said it keeps, the least recently activated dropped first.
+struct LiveRuns {
+    runs: lru::LruCache<String, LiveRun>,
 }
 
 /// An activation's step results sent ahead of its answer.
@@ -54,9 +87,20 @@ struct Ahead {
 /// The host's side of the workflow driver.
 pub(crate) struct Workflows {
     namespace: String,
-    work: tokio::sync::Mutex<mpsc::Receiver<WorkflowWork>>,
+    work: tokio::sync::Mutex<Inbox>,
     results: mpsc::Sender<WorkflowWorkResult>,
     held: Mutex<HashMap<Vec<u8>, Held>>,
+    /// `None` unless the language SDK keeps live runs.
+    live: Option<Mutex<LiveRuns>>,
+    /// Full activations to hand the language again, of continuations it
+    /// could not take.
+    again: mpsc::UnboundedSender<RunActivation>,
+}
+
+/// Where activations come from: new work, and full activations sent again.
+struct Inbox {
+    work: mpsc::Receiver<WorkflowWork>,
+    again: mpsc::UnboundedReceiver<RunActivation>,
 }
 
 impl Workflows {
@@ -65,19 +109,132 @@ impl Workflows {
         work: mpsc::Receiver<WorkflowWork>,
         results: mpsc::Sender<WorkflowWorkResult>,
     ) -> Self {
+        let (again, again_rx) = mpsc::unbounded_channel();
         Self {
             namespace,
-            work: tokio::sync::Mutex::new(work),
+            work: tokio::sync::Mutex::new(Inbox {
+                work,
+                again: again_rx,
+            }),
             results,
             held: Mutex::new(HashMap::new()),
+            live: None,
+            again,
         }
+    }
+
+    /// Sends continuations of the runs the language SDK holds, up to
+    /// `max_runs` of them; 0 sends full activations only.
+    pub(crate) fn with_live_runs(mut self, max_runs: usize) -> Self {
+        self.live = NonZeroUsize::new(max_runs).map(|max| {
+            Mutex::new(LiveRuns {
+                runs: lru::LruCache::new(max),
+            })
+        });
+        self
+    }
+
+    /// The language SDK dropped what it held of `run_id`: its next
+    /// activation is a full one.
+    pub(crate) fn release(&self, run_id: &str) {
+        if let Some(live) = &self.live {
+            live.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .runs
+                .pop(run_id);
+        }
+    }
+
+    /// `activation`, cut to a continuation when the language SDK holds its
+    /// run where its last activation left it; what the continuation stands
+    /// in for, then. A run the SDK holds that is sent a full activation is
+    /// forgotten here, as the SDK drops it on receiving one.
+    fn continuation(&self, activation: &mut RunActivation, extended: bool) -> Option<Continued> {
+        let live = self.live.as_ref()?;
+        let run_id = activation.run.as_ref()?.run_id.clone();
+        let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
+        let held = live.runs.pop(&run_id)?;
+        // The journal must have grown from the one the run's last activation
+        // here was resolved from, and that last outcome must still be where
+        // it was: otherwise something of the run happened elsewhere.
+        let last = &held.last;
+        let resumes = extended
+            && activation.resolutions.iter().any(|resolution| {
+                resolution.sequence == last.sequence
+                    && resolution.step_id == last.step_id
+                    && resolution.what == last.what
+            });
+        if !resumes {
+            return None;
+        }
+        let full = activation.clone();
+        activation
+            .resolutions
+            .retain(|resolution| resolution.sequence > last.sequence);
+        activation.continues = true;
+        activation.resumes_after = last.sequence;
+        Some(Continued {
+            calls: held.calls,
+            full,
+        })
+    }
+
+    /// Remembers what the language SDK holds of a run after it answered
+    /// an activation with `answer`, or forgets the run when it holds none.
+    fn keep_live(&self, run_id: &str, last: Option<Resolution>, answer: &RunActivationResult) {
+        let Some(live) = &self.live else {
+            return;
+        };
+        let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
+        let (calls, last) = match (&answer.outcome, last) {
+            (Some(run_activation_result::Outcome::Commands(commands)), Some(last))
+                if !commands.commands.iter().any(ends_the_run) =>
+            {
+                (commands.commands.clone(), last)
+            }
+            // Code that failed or ended the run is not held by an SDK, and
+            // one whose last outcome may move is not resumed after it.
+            _ => {
+                live.runs.pop(run_id);
+                return;
+            }
+        };
+        let calls = calls
+            .into_iter()
+            .map(|mut call| {
+                call.satisfied = true;
+                call
+            })
+            .collect();
+        live.runs.put(run_id.to_string(), LiveRun { last, calls });
     }
 
     /// The next activation, once there is one; `None` once the driver has
     /// stopped and handed over everything it took.
     pub(crate) async fn next(&self) -> Option<RunActivation> {
-        let mut work = self.work.lock().await.recv().await?;
-        let activation = kernel::resolve(&work.task, &self.namespace);
+        let mut work = {
+            let mut inbox = self.work.lock().await;
+            let Inbox { work, again } = &mut *inbox;
+            tokio::select! {
+                biased;
+                Some(again) = again.recv() => return Some(again),
+                work = work.recv() => work?,
+            }
+        };
+        let mut activation = kernel::resolve(&work.task, &self.namespace);
+        // An update not yet journaled is resolved last, but is journaled
+        // wherever the engine puts its answer: the outcomes after it may
+        // then be numbered otherwise, so its run is not resumed after it.
+        let last = if work.task.updates.is_empty() {
+            activation
+                .resolutions
+                .iter()
+                .max_by_key(|resolution| resolution.sequence)
+                .cloned()
+        } else {
+            None
+        };
+        let continued = self.continuation(&mut activation, work.task.journal_extended);
         // Bound before the journal is moved out for the results sent ahead:
         // the patch rule reads the steps it records.
         let run = kernel::RunBinding::of(&work.task);
@@ -96,6 +253,8 @@ impl Workflows {
                 task_token: work.task.task_token.clone(),
                 stream_entry_id: work.stream_entry_id.clone(),
                 ahead,
+                last,
+                continued,
             },
         );
         Some(activation)
@@ -105,14 +264,30 @@ impl Workflows {
     ///
     /// An answer the kernel cannot carry is not the run's failure: the
     /// activation is handed back to the engine, for this or another worker.
-    pub(crate) async fn complete(&self, answer: RunActivationResult) -> Result<()> {
-        let Some(held) = self.held_activations().remove(&answer.activation_id) else {
+    pub(crate) async fn complete(&self, mut answer: RunActivationResult) -> Result<()> {
+        let Some(mut held) = self.held_activations().remove(&answer.activation_id) else {
             return Err(Error::Protocol(
                 "no activation with this id is held: it was already answered, or the worker \
                  stopped"
                     .to_string(),
             ));
         };
+        if let Some(continued) = held.continued.take() {
+            if not_held(&answer) {
+                // The SDK no longer holds the run: it gets the whole of it,
+                // as from a worker that never held it. The engine sees
+                // nothing of this.
+                self.release(&held.run.run_id);
+                let full = continued.full;
+                self.held_activations()
+                    .insert(full.activation_id.clone(), held);
+                return self.again.send(full).map_err(|_| {
+                    Error::WorkerError("the workflow driver has stopped".to_string())
+                });
+            }
+            put_ahead(&mut answer, continued.calls);
+        }
+        self.keep_live(&held.run.run_id, held.last.take(), &answer);
         let result = kernel::execution_result(&held.run, answer);
         self.results
             .send(WorkflowWorkResult {
@@ -144,7 +319,7 @@ impl Workflows {
     ///
     /// [`Error::Protocol`] for an activation the host does not hold, or calls
     /// the kernel cannot read.
-    pub(crate) fn checkpoint(&self, progress: RunActivationResult) -> Result<()> {
+    pub(crate) fn checkpoint(&self, mut progress: RunActivationResult) -> Result<()> {
         let mut held = self.held_activations();
         let Some(activation) = held.get_mut(&progress.activation_id) else {
             return Err(Error::Protocol(
@@ -156,6 +331,9 @@ impl Workflows {
         let Some(ahead) = activation.ahead.as_mut() else {
             return Ok(());
         };
+        if let Some(continued) = &activation.continued {
+            put_ahead(&mut progress, continued.calls.clone());
+        }
         let so_far = kernel::execution_result(&activation.run, progress)?;
         // A new patch marker goes with the answer, in the same completion as
         // the steps it guards. A step result sent ahead of it would leave a
@@ -242,9 +420,49 @@ impl Workflows {
     }
 }
 
+/// Whether `answer` says the SDK does not hold the run a continuation is for.
+fn not_held(answer: &RunActivationResult) -> bool {
+    matches!(
+        &answer.outcome,
+        Some(run_activation_result::Outcome::ProtocolError(error))
+            if error.kind == ProtocolErrorKind::RunNotHeld as i32
+    )
+}
+
+/// Puts `earlier`, the calls a run's code made in earlier activations, ahead
+/// of the calls `answer` carries, so the kernel reads it as a full replay's
+/// answer.
+fn put_ahead(answer: &mut RunActivationResult, earlier: Vec<KernelCommand>) {
+    let join = |now: &mut Vec<KernelCommand>| {
+        let mut all = earlier.clone();
+        all.append(now);
+        *now = all;
+    };
+    if let Some(run_activation_result::Outcome::Commands(commands)) = &mut answer.outcome {
+        join(&mut commands.commands);
+    }
+    if let Some(calls) = &mut answer.calls_before_failure {
+        join(&mut calls.commands);
+    }
+}
+
+/// Whether `call` ends the run, which leaves the SDK nothing to hold.
+fn ends_the_run(call: &KernelCommand) -> bool {
+    matches!(
+        call.what,
+        Some(
+            command::What::CompleteRun(_)
+                | command::What::FailRun(_)
+                | command::What::EndCancelled(_)
+                | command::What::RestartFresh(_)
+        )
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kernel::resolve;
     use crate::proto::kernel::v1::{
         command, run_activation_result, Command, Commands, Patch, RunTask,
     };
@@ -287,6 +505,7 @@ mod tests {
             updates: vec![],
             step_ids: None,
             history_lineage: String::new(),
+            journal_extended: false,
         };
         work_tx
             .send(WorkflowWork {
@@ -328,5 +547,352 @@ mod tests {
         workflows.complete(answer).await.unwrap();
         let sent = results_rx.recv().await.unwrap();
         assert!(sent.result.is_ok(), "{:?}", sent.result.err());
+    }
+
+    /// A run's journal so far: started, then each step scheduled and,
+    /// for the first `completed` of them, completed.
+    fn journal(steps: &[&str], completed: usize) -> Vec<JournalEntry> {
+        use orcher_proto::orcher::v1::{
+            StepCompletedEventAttributes, WorkflowExecutionStartedEventAttributes,
+        };
+        let mut journal = vec![JournalEntry {
+            entry_id: 1,
+            entry_type: EntryType::WorkflowExecutionStarted as i32,
+            attributes: Some(Attributes::WorkflowExecutionStarted(
+                WorkflowExecutionStartedEventAttributes::default(),
+            )),
+            ..Default::default()
+        }];
+        for (n, step) in steps.iter().enumerate() {
+            let id = journal.len() as i64 + 1;
+            journal.push(JournalEntry {
+                entry_id: id,
+                entry_type: EntryType::TaskScheduled as i32,
+                attributes: Some(Attributes::TaskScheduled(TaskScheduledEventAttributes {
+                    task_id: step.to_string(),
+                    task_type: "charge".into(),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            });
+            if n < completed {
+                journal.push(JournalEntry {
+                    entry_id: id + 1,
+                    entry_type: EntryType::StepCompleted as i32,
+                    attributes: Some(Attributes::StepCompleted(StepCompletedEventAttributes {
+                        step_name: step.to_string(),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                });
+            }
+        }
+        journal
+    }
+
+    fn work(token: &str, journal: Vec<JournalEntry>, extended: bool) -> WorkflowWork {
+        WorkflowWork {
+            task: WorkflowExecutionTask {
+                execution: WorkflowExecution::new("engine-id", "run-1"),
+                client_workflow_id: "order-7".into(),
+                workflow_type: "checkout".into(),
+                task_queue: "orders".into(),
+                input: serde_json::json!({}),
+                journal,
+                started_event_id: 1,
+                previous_started_event_id: 0,
+                attempt: 1,
+                task_token: token.as_bytes().to_vec(),
+                stream_entry_id: None,
+                queries: vec![],
+                updates: vec![],
+                step_ids: None,
+                history_lineage: String::new(),
+                journal_extended: extended,
+            },
+            stream_entry_id: None,
+            step_results: None,
+        }
+    }
+
+    fn charge(step: &str, satisfied: bool) -> Command {
+        Command {
+            satisfied,
+            step_id: step.into(),
+            what: Some(command::What::RunTask(RunTask {
+                task_type: "charge".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }
+    }
+
+    fn calls(activation: &RunActivation, commands: Vec<Command>) -> RunActivationResult {
+        RunActivationResult {
+            activation_id: activation.activation_id.clone(),
+            outcome: Some(run_activation_result::Outcome::Commands(Commands {
+                commands,
+                ..Default::default()
+            })),
+            ..Default::default()
+        }
+    }
+
+    struct Driver {
+        work: mpsc::Sender<WorkflowWork>,
+        results: mpsc::Receiver<WorkflowWorkResult>,
+        workflows: Workflows,
+    }
+
+    fn driver(max_live_runs: usize) -> Driver {
+        let (work, work_rx) = mpsc::channel(4);
+        let (results_tx, results) = mpsc::channel(4);
+        let workflows =
+            Workflows::new("default".into(), work_rx, results_tx).with_live_runs(max_live_runs);
+        Driver {
+            work,
+            results,
+            workflows,
+        }
+    }
+
+    impl Driver {
+        async fn activate(&self, work: WorkflowWork) -> RunActivation {
+            self.work.send(work).await.unwrap();
+            self.workflows.next().await.unwrap()
+        }
+
+        /// Answers `activation` with `commands` and returns what the engine
+        /// is sent: the new commands and the steps reached.
+        async fn answer(
+            &mut self,
+            activation: &RunActivation,
+            commands: Vec<Command>,
+        ) -> crate::protocol::ExecutionResult {
+            self.workflows
+                .complete(calls(activation, commands))
+                .await
+                .unwrap();
+            self.results.recv().await.unwrap().result.unwrap()
+        }
+
+        /// The run's first activation, answered by scheduling `charge_1`;
+        /// then its second, after `charge_1` completed.
+        async fn second_activation(&mut self, extended: bool) -> RunActivation {
+            let first = self.activate(work("act-1", journal(&[], 0), false)).await;
+            assert!(!first.continues);
+            self.answer(&first, vec![charge("charge_1", false)]).await;
+            self.activate(work("act-2", journal(&["charge_1"], 1), extended))
+                .await
+        }
+    }
+
+    /// A run the SDK holds is sent only the outcomes after the last one its
+    /// code was given, and its answer, which carries only the calls made
+    /// since, is read as a full replay's: every step reached, in order.
+    #[tokio::test]
+    async fn a_held_run_is_continued_and_its_answer_read_as_a_full_replay() {
+        let mut driver = driver(8);
+        let second = driver.second_activation(true).await;
+        let full = resolve(
+            &work("act-2", journal(&["charge_1"], 1), true).task,
+            "default",
+        );
+        assert!(second.continues);
+        assert_eq!(second.resumes_after, 1);
+        assert_eq!(second.resolutions, full.resolutions[1..].to_vec());
+
+        let sent = driver
+            .answer(&second, vec![charge("charge_2", false)])
+            .await;
+        assert_eq!(
+            sent.reached_steps,
+            Some(vec!["charge_1".to_string(), "charge_2".to_string()])
+        );
+        assert_eq!(sent.commands.len(), 1, "{:?}", sent.commands);
+
+        // And the run is held on: the next is a continuation too.
+        let third = driver
+            .activate(work("act-3", journal(&["charge_1", "charge_2"], 2), true))
+            .await;
+        assert!(third.continues);
+        assert_eq!(third.resumes_after, 2);
+        assert_eq!(third.resolutions.len(), 1);
+        let sent = driver.answer(&third, vec![]).await;
+        assert_eq!(
+            sent.reached_steps,
+            Some(vec!["charge_1".to_string(), "charge_2".to_string()])
+        );
+    }
+
+    /// Without live runs, or with a journal sent whole, every activation is
+    /// a full one.
+    #[tokio::test]
+    async fn a_run_is_sent_whole_without_live_runs_or_an_extended_journal() {
+        let mut off = driver(0);
+        assert!(!off.second_activation(true).await.continues);
+        let mut whole = driver(8);
+        let second = whole.second_activation(false).await;
+        assert!(!second.continues);
+        assert_eq!(second.resolutions.len(), 2);
+        // A full activation makes the SDK drop the run: it is answered as a
+        // full replay, and held from there.
+        whole
+            .answer(
+                &second,
+                vec![charge("charge_1", true), charge("charge_2", false)],
+            )
+            .await;
+        let third = whole
+            .activate(work("act-3", journal(&["charge_1", "charge_2"], 2), true))
+            .await;
+        assert!(third.continues);
+    }
+
+    /// Code that failed or ended its run is not held: the run's next
+    /// activation is a full one.
+    #[tokio::test]
+    async fn a_run_whose_code_failed_or_ended_is_sent_whole_next() {
+        use crate::proto::kernel::v1::{CompleteRun, Failure};
+        for answer in [
+            RunActivationResult {
+                outcome: Some(run_activation_result::Outcome::WorkflowFailed(Failure {
+                    message: "boom".into(),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            },
+            calls(
+                &RunActivation::default(),
+                vec![Command {
+                    what: Some(command::What::CompleteRun(CompleteRun::default())),
+                    ..Default::default()
+                }],
+            ),
+        ] {
+            let mut driver = driver(8);
+            let first = driver.activate(work("act-1", journal(&[], 0), false)).await;
+            driver
+                .workflows
+                .complete(RunActivationResult {
+                    activation_id: first.activation_id.clone(),
+                    ..answer
+                })
+                .await
+                .unwrap();
+            driver.results.recv().await.unwrap();
+            let second = driver
+                .activate(work("act-2", journal(&["charge_1"], 1), true))
+                .await;
+            assert!(!second.continues);
+        }
+    }
+
+    /// A run the SDK released, or whose last outcome is no longer where it
+    /// was, is sent whole.
+    #[tokio::test]
+    async fn a_released_or_moved_run_is_sent_whole() {
+        let mut released = driver(8);
+        let first = released
+            .activate(work("act-1", journal(&[], 0), false))
+            .await;
+        released
+            .answer(&first, vec![charge("charge_1", false)])
+            .await;
+        released.workflows.release("run-1");
+        let second = released
+            .activate(work("act-2", journal(&["charge_1"], 1), true))
+            .await;
+        assert!(!second.continues);
+
+        // The second activation's last outcome, charge_1's, is not where it
+        // was in the third: something of the run happened elsewhere.
+        let mut moved = driver(8);
+        let second = moved.second_activation(true).await;
+        moved.answer(&second, vec![charge("charge_2", false)]).await;
+        let mut elsewhere = journal(&["charge_2"], 1);
+        for entry in &mut elsewhere {
+            entry.entry_id += 10;
+        }
+        let third = moved.activate(work("act-3", elsewhere, true)).await;
+        assert!(!third.continues);
+    }
+
+    /// A continuation the SDK answers with RUN_NOT_HELD is sent again whole,
+    /// under the same id, and its answer goes to the engine as usual.
+    #[tokio::test]
+    async fn a_continuation_of_a_run_not_held_is_sent_again_whole() {
+        use crate::proto::kernel::v1::ProtocolError;
+        let mut driver = driver(8);
+        let second = driver.second_activation(true).await;
+        assert!(second.continues);
+        driver
+            .workflows
+            .complete(RunActivationResult {
+                activation_id: second.activation_id.clone(),
+                outcome: Some(run_activation_result::Outcome::ProtocolError(
+                    ProtocolError {
+                        kind: ProtocolErrorKind::RunNotHeld as i32,
+                        ..Default::default()
+                    },
+                )),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(
+            driver.results.try_recv().is_err(),
+            "nothing reaches the engine"
+        );
+        let again = driver.workflows.next().await.unwrap();
+        assert!(!again.continues);
+        assert_eq!(again.activation_id, second.activation_id);
+        assert_eq!(again.resolutions.len(), 2);
+        let sent = driver
+            .answer(
+                &again,
+                vec![charge("charge_1", true), charge("charge_2", false)],
+            )
+            .await;
+        assert_eq!(
+            sent.reached_steps,
+            Some(vec!["charge_1".to_string(), "charge_2".to_string()])
+        );
+    }
+
+    /// An activation carrying an update not yet journaled leaves its run
+    /// held after it by no outcome: the next activation is a full one.
+    #[tokio::test]
+    async fn a_run_given_an_unjournaled_update_is_sent_whole_next() {
+        let mut driver = driver(8);
+        let mut first = work("act-1", journal(&[], 0), false);
+        first.task.updates = vec![orcher_proto::orcher::v1::UpdateRequest {
+            update_id: "u1".into(),
+            update_type: "rename".into(),
+            ..Default::default()
+        }];
+        let first = driver.activate(first).await;
+        driver.answer(&first, vec![charge("charge_1", false)]).await;
+        let second = driver
+            .activate(work("act-2", journal(&["charge_1"], 1), true))
+            .await;
+        assert!(!second.continues);
+    }
+
+    /// The SDK holds at most as many runs as it said: the least recently
+    /// activated one is forgotten first.
+    #[tokio::test]
+    async fn the_least_recently_activated_run_is_forgotten_first() {
+        let mut driver = driver(1);
+        let first = driver.activate(work("act-1", journal(&[], 0), false)).await;
+        driver.answer(&first, vec![charge("charge_1", false)]).await;
+        let mut other = work("other-1", journal(&[], 0), false);
+        other.task.execution = WorkflowExecution::new("engine-id-2", "run-2");
+        let other = driver.activate(other).await;
+        driver.answer(&other, vec![]).await;
+        let second = driver
+            .activate(work("act-2", journal(&["charge_1"], 1), true))
+            .await;
+        assert!(!second.continues);
     }
 }

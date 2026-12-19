@@ -520,6 +520,8 @@ impl From<proto::PollWorkflowExecutionResponse> for WorkflowExecutionTask {
             updates: poll_response.updates,
             step_ids: step_id_scheme(poll_response.step_ids),
             history_lineage: poll_response.history_lineage,
+            // Set by the poller, which knows whether it joined the journal.
+            journal_extended: false,
         }
     }
 }
