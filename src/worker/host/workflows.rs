@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::kernel;
 use crate::proto::kernel::v1::{
@@ -25,7 +25,7 @@ use crate::proto::kernel::v1::{
 use crate::protocol::Command as BridgeCommand;
 use crate::state::replayer::JournalSteps;
 use crate::worker::drivers::StepResults;
-use crate::worker::{WorkflowWork, WorkflowWorkResult};
+use crate::worker::{WorkflowExecutionTask, WorkflowWork, WorkflowWorkResult};
 use crate::{Error, Result};
 use orcher_proto::orcher::v1::JournalEntry;
 use tokio::sync::mpsc;
@@ -45,6 +45,9 @@ struct Held {
     /// The last outcome the activation's run has, whether sent whole or as
     /// a continuation; `None` when the run cannot be held past it.
     last: Option<Resolution>,
+    /// How far the activation's journal was read, when the language SDK
+    /// keeps live runs: where the run's next activation carries on from.
+    resolved: Option<kernel::Resolved>,
     /// Set when the activation went out as a continuation.
     continued: Option<Continued>,
 }
@@ -55,16 +58,22 @@ struct Continued {
     /// satisfied by now: put ahead of the answer's own, so the answer is
     /// checked against the journal as a full replay's is.
     calls: Vec<KernelCommand>,
-    /// The full activation, sent instead if the SDK no longer holds the run.
-    full: RunActivation,
+    /// The task the continuation was resolved from, its journal aside: the
+    /// full activation, sent instead if the SDK no longer holds the run, is
+    /// resolved from it only then.
+    task: WorkflowExecutionTask,
+    journal: Arc<Vec<JournalEntry>>,
 }
 
 /// A run whose code the language SDK holds suspended between activations.
 struct LiveRun {
     /// The last outcome its code has been given.
     last: Resolution,
-    /// Every call its code has made, marked satisfied.
+    /// Every call its code has made, marked satisfied, bare of the payloads
+    /// a satisfied call never sends ([`bare`]).
     calls: Vec<KernelCommand>,
+    /// How far its journal was read.
+    resolved: kernel::Resolved,
 }
 
 /// The runs the language SDK holds, as far as the kernel knows: at most as
@@ -78,7 +87,7 @@ struct Ahead {
     sink: StepResults,
     /// The journal the activation was handed, until the first checkpoint
     /// reads its steps.
-    journal: Vec<JournalEntry>,
+    journal: Arc<Vec<JournalEntry>>,
     steps: Option<JournalSteps>,
     /// The steps whose results have been handed over to be sent.
     sent: HashSet<String>,
@@ -145,52 +154,26 @@ impl Workflows {
         }
     }
 
-    /// `activation`, cut to a continuation when the language SDK holds its
-    /// run where its last activation left it; what the continuation stands
-    /// in for, then. A run the SDK holds that is sent a full activation is
-    /// forgotten here, as the SDK drops it on receiving one.
-    fn continuation(&self, activation: &mut RunActivation, extended: bool) -> Option<Continued> {
-        let live = self.live.as_ref()?;
-        let run_id = activation.run.as_ref()?.run_id.clone();
-        let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
-        let held = live.runs.pop(&run_id)?;
-        // The journal must have grown from the one the run's last activation
-        // here was resolved from, and that last outcome must still be where
-        // it was: otherwise something of the run happened elsewhere.
-        let last = &held.last;
-        let resumes = extended
-            && activation.resolutions.iter().any(|resolution| {
-                resolution.sequence == last.sequence
-                    && resolution.step_id == last.step_id
-                    && resolution.what == last.what
-            });
-        if !resumes {
-            return None;
-        }
-        let full = activation.clone();
-        activation
-            .resolutions
-            .retain(|resolution| resolution.sequence > last.sequence);
-        activation.continues = true;
-        activation.resumes_after = last.sequence;
-        Some(Continued {
-            calls: held.calls,
-            full,
-        })
-    }
-
     /// Remembers what the language SDK holds of a run after it answered
     /// an activation with `answer`, or forgets the run when it holds none.
-    fn keep_live(&self, run_id: &str, last: Option<Resolution>, answer: &RunActivationResult) {
+    fn keep_live(
+        &self,
+        run_id: &str,
+        last: Option<Resolution>,
+        resolved: Option<kernel::Resolved>,
+        answer: &RunActivationResult,
+    ) {
         let Some(live) = &self.live else {
             return;
         };
         let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
-        let (calls, last) = match (&answer.outcome, last) {
-            (Some(run_activation_result::Outcome::Commands(commands)), Some(last))
-                if !commands.commands.iter().any(ends_the_run) =>
-            {
-                (commands.commands.clone(), last)
+        let (calls, last, resolved) = match (&answer.outcome, last, resolved) {
+            (
+                Some(run_activation_result::Outcome::Commands(commands)),
+                Some(last),
+                Some(resolved),
+            ) if !commands.commands.iter().any(ends_the_run) => {
+                (commands.commands.iter().map(bare).collect(), last, resolved)
             }
             // Code that failed or ended the run is not held by an SDK, and
             // one whose last outcome may move is not resumed after it.
@@ -199,14 +182,14 @@ impl Workflows {
                 return;
             }
         };
-        let calls = calls
-            .into_iter()
-            .map(|mut call| {
-                call.satisfied = true;
-                call
-            })
-            .collect();
-        live.runs.put(run_id.to_string(), LiveRun { last, calls });
+        live.runs.put(
+            run_id.to_string(),
+            LiveRun {
+                last,
+                calls,
+                resolved,
+            },
+        );
     }
 
     /// The next activation, once there is one; `None` once the driver has
@@ -221,7 +204,32 @@ impl Workflows {
                 work = work.recv() => work?,
             }
         };
-        let mut activation = kernel::resolve(&work.task, &self.namespace);
+        // A run the SDK holds where its last activation left it gets a
+        // continuation: the outcomes its journal added since, read from
+        // where that activation's reading ended. One the SDK holds that is
+        // sent a full activation is forgotten here, as the SDK drops it on
+        // receiving one.
+        let live_run = self.live.as_ref().and_then(|live| {
+            live.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .runs
+                .pop(&work.task.execution.run_id)
+        });
+        let (mut activation, resolved, earlier) = match live_run.and_then(|held| {
+            let LiveRun {
+                last,
+                calls,
+                resolved,
+            } = held;
+            kernel::resolve_after(&work.task, &self.namespace, resolved)
+                .map(|(activation, resolved)| (activation, resolved, (last, calls)))
+        }) {
+            Some((activation, resolved, earlier)) => (activation, resolved, Some(earlier)),
+            None => {
+                let (activation, resolved) = kernel::resolve_through(&work.task, &self.namespace);
+                (activation, resolved, None)
+            }
+        };
         // An update not yet journaled is resolved last, but is journaled
         // wherever the engine puts its answer: the outcomes after it may
         // then be numbered otherwise, so its run is not resumed after it.
@@ -231,16 +239,25 @@ impl Workflows {
                 .iter()
                 .max_by_key(|resolution| resolution.sequence)
                 .cloned()
+                .or_else(|| earlier.as_ref().map(|(last, _)| last.clone()))
         } else {
             None
         };
-        let continued = self.continuation(&mut activation, work.task.journal_extended);
-        // Bound before the journal is moved out for the results sent ahead:
-        // the patch rule reads the steps it records.
-        let run = kernel::RunBinding::of(&work.task);
+        // The patch rule reads the steps the journal records.
+        let run = resolved.binding(&work.task);
+        let journal = Arc::new(std::mem::take(&mut work.task.journal));
+        let continued = earlier.map(|(last, calls)| {
+            activation.continues = true;
+            activation.resumes_after = last.sequence;
+            Continued {
+                calls,
+                task: work.task.clone(),
+                journal: journal.clone(),
+            }
+        });
         let ahead = work.step_results.take().map(|sink| Ahead {
             sink,
-            journal: std::mem::take(&mut work.task.journal),
+            journal,
             steps: None,
             sent: HashSet::new(),
         });
@@ -254,6 +271,7 @@ impl Workflows {
                 stream_entry_id: work.stream_entry_id.clone(),
                 ahead,
                 last,
+                resolved: self.live.is_some().then_some(resolved),
                 continued,
             },
         );
@@ -278,7 +296,9 @@ impl Workflows {
                 // as from a worker that never held it. The engine sees
                 // nothing of this.
                 self.release(&held.run.run_id);
-                let full = continued.full;
+                let mut task = continued.task;
+                task.journal = Vec::clone(&continued.journal);
+                let full = kernel::resolve(&task, &self.namespace);
                 self.held_activations()
                     .insert(full.activation_id.clone(), held);
                 return self.again.send(full).map_err(|_| {
@@ -287,7 +307,12 @@ impl Workflows {
             }
             put_ahead(&mut answer, continued.calls);
         }
-        self.keep_live(&held.run.run_id, held.last.take(), &answer);
+        self.keep_live(
+            &held.run.run_id,
+            held.last.take(),
+            held.resolved.take(),
+            &answer,
+        );
         let result = kernel::execution_result(&held.run, answer);
         self.results
             .send(WorkflowWorkResult {
@@ -443,6 +468,38 @@ fn put_ahead(answer: &mut RunActivationResult, earlier: Vec<KernelCommand>) {
     }
     if let Some(calls) = &mut answer.calls_before_failure {
         join(&mut calls.commands);
+    }
+}
+
+/// `call` as a satisfied call, bare of the payloads it would send were it
+/// new: what the kernel reads of a call answered from history is its kind,
+/// its step, what it ran or started, and a patch's answer.
+fn bare(call: &KernelCommand) -> KernelCommand {
+    use crate::proto::kernel::v1::{RecordValue, RunTask, SendEvent, StartChild, UpsertLabels};
+    let what = call.what.as_ref().map(|what| match what {
+        command::What::RunTask(task) => command::What::RunTask(RunTask {
+            task_type: task.task_type.clone(),
+            ..Default::default()
+        }),
+        command::What::StartChild(child) => command::What::StartChild(StartChild {
+            workflow_id: child.workflow_id.clone(),
+            workflow_type: child.workflow_type.clone(),
+            ..Default::default()
+        }),
+        command::What::SendEvent(event) => command::What::SendEvent(SendEvent {
+            name: event.name.clone(),
+            ..Default::default()
+        }),
+        command::What::RecordValue(_) => command::What::RecordValue(RecordValue::default()),
+        command::What::UpsertLabels(_) => command::What::UpsertLabels(UpsertLabels::default()),
+        other => other.clone(),
+    });
+    KernelCommand {
+        seq: call.seq,
+        step_id: call.step_id.clone(),
+        satisfied: true,
+        what,
+        ..Default::default()
     }
 }
 

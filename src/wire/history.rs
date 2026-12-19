@@ -96,13 +96,14 @@ impl RunHistories {
             if held.entries.len() as i64 != after || !follows(&response.journal, after) {
                 return Err(Missing);
             }
+            // Held entries are numbered from 1, and the new ones follow on:
+            // only the new ones are measured.
+            let added: usize = response.journal.iter().map(Message::encoded_len).sum();
             let mut whole = held.entries;
             whole.extend(std::mem::take(&mut response.journal));
             response.journal = whole;
             response.history_after_entry_id = 0;
-            if numbered_from_one(&response.journal) {
-                store.keep(run, response.journal.clone());
-            }
+            store.keep_measured(run, response.journal.clone(), held.bytes + added);
             return Ok(true);
         }
         store.take(&run);
@@ -127,6 +128,11 @@ impl Store {
 
     fn keep(&mut self, run: String, entries: Vec<JournalEntry>) {
         let bytes: usize = entries.iter().map(Message::encoded_len).sum();
+        self.keep_measured(run, entries, bytes);
+    }
+
+    /// [`Self::keep`], of `entries` that encode to `bytes`.
+    fn keep_measured(&mut self, run: String, entries: Vec<JournalEntry>, bytes: usize) {
         if bytes > self.budget {
             return;
         }
