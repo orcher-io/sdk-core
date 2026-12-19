@@ -307,6 +307,7 @@ mod tests {
                         what: Some(command::What::Patch(Patch {
                             patch_id: "v2".into(),
                             taken: false,
+                            ..Default::default()
                         })),
                         ..Default::default()
                     },
