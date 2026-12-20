@@ -2361,7 +2361,14 @@ async fn a_run_whose_recorded_steps_the_code_leaves_behind_is_retried_not_carrie
             .polls
             .push_back(three_rounds_activation("wf-old-code", "act1.b2xk"));
     }
-    let (driver, mut work_rx, result_tx) = driver_for(&engine, retrying_soon()).await;
+    let (driver, mut work_rx, result_tx) = driver_for(
+        &engine,
+        WorkflowDriverConfig {
+            version_id: Some("v3".into()),
+            ..retrying_soon()
+        },
+    )
+    .await;
     let mut driver = driver.with_completion_retry(quick());
     let shutdown = driver.shutdown_handle();
     let running = tokio::spawn(async move { driver.run().await });
@@ -2415,6 +2422,7 @@ async fn a_run_whose_recorded_steps_the_code_leaves_behind_is_retried_not_carrie
     assert_eq!(refused.step_id, "event_timeout_status_2");
     assert_eq!(refused.entry_id, 6);
     assert!(!refused.kind.is_empty() && !refused.description.is_empty());
+    assert_eq!(engine.0.lock().unwrap().releases[0].version_id, "v3");
     let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
     let error = logs
         .lines()

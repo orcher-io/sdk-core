@@ -14,7 +14,7 @@ use crate::transport::channel::ChannelManager;
 use crate::types::WorkflowExecution;
 use crate::worker::claim_renewal::ClaimRenewals;
 use crate::worker::governor::{Credits, InFlight, SlotBudget, SlotPermit};
-use crate::worker::lifecycle::Leftover;
+use crate::worker::lifecycle::{Leftover, Refused};
 use crate::worker::poll::completion::{
     activation_token, Caller, Completer, CompletionRetryConfig, EagerTasks, Report,
 };
@@ -1277,7 +1277,10 @@ impl WorkflowDriver {
                     retried: true,
                     history_missing: false,
                     verify: false,
-                    refused: Some(divergence),
+                    refused: Some(Refused {
+                        divergence,
+                        version_id: self.config.version_id.clone(),
+                    }),
                 },
                 workflow_type,
                 found,
