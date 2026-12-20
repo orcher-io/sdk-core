@@ -4,6 +4,24 @@ What a language SDK, or any other user of this crate, changes when it moves to
 a new minor release. Every breaking change is also listed in
 [CHANGELOG.md](CHANGELOG.md).
 
+## 0.26 to 0.27
+
+0.27 marks the structs and enums in `orcher_sdk_core::protocol` (the commands
+in an `ExecutionResult`, and its query and update answers and errors)
+`#[non_exhaustive]`, so adding a field or a variant to one is no longer a
+breaking change and no longer forces a minor release (#232). Reading them is
+unchanged. Code outside this crate that builds or matches them changes:
+
+| Before | Now |
+| --- | --- |
+| `ScheduleTaskCommand { sequence, task_id, task_type, task_queue, timeout, ..Default::default() }` (and every other command) | `ScheduleTaskCommand::new(sequence, task_id, task_type, task_queue).with_timeout(timeout)`: each struct has `new`, taking the fields that say what it is, and a `with_*` setter for each other field |
+| `TaskRetryPolicy { max_attempts, ..Default::default() }` | `TaskRetryPolicy::new().with_max_attempts(max_attempts)` |
+| `QueryResponse { .. }`, `UpdateResponse { .. }`, `ExecutionError { .. }`, `RestartFreshRequest { .. }` | `QueryResponse::new`, `UpdateResponse::new`, `ExecutionError::new` (or its named constructors), `RestartFreshRequest::new` |
+| `let StartTimerCommand { timer_id, duration, sequence } = cmd;` | add `..` to the pattern, or read the fields |
+| a `match` on `Command`, `OrphanPolicy`, `QueryResult`, `UpdateResult` or `ExecutionErrorType` that names every variant | add a `_` arm |
+
+The Python, TypeScript and Rust SDKs build none of these and need no change.
+
 ## 0.22 to 0.23
 
 0.23 takes the last generated protocol types out of the public API. A

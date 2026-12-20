@@ -172,6 +172,7 @@ impl ExecutionResult {
 ///
 /// Commands carry the workflow's orchestration decisions and side effects.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Command {
     /// Schedule a task.
     ScheduleTask(ScheduleTaskCommand),
@@ -253,6 +254,7 @@ impl Command {
 
 /// Schedules a task.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ScheduleTaskCommand {
     /// Task sequence number, checked on replay for determinism.
     pub sequence: u32,
@@ -309,6 +311,7 @@ pub struct ScheduleTaskCommand {
 
 /// Retry policy for a task.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TaskRetryPolicy {
     /// Maximum number of attempts.
     pub max_attempts: u32,
@@ -347,6 +350,7 @@ impl Default for TaskRetryPolicy {
 
 /// Starts a timer.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct StartTimerCommand {
     /// Timer sequence number, checked on replay for determinism.
     pub sequence: u32,
@@ -360,6 +364,7 @@ pub struct StartTimerCommand {
 
 /// Cancels a timer.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CancelTimerCommand {
     /// Timer sequence number, checked on replay for determinism.
     pub sequence: u32,
@@ -370,6 +375,7 @@ pub struct CancelTimerCommand {
 
 /// Sends an event to another workflow.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SendEventCommand {
     /// Target workflow ID.
     pub workflow_id: String,
@@ -389,6 +395,7 @@ pub struct SendEventCommand {
 
 /// Completes the workflow successfully.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CompleteWorkflowCommand {
     /// Workflow output.
     pub result: Payload,
@@ -396,6 +403,7 @@ pub struct CompleteWorkflowCommand {
 
 /// Fails the workflow.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FailWorkflowCommand {
     /// Failure message.
     pub message: String,
@@ -409,6 +417,7 @@ pub struct FailWorkflowCommand {
 
 /// Cancels the workflow execution.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CancelWorkflowCommand {
     /// Cancellation details.
     pub details: Option<Payload>,
@@ -416,9 +425,10 @@ pub struct CancelWorkflowCommand {
 
 /// Starts a child workflow.
 ///
-/// Build it with `..Default::default()`, so a field added later leaves the
-/// code building.
+/// Build it with [`new`](Self::new) and its `with_*` setters: the struct is
+/// `#[non_exhaustive]`, so a field added later is not a breaking change.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct StartChildWorkflowCommand {
     /// Sequence number, checked on replay for determinism.
     pub sequence: u32,
@@ -463,6 +473,7 @@ pub struct StartChildWorkflowCommand {
 
 /// What happens to a child workflow when its parent closes.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OrphanPolicy {
     /// Terminate the child immediately.
     Terminate,
@@ -477,6 +488,7 @@ pub enum OrphanPolicy {
 
 /// Cancels a child workflow.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CancelChildWorkflowCommand {
     /// Child workflow ID.
     pub workflow_id: String,
@@ -487,6 +499,7 @@ pub struct CancelChildWorkflowCommand {
 
 /// Requests graceful cancellation of the workflow.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RequestCancellationCommand {
     /// Why cancellation is requested.
     pub reason: String,
@@ -494,9 +507,10 @@ pub struct RequestCancellationCommand {
 
 /// Restarts the workflow as a fresh run with clean state.
 ///
-/// Build it with `..Default::default()`, so a field added later leaves the
-/// code building.
+/// Build it with [`new`](Self::new) and its `with_*` setters: the struct is
+/// `#[non_exhaustive]`, so a field added later is not a breaking change.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RestartFreshCommand {
     /// Workflow type for the fresh run; may differ from the current one.
     pub workflow_type: String,
@@ -518,6 +532,7 @@ pub struct RestartFreshCommand {
 
 /// Queries a child workflow.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct QueryChildWorkflowCommand {
     /// Child workflow ID.
     pub workflow_id: String,
@@ -538,6 +553,7 @@ pub struct QueryChildWorkflowCommand {
 /// later replay of the run answers the call true, and indexes the run under
 /// the label `orcher.patch.<patch_id>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RecordPatchCommand {
     /// The patch's id, unique per workflow type.
     pub patch_id: String,
@@ -549,6 +565,7 @@ pub struct RecordPatchCommand {
 /// The server stores the result, and later replays receive it as a `CompleteStep` job
 /// instead of running the step again.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RecordStepResultCommand {
     /// Unique step name, for example `"fetch_user_1"`.
     pub step_name: String,
@@ -572,6 +589,7 @@ pub struct RecordStepResultCommand {
 /// claimed while it waits; when `SendEvent` delivers an `EventReceived` journal
 /// entry, the claim is released and the workflow is dispatched again.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WaitForEventCommand {
     /// Deterministic step ID, for example `"event_approve_1"`.
     ///
@@ -590,6 +608,7 @@ pub struct WaitForEventCommand {
 
 /// Details of a failed step.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct StepFailure {
     /// Error message.
     pub message: String,
@@ -606,6 +625,7 @@ pub struct StepFailure {
 
 /// The workflow's answer to a query.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct QueryResponse {
     /// ID of the query being answered.
     pub query_id: String,
@@ -616,6 +636,7 @@ pub struct QueryResponse {
 
 /// Outcome of a query.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum QueryResult {
     /// The query succeeded.
     Success {
@@ -635,6 +656,7 @@ pub enum QueryResult {
 
 /// The workflow's response to an update.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UpdateResponse {
     /// ID of the update being answered.
     pub update_id: String,
@@ -645,6 +667,7 @@ pub struct UpdateResponse {
 
 /// Outcome of an update.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum UpdateResult {
     /// The update was applied.
     Completed {
@@ -670,6 +693,7 @@ pub enum UpdateResult {
 
 /// An error raised while running workflow code.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ExecutionError {
     /// Error message.
     pub message: String,
@@ -719,6 +743,7 @@ impl ExecutionError {
 
 /// Category of an [`ExecutionError`].
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ExecutionErrorType {
     /// Workflow code diverged from its recorded history.
     NonDeterminism,
@@ -741,6 +766,7 @@ pub enum ExecutionErrorType {
 
 /// A request to restart the workflow as a fresh run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RestartFreshRequest {
     /// Workflow type for the fresh run.
     pub workflow_type: String,
@@ -754,6 +780,355 @@ pub struct RestartFreshRequest {
     /// Timeout for the fresh run, if set.
     pub timeout: Option<Duration>,
 }
+
+// Constructors and setters.
+//
+// Every struct here is `#[non_exhaustive]`, so a field added to one later is
+// not a breaking change (sdk-core#232). Outside this crate they are built with
+// `new`, which takes the fields that say what the struct is, and `with_*`
+// setters for the rest, which otherwise keep their defaults.
+
+/// Generates a `with_<field>` setter for each listed field. A field listed
+/// with `Some` is an `Option` the setter fills.
+macro_rules! setters {
+    ($ty:ident { $($setter:ident($field:ident: $fty:ty) $($some:ident)?;)* }) => {
+        impl $ty {
+            $(
+                #[doc = concat!("Sets [`", stringify!($field), "`](Self::", stringify!($field), ").")]
+                #[must_use]
+                pub fn $setter(mut self, $field: $fty) -> Self {
+                    self.$field = setters!(@wrap $($some)? $field);
+                    self
+                }
+            )*
+        }
+    };
+    (@wrap Some $value:ident) => { Some($value) };
+    (@wrap $value:ident) => { $value };
+}
+
+impl ScheduleTaskCommand {
+    /// A task of `task_type` on `task_queue`, as step `task_id` at `sequence`,
+    /// with no input, no running-time limit, no queue limit, no heartbeat
+    /// limit, no retry policy, no headers and priority 0.
+    pub fn new(
+        sequence: u32,
+        task_id: impl Into<String>,
+        task_type: impl Into<String>,
+        task_queue: impl Into<String>,
+    ) -> Self {
+        Self {
+            sequence,
+            task_id: task_id.into(),
+            task_type: task_type.into(),
+            task_queue: task_queue.into(),
+            ..Self::default()
+        }
+    }
+}
+
+setters!(ScheduleTaskCommand {
+    with_input(input: Vec<Payload>);
+    with_timeout(timeout: Duration);
+    with_queue_timeout(queue_timeout: Duration) Some;
+    with_heartbeat_timeout(heartbeat_timeout: Duration) Some;
+    with_retry_policy(retry_policy: TaskRetryPolicy) Some;
+    with_headers(headers: Vec<(String, Payload)>);
+    with_priority(priority: u32);
+});
+
+impl TaskRetryPolicy {
+    /// The default policy: [`DEFAULT_TASK_MAX_ATTEMPTS`] attempts and the
+    /// kernel's default delays.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+setters!(TaskRetryPolicy {
+    with_max_attempts(max_attempts: u32);
+    with_initial_interval(initial_interval: Duration);
+    with_max_interval(max_interval: Duration);
+    with_backoff_coefficient(backoff_coefficient: f64);
+    with_non_retryable_errors(non_retryable_errors: Vec<String>);
+});
+
+impl StartTimerCommand {
+    /// Timer `timer_id` at `sequence`, firing after `duration`.
+    pub fn new(sequence: u32, timer_id: impl Into<String>, duration: Duration) -> Self {
+        Self {
+            sequence,
+            timer_id: timer_id.into(),
+            duration,
+        }
+    }
+}
+
+impl CancelTimerCommand {
+    /// Cancels timer `timer_id`, started at `sequence`.
+    pub fn new(sequence: u32, timer_id: impl Into<String>) -> Self {
+        Self {
+            sequence,
+            timer_id: timer_id.into(),
+        }
+    }
+}
+
+impl SendEventCommand {
+    /// Sends `event_name` with `payload` to workflow `workflow_id`'s current
+    /// run, with no headers.
+    pub fn new(
+        workflow_id: impl Into<String>,
+        event_name: impl Into<String>,
+        payload: Payload,
+    ) -> Self {
+        Self {
+            workflow_id: workflow_id.into(),
+            event_name: event_name.into(),
+            payload,
+            ..Self::default()
+        }
+    }
+}
+
+setters!(SendEventCommand {
+    with_run_id(run_id: String) Some;
+    with_headers(headers: Vec<(String, Payload)>);
+});
+
+impl CompleteWorkflowCommand {
+    /// Completes the workflow with `result`.
+    pub fn new(result: Payload) -> Self {
+        Self { result }
+    }
+}
+
+impl FailWorkflowCommand {
+    /// Fails the workflow with `message`, as an error of `error_type`, with
+    /// no details.
+    pub fn new(message: impl Into<String>, error_type: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            details: None,
+            error_type: error_type.into(),
+        }
+    }
+}
+
+setters!(FailWorkflowCommand {
+    with_details(details: Payload) Some;
+});
+
+impl CancelWorkflowCommand {
+    /// Cancels the workflow, with no details.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+setters!(CancelWorkflowCommand {
+    with_details(details: Payload) Some;
+});
+
+impl StartChildWorkflowCommand {
+    /// Starts child `workflow_id` of `workflow_type` on `task_queue`, at
+    /// `sequence`, with no input, no timeout, the default orphan policy, no
+    /// retry policy and its parent's priority.
+    pub fn new(
+        sequence: u32,
+        workflow_id: impl Into<String>,
+        workflow_type: impl Into<String>,
+        task_queue: impl Into<String>,
+    ) -> Self {
+        Self {
+            sequence,
+            workflow_id: workflow_id.into(),
+            workflow_type: workflow_type.into(),
+            task_queue: task_queue.into(),
+            ..Self::default()
+        }
+    }
+}
+
+setters!(StartChildWorkflowCommand {
+    with_input(input: Vec<Payload>);
+    with_timeout(timeout: Duration) Some;
+    with_orphan_policy(orphan_policy: OrphanPolicy);
+    with_retry_policy(retry_policy: WorkflowRetryPolicy) Some;
+    with_priority(priority: u32);
+});
+
+impl CancelChildWorkflowCommand {
+    /// Cancels run `run_id` of child `workflow_id`.
+    pub fn new(workflow_id: impl Into<String>, run_id: impl Into<String>) -> Self {
+        Self {
+            workflow_id: workflow_id.into(),
+            run_id: run_id.into(),
+        }
+    }
+}
+
+impl RequestCancellationCommand {
+    /// Requests cancellation of the workflow, for `reason`.
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+        }
+    }
+}
+
+impl RestartFreshCommand {
+    /// Restarts as a fresh run of `workflow_type` with `input`, on the same
+    /// task queue, timeout and retry policy.
+    pub fn new(workflow_type: impl Into<String>, input: Vec<Payload>) -> Self {
+        Self {
+            workflow_type: workflow_type.into(),
+            input,
+            ..Self::default()
+        }
+    }
+}
+
+setters!(RestartFreshCommand {
+    with_task_queue(task_queue: String) Some;
+    with_timeout(timeout: Duration) Some;
+    with_retry_policy(retry_policy: WorkflowRetryPolicy) Some;
+});
+
+impl QueryChildWorkflowCommand {
+    /// Queries run `run_id` of child `workflow_id` with `query_type`, with no
+    /// arguments.
+    pub fn new(
+        workflow_id: impl Into<String>,
+        run_id: impl Into<String>,
+        query_type: impl Into<String>,
+    ) -> Self {
+        Self {
+            workflow_id: workflow_id.into(),
+            run_id: run_id.into(),
+            query_type: query_type.into(),
+            arguments: Vec::new(),
+        }
+    }
+}
+
+setters!(QueryChildWorkflowCommand {
+    with_arguments(arguments: Vec<Payload>);
+});
+
+impl RecordPatchCommand {
+    /// Records that the run took the new path of `patched(patch_id)`.
+    pub fn new(patch_id: impl Into<String>) -> Self {
+        Self {
+            patch_id: patch_id.into(),
+        }
+    }
+}
+
+impl RecordStepResultCommand {
+    /// Records the outcome of step `step_name` of kind `step_type` (the wire
+    /// enum value), from attempt `execution_attempt`, with no result and no
+    /// failure.
+    pub fn new(step_name: impl Into<String>, step_type: i32, execution_attempt: i32) -> Self {
+        Self {
+            step_name: step_name.into(),
+            step_type,
+            execution_attempt,
+            ..Self::default()
+        }
+    }
+}
+
+setters!(RecordStepResultCommand {
+    with_result(result: Vec<u8>);
+    with_failure(failure: StepFailure) Some;
+});
+
+impl WaitForEventCommand {
+    /// Waits, as step `step_id`, for `event_name`, with no time limit.
+    pub fn new(step_id: impl Into<String>, event_name: impl Into<String>) -> Self {
+        Self {
+            step_id: step_id.into(),
+            event_name: event_name.into(),
+            timeout_ms: None,
+        }
+    }
+}
+
+setters!(WaitForEventCommand {
+    with_timeout_ms(timeout_ms: i64) Some;
+});
+
+impl StepFailure {
+    /// A failure with `message`, and no stack trace, source or type.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            ..Self::default()
+        }
+    }
+}
+
+setters!(StepFailure {
+    with_stack_trace(stack_trace: String);
+    with_source(source: String);
+    with_failure_type(failure_type: String);
+});
+
+impl QueryResponse {
+    /// The answer `result` to query `query_id`.
+    pub fn new(query_id: impl Into<String>, result: QueryResult) -> Self {
+        Self {
+            query_id: query_id.into(),
+            result,
+        }
+    }
+}
+
+impl UpdateResponse {
+    /// The outcome `result` of update `update_id`.
+    pub fn new(update_id: impl Into<String>, result: UpdateResult) -> Self {
+        Self {
+            update_id: update_id.into(),
+            result,
+        }
+    }
+}
+
+impl ExecutionError {
+    /// An error of `error_type` with `message`, no details, not retryable.
+    pub fn new(message: impl Into<String>, error_type: ExecutionErrorType) -> Self {
+        Self {
+            message: message.into(),
+            error_type,
+            details: None,
+            retryable: false,
+        }
+    }
+}
+
+setters!(ExecutionError {
+    with_details(details: String) Some;
+    with_retryable(retryable: bool);
+});
+
+impl RestartFreshRequest {
+    /// A fresh run of `workflow_type` with `input`, on the same task queue
+    /// and timeout.
+    pub fn new(workflow_type: impl Into<String>, input: Vec<Payload>) -> Self {
+        Self {
+            workflow_type: workflow_type.into(),
+            input,
+            task_queue: None,
+            timeout: None,
+        }
+    }
+}
+
+setters!(RestartFreshRequest {
+    with_task_queue(task_queue: String) Some;
+    with_timeout(timeout: Duration) Some;
+});
 
 #[cfg(test)]
 mod tests {
@@ -903,76 +1278,73 @@ mod tests {
 mod bridge_command_defaults {
     use super::*;
 
-    /// Every bridge command can be built naming only the fields a caller
-    /// sets, so a field added to one later is not a breaking change for the
-    /// SDKs (sdk-core#97). Dropping a Default derive fails to compile here.
+    /// Every bridge command is built with its constructor and setters, which
+    /// is how code outside this crate builds them: each struct is
+    /// `#[non_exhaustive]`, so a field added to one later is not a breaking
+    /// change for the SDKs (sdk-core#232).
     #[test]
-    fn every_bridge_command_is_built_with_room_for_new_fields() {
+    fn every_bridge_command_has_a_constructor() {
+        let payload = Payload::from_json(&serde_json::json!({})).unwrap();
         let commands = [
-            Command::ScheduleTask(ScheduleTaskCommand {
-                task_type: "t".into(),
-                ..Default::default()
-            }),
-            Command::StartTimer(StartTimerCommand {
-                timer_id: "t".into(),
-                ..Default::default()
-            }),
-            Command::CancelTimer(CancelTimerCommand {
-                timer_id: "t".into(),
-                ..Default::default()
-            }),
-            Command::SendEvent(SendEventCommand {
-                event_name: "e".into(),
-                ..Default::default()
-            }),
-            Command::CompleteWorkflow(CompleteWorkflowCommand {
-                ..Default::default()
-            }),
-            Command::FailWorkflow(FailWorkflowCommand {
-                message: "m".into(),
-                ..Default::default()
-            }),
-            Command::CancelWorkflowExecution(CancelWorkflowCommand {
-                ..Default::default()
-            }),
-            Command::StartChildWorkflow(StartChildWorkflowCommand {
-                workflow_type: "w".into(),
-                ..Default::default()
-            }),
-            Command::CancelChildWorkflow(CancelChildWorkflowCommand {
-                workflow_id: "w".into(),
-                ..Default::default()
-            }),
-            Command::RequestCancellation(RequestCancellationCommand {
-                reason: "r".into(),
-                ..Default::default()
-            }),
-            Command::RestartFresh(RestartFreshCommand {
-                workflow_type: "w".into(),
-                ..Default::default()
-            }),
-            Command::QueryChildWorkflow(QueryChildWorkflowCommand {
-                query_type: "q".into(),
-                ..Default::default()
-            }),
-            Command::RecordStepResult(RecordStepResultCommand {
-                step_name: "s".into(),
-                ..Default::default()
-            }),
-            Command::WaitForEvent(WaitForEventCommand {
-                event_name: "e".into(),
-                ..Default::default()
-            }),
-            Command::RecordPatch(RecordPatchCommand {
-                patch_id: "p".into(),
-                ..Default::default()
-            }),
+            Command::ScheduleTask(ScheduleTaskCommand::new(0, "task-0", "t", "q")),
+            Command::StartTimer(StartTimerCommand::new(1, "timer-1", Duration::from_secs(1))),
+            Command::CancelTimer(CancelTimerCommand::new(1, "timer-1")),
+            Command::SendEvent(SendEventCommand::new("w", "e", payload.clone())),
+            Command::CompleteWorkflow(CompleteWorkflowCommand::new(payload.clone())),
+            Command::FailWorkflow(FailWorkflowCommand::new("m", "E")),
+            Command::CancelWorkflowExecution(CancelWorkflowCommand::new()),
+            Command::StartChildWorkflow(StartChildWorkflowCommand::new(2, "c", "w", "q")),
+            Command::CancelChildWorkflow(CancelChildWorkflowCommand::new("c", "r")),
+            Command::RequestCancellation(RequestCancellationCommand::new("r")),
+            Command::RestartFresh(RestartFreshCommand::new("w", vec![])),
+            Command::QueryChildWorkflow(QueryChildWorkflowCommand::new("c", "r", "q")),
+            Command::RecordStepResult(RecordStepResultCommand::new("s", 1, 1)),
+            Command::WaitForEvent(WaitForEventCommand::new("event_e_1", "e")),
+            Command::RecordPatch(RecordPatchCommand::new("p")),
         ];
         assert_eq!(commands.len(), 15);
-        let _ = StepFailure {
-            message: "m".into(),
-            ..Default::default()
-        };
+    }
+
+    /// A constructor leaves every other field at its default, and each setter
+    /// sets its own field.
+    #[test]
+    fn constructors_default_the_rest_and_setters_set_their_field() {
+        let task = ScheduleTaskCommand::new(3, "task-3", "charge", "payments");
+        assert_eq!(task.sequence, 3);
+        assert_eq!(task.task_id, "task-3");
+        assert_eq!(task.task_type, "charge");
+        assert_eq!(task.task_queue, "payments");
+        assert!(task.input.is_empty());
+        assert_eq!(task.queue_timeout, None);
+        assert!(task.retry_policy.is_none());
+        assert_eq!(task.priority, 0);
+
+        let task = task
+            .with_timeout(Duration::from_secs(30))
+            .with_queue_timeout(Duration::from_secs(5))
+            .with_retry_policy(TaskRetryPolicy::new().with_max_attempts(7))
+            .with_priority(9);
+        assert_eq!(task.timeout, Duration::from_secs(30));
+        assert_eq!(task.queue_timeout, Some(Duration::from_secs(5)));
+        assert_eq!(task.retry_policy.unwrap().max_attempts, 7);
+        assert_eq!(task.priority, 9);
+
+        let child = StartChildWorkflowCommand::new(4, "child", "ship", "orders")
+            .with_orphan_policy(OrphanPolicy::Abandon)
+            .with_priority(2);
+        assert_eq!(child.orphan_policy, OrphanPolicy::Abandon);
+        assert_eq!(child.timeout, None);
+        assert_eq!(child.priority, 2);
+
+        let error = ExecutionError::new("boom", ExecutionErrorType::InternalError)
+            .with_details("trace".into())
+            .with_retryable(true);
+        assert_eq!(error.details.as_deref(), Some("trace"));
+        assert!(error.retryable);
+
+        let failure = StepFailure::new("m").with_failure_type("Declined".into());
+        assert_eq!(failure.failure_type, "Declined");
+        assert_eq!(failure.stack_trace, "");
     }
 
     /// A task policy built from its defaults asks for the documented attempts
