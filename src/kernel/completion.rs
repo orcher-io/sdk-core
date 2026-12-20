@@ -422,6 +422,8 @@ fn engine_command(command: KernelCommand) -> Result<Command> {
                 },
                 retry_policy: child.retry_policy.map(workflow_retry_policy),
                 priority: child.priority,
+                fairness_key: child.fairness_key,
+                fairness_weight: child.fairness_weight,
             })
         }
         Some(command::What::CancelChild(cancel)) => {

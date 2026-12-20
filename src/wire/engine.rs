@@ -260,6 +260,8 @@ pub(crate) fn commands(
                             annotations: Default::default(),
                             labels: Default::default(),
                             priority: cmd.priority,
+                            fairness_key: cmd.fairness_key.clone(),
+                            fairness_weight: cmd.fairness_weight,
                             ..Default::default()
                         },
                     )),
@@ -668,6 +670,41 @@ mod tests {
             "default",
         );
         assert_eq!(request.priority, 42);
+    }
+
+    /// A child's fairness key and weight reach the engine with its start
+    /// command, and a start's with its request; empty and 0 leave the engine
+    /// to give the child its parent's.
+    #[test]
+    fn a_child_and_a_starts_fairness_key_go_to_the_engine() {
+        let sent = commands(
+            vec![BridgeCommand::StartChildWorkflow(
+                crate::protocol::StartChildWorkflowCommand {
+                    workflow_id: "child".into(),
+                    workflow_type: "ship".into(),
+                    fairness_key: "tenant-a".into(),
+                    fairness_weight: 2.0,
+                    ..Default::default()
+                },
+            )],
+            "orders",
+            "default",
+        )
+        .unwrap();
+        let Some(proto::command::Attributes::StartChildWorkflow(attrs)) = &sent[0].attributes
+        else {
+            panic!("{sent:?}");
+        };
+        assert_eq!(attrs.fairness_key, "tenant-a");
+        assert_eq!(attrs.fairness_weight, 2.0);
+
+        let request = crate::wire::client::start_request(
+            crate::client::StartWorkflowOpts::new("wf", "ship", "orders", Vec::new())
+                .with_fairness("tenant-b", 0.5),
+            "default",
+        );
+        assert_eq!(request.fairness_key, "tenant-b");
+        assert_eq!(request.fairness_weight, 0.5);
     }
 
     /// An engine that reports no client id leaves the run named by the only

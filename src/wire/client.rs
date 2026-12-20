@@ -106,6 +106,8 @@ pub(crate) fn start_request(
         request_id: uuid::Uuid::new_v4().to_string(),
         workflow_id_reuse_policy: opts.id_reuse_policy.map_or(0, id_reuse_policy),
         priority: opts.priority,
+        fairness_key: opts.fairness_key,
+        fairness_weight: opts.fairness_weight,
         ..Default::default()
     }
 }

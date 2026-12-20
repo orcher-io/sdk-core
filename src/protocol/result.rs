@@ -449,6 +449,16 @@ pub struct StartChildWorkflowCommand {
     /// its parent's.
     #[serde(default)]
     pub priority: u32,
+
+    /// The key the child's work is shared out by among keys competing for
+    /// the same workers. Empty, the default: its parent's.
+    #[serde(default)]
+    pub fairness_key: String,
+
+    /// The key's weight, above 0 and at most 1000. 0, the default: its
+    /// parent's.
+    #[serde(default)]
+    pub fairness_weight: f32,
 }
 
 /// What happens to a child workflow when its parent closes.

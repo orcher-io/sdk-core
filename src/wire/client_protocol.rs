@@ -186,6 +186,8 @@ pub(crate) fn start_opts(start: proto::StartWorkflow) -> Result<StartWorkflowOpt
         }
     };
     opts.priority = start.priority;
+    opts.fairness_key = start.fairness_key.clone();
+    opts.fairness_weight = start.fairness_weight;
     Ok(opts)
 }
 
