@@ -172,6 +172,11 @@ pub struct HostConfig {
     /// One budget the workflow, task and actor drivers share, if any. `None` (the
     /// default) limits each driver by its own concurrency alone.
     pub work_budget: Option<WorkBudget>,
+    /// The limits over which the worker stops claiming new work: the
+    /// process's CPU and memory, and the language runtime's own signal
+    /// ([`Host::report_pressure`](crate::Host::report_pressure)). None is set
+    /// by default, and then load never holds the worker back.
+    pub pressure_limits: crate::PressureLimits,
     /// How many runs the language SDK keeps suspended between activations
     /// ("live runs", `docs/workflow-cache.md`). A run it holds is sent a
     /// continuation, carrying only its new outcomes, when nothing of the run
@@ -228,6 +233,7 @@ impl HostConfig {
             protocol_version: crate::worker_protocol::CANCEL_REQUEST,
             supported_step_ids: Vec::new(),
             work_budget: None,
+            pressure_limits: crate::PressureLimits::new(),
             max_live_runs: 0,
             kernel_holds_live_runs: false,
             live_run_idle_after: DEFAULT_LIVE_RUN_IDLE_AFTER,
@@ -363,6 +369,14 @@ impl HostConfig {
     /// no run on its own.
     pub fn with_kernel_held_live_runs(mut self) -> Self {
         self.kernel_holds_live_runs = true;
+        self
+    }
+
+    /// Stops claiming new work while the worker is over one of `limits`;
+    /// see [`pressure_limits`](Self::pressure_limits). Work in hand goes on,
+    /// and claiming resumes once every signal is back under 80% of its limit.
+    pub fn with_pressure_limits(mut self, limits: crate::PressureLimits) -> Self {
+        self.pressure_limits = limits;
         self
     }
 

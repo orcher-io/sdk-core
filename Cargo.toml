@@ -1,6 +1,6 @@
 [package]
 name = "orcher-sdk-core"
-version = "0.25.2"
+version = "0.26.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["ORCHER Contributors"]
@@ -62,6 +62,8 @@ base64 = "0.22"
 rand = "0.8"
 # The kernel's deterministic random source derives its seed with SHA-256.
 sha2 = "0.10"
+# The process's own CPU and memory, for the governor's pressure gate.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 tokio-test = "0.4"

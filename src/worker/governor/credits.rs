@@ -7,6 +7,7 @@ use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
+use super::pressure::PressureGate;
 use super::shared::BudgetShare;
 
 /// The work a driver may claim, one credit per item.
@@ -32,6 +33,9 @@ pub(crate) struct Credits {
     limit: usize,
     /// The worker's shared budget, when the driver draws on one.
     share: Option<BudgetShare>,
+    /// The worker's pressure gate, when it has one: no credit is taken while
+    /// it is closed.
+    gate: Option<PressureGate>,
     /// Credits spent on claimed work, by the work's token.
     spent: Mutex<HashMap<Vec<u8>, Spent>>,
 }
@@ -60,6 +64,7 @@ impl Credits {
             slots: Arc::new(Semaphore::new(limit)),
             limit,
             share: None,
+            gate: None,
             spent: Mutex::new(HashMap::new()),
         }
     }
@@ -73,6 +78,14 @@ impl Credits {
         }
     }
 
+    /// These credits, taken only while `gate` is open, when there is one:
+    /// under pressure the driver claims no new work. A credit already taken
+    /// is kept, so work in hand goes on.
+    pub(crate) fn gated(mut self, gate: Option<PressureGate>) -> Self {
+        self.gate = gate;
+        self
+    }
+
     /// Whether the driver draws on a budget shared with other drivers.
     pub(crate) fn is_shared(&self) -> bool {
         self.share.is_some()
@@ -82,6 +95,9 @@ impl Credits {
     ///
     /// Cancel safe: dropping the future before it completes takes no credit.
     pub(crate) async fn acquire(&self) -> Credit {
+        if let Some(gate) = &self.gate {
+            gate.opened().await;
+        }
         loop {
             let acquire = async {
                 let own = Arc::clone(&self.slots)
@@ -113,6 +129,9 @@ impl Credits {
     /// it, without giving back those whose claim has lapsed.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn try_acquire(&self) -> Option<Credit> {
+        if self.gate.as_ref().is_some_and(|gate| !gate.is_open()) {
+            return None;
+        }
         let own = Arc::clone(&self.slots).try_acquire_owned().ok()?;
         let shared = match &self.share {
             Some(share) => Some(share.try_take()?),
@@ -129,6 +148,9 @@ impl Credits {
     /// [`BudgetShare::try_take_extra`]. The same as
     /// [`try_acquire`](Self::try_acquire) for a driver with no shared budget.
     pub(crate) fn try_acquire_extra(&self) -> Option<Credit> {
+        if self.gate.as_ref().is_some_and(|gate| !gate.is_open()) {
+            return None;
+        }
         let own = Arc::clone(&self.slots).try_acquire_owned().ok()?;
         let shared = match &self.share {
             Some(share) => Some(share.try_take_extra()?),
@@ -217,6 +239,35 @@ mod tests {
     use super::*;
 
     const SOON: Duration = Duration::from_millis(50);
+
+    /// Under pressure no credit is taken, so no poll is made; once the
+    /// pressure eases the waiting poller takes its credit.
+    #[tokio::test]
+    async fn no_credit_is_taken_while_the_pressure_gate_is_closed() {
+        use super::super::{LanguagePressure, PressureGate, PressureLimits};
+        let gate = PressureGate::new(PressureLimits::new().with_max_queue_depth(10));
+        let credits = Arc::new(Credits::new(4).gated(Some(gate.clone())));
+        let held = credits.acquire().await;
+
+        gate.report_language(LanguagePressure::new(Duration::ZERO, 50));
+        assert!(credits.try_acquire().is_none());
+        assert!(credits.try_acquire_extra().is_none());
+        let waiting = tokio::spawn({
+            let credits = Arc::clone(&credits);
+            async move { credits.acquire().await }
+        });
+        tokio::time::sleep(SOON).await;
+        assert!(!waiting.is_finished(), "no credit while under pressure");
+        // The credit taken before is kept: work in hand goes on.
+        drop(held);
+
+        gate.report_language(LanguagePressure::new(Duration::ZERO, 0));
+        let _credit = tokio::time::timeout(SOON, waiting)
+            .await
+            .expect("a credit once the pressure eases")
+            .unwrap();
+        assert!(credits.try_acquire_extra().is_some());
+    }
 
     #[test]
     fn there_is_at_least_one_credit() {
