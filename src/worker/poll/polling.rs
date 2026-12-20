@@ -995,6 +995,7 @@ impl WorkflowExecutionPoller {
                 retried: false,
                 history_missing: false,
                 verify,
+                refused: None,
             },
             crate::worker::lifecycle::SHUTDOWN_NOTICE_TIMEOUT,
         )
@@ -1176,6 +1177,7 @@ impl WorkflowExecutionPoller {
                     retried: false,
                     history_missing: true,
                     verify: false,
+                    refused: None,
                 },
                 crate::worker::lifecycle::SHUTDOWN_NOTICE_TIMEOUT,
             )
@@ -1229,6 +1231,7 @@ impl WorkflowExecutionPoller {
             retried: true,
             history_missing: false,
             verify: !response.verify_token.is_empty(),
+            refused: None,
         };
         let client = self.client.clone();
         let config = Arc::clone(&self.config);
