@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use orcher_sdk_core::client::{ConnectOptions, Connection, WorkflowClient};
+use orcher_sdk_core::client::{ConnectOptions, Connection, StartWorkflowOpts, WorkflowClient};
 use orcher_sdk_core::Error;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -60,7 +60,26 @@ pub struct Scenario {
     /// The one-process scenario a sustained load on several is measured
     /// against: runs/s on n processes over n times its runs/s.
     pub scales_from: Option<&'static str>,
+    /// Two tenants sharing the queue instead of `runs` started together.
+    pub contention: Option<Contention>,
 }
+
+/// Two tenants on one queue: a busy one starts `burst` runs at once, and a
+/// quiet one then starts `trickle` runs, one every `trickle_every_ms`, while
+/// the busy one's backlog drains. Each tenant is its own fairness key. Fair
+/// sharing keeps the quiet tenant's runs near their idle time; first-in
+/// first-out makes them wait behind the whole burst.
+#[derive(Debug, Clone, Copy)]
+pub struct Contention {
+    pub burst: u64,
+    pub trickle: u64,
+    pub trickle_every_ms: u64,
+}
+
+/// The fairness key of the busy tenant in a [`Contention`] scenario.
+pub const BUSY_KEY: &str = "bench-busy";
+/// The fairness key of the quiet tenant in a [`Contention`] scenario.
+pub const QUIET_KEY: &str = "bench-quiet";
 
 /// Sustained load: `concurrency` runs in flight for `secs` seconds.
 #[derive(Debug, Clone, Copy)]
@@ -85,11 +104,21 @@ impl Scenario {
             deadline_secs: 1200,
             sustain: None,
             scales_from: None,
+            contention: None,
         }
     }
 
     fn sustain(mut self, concurrency: u64, secs: u64) -> Self {
         self.sustain = Some(Sustain { concurrency, secs });
+        self
+    }
+
+    fn contention(mut self, burst: u64, trickle: u64, trickle_every_ms: u64) -> Self {
+        self.contention = Some(Contention {
+            burst,
+            trickle,
+            trickle_every_ms,
+        });
         self
     }
 
@@ -274,6 +303,13 @@ pub fn all() -> Vec<Scenario> {
         scaling(1),
         scaling(2),
         scaling(4),
+        Scenario::new(
+            "fairness-2-tenants",
+            "a busy tenant starts 2,000 runs at once; a quiet one then starts 100, one every 50 ms; each run is 3 no-op tasks in sequence",
+            Program::Sequence { n: 3, task: noop() },
+        )
+        .contention(2000, 100, 50)
+        .deadline(1800),
     ]
 }
 
@@ -350,6 +386,46 @@ pub struct ScenarioResult {
     /// Set for a sustained-load scenario.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub throughput: Option<Throughput>,
+    /// Set for a scenario of two tenants sharing the queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fairness: Option<Fairness>,
+}
+
+/// How two tenants sharing a queue fared, from each run's start request to
+/// its result, as the client saw it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Fairness {
+    pub busy: Percentiles,
+    pub quiet: Percentiles,
+    /// The quiet tenant's median over its median when it ran alone at the
+    /// start of the scenario: 1 is no wait at all behind the busy tenant.
+    pub quiet_slowdown: f64,
+    /// From each tenant's task being scheduled to being started.
+    #[serde(default)]
+    pub busy_task_wait: Percentiles,
+    #[serde(default)]
+    pub quiet_task_wait: Percentiles,
+    /// From each tenant's run being started to its first activation.
+    #[serde(default)]
+    pub busy_first_activation: Percentiles,
+    #[serde(default)]
+    pub quiet_first_activation: Percentiles,
+    /// From each tenant's task completing to its run's next task being
+    /// scheduled: the activation in between.
+    #[serde(default)]
+    pub busy_activation_gap: Percentiles,
+    #[serde(default)]
+    pub quiet_activation_gap: Percentiles,
+    /// From each tenant's start request to its run's completion, and from
+    /// its last task's completion to the run's, from the engine's rows.
+    #[serde(default)]
+    pub busy_run: Percentiles,
+    #[serde(default)]
+    pub quiet_run: Percentiles,
+    #[serde(default)]
+    pub busy_last_activation: Percentiles,
+    #[serde(default)]
+    pub quiet_last_activation: Percentiles,
 }
 
 /// What a sustained-load scenario achieved.
@@ -667,8 +743,85 @@ impl Bench {
         let events_sent = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let latencies = Arc::new(std::sync::Mutex::new(Vec::<f64>::new()));
         let started_count = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        match scenario.sustain {
-            None => {
+        let quiet_alone = Arc::new(std::sync::Mutex::new(Vec::<f64>::new()));
+        let busy_latencies = Arc::new(std::sync::Mutex::new(Vec::<f64>::new()));
+        let quiet_latencies = Arc::new(std::sync::Mutex::new(Vec::<f64>::new()));
+        match (scenario.sustain, scenario.contention) {
+            // The quiet tenant alone first, for its idle time; then the
+            // busy tenant's burst, and the quiet tenant's runs one by one
+            // while it drains.
+            (_, Some(contention)) => {
+                // Each tenant on its own connection, as two tenants' clients
+                // are: one connection carries a limited number of calls at
+                // once, so the busy tenant's 2,000 waiting calls would
+                // otherwise hold the quiet tenant's back in the client.
+                let quiet_client = Connection::connect(
+                    ConnectOptions::new(format!("http://{}", self.engine))
+                        .with_max_message_bytes(64 << 20),
+                )
+                .await
+                .map_err(|e| format!("the quiet tenant's client did not connect: {e}"))?
+                .workflow_client();
+                for i in 0..10u64 {
+                    let began = Instant::now();
+                    let end = run_one(
+                        quiet_client.clone(),
+                        format!("{queue}-alone-{i}"),
+                        queue.to_string(),
+                        input.clone(),
+                        None,
+                        Some(QUIET_KEY),
+                        deadline,
+                    )
+                    .await;
+                    if matches!(end, RunEnd::Completed) {
+                        quiet_alone
+                            .lock()
+                            .expect("latencies")
+                            .push(began.elapsed().as_secs_f64() * 1000.0);
+                    }
+                }
+                let timed = |key: &'static str, i: u64, sink: Arc<std::sync::Mutex<Vec<f64>>>| {
+                    let client = if key == QUIET_KEY {
+                        quiet_client.clone()
+                    } else {
+                        client.clone()
+                    };
+                    let input = input.clone();
+                    let queue = queue.to_string();
+                    async move {
+                        let began = Instant::now();
+                        let end = run_one(
+                            client,
+                            format!("{queue}-{key}-{i}"),
+                            queue,
+                            input,
+                            None,
+                            Some(key),
+                            deadline,
+                        )
+                        .await;
+                        if matches!(end, RunEnd::Completed) {
+                            sink.lock()
+                                .expect("latencies")
+                                .push(began.elapsed().as_secs_f64() * 1000.0);
+                        }
+                        vec![end]
+                    }
+                };
+                for i in 0..contention.burst {
+                    runs.push(tokio::spawn(timed(BUSY_KEY, i, busy_latencies.clone())));
+                }
+                for i in 0..contention.trickle {
+                    tokio::time::sleep(Duration::from_millis(contention.trickle_every_ms)).await;
+                    runs.push(tokio::spawn(timed(QUIET_KEY, i, quiet_latencies.clone())));
+                }
+                started_count.store(
+                    contention.burst + contention.trickle,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            }
+            (None, None) => {
                 for i in 0..scenario.runs {
                     let client = client.clone();
                     let input = input.clone();
@@ -677,14 +830,17 @@ impl Bench {
                     let events = (scenario.events_per_run > 0)
                         .then(|| (scenario.event_every_ms, events_sent.clone()));
                     runs.push(tokio::spawn(async move {
-                        vec![run_one(client, workflow_id, queue, input, events, deadline).await]
+                        vec![
+                            run_one(client, workflow_id, queue, input, events, None, deadline)
+                                .await,
+                        ]
                     }));
                 }
                 started_count.store(scenario.runs, std::sync::atomic::Ordering::Relaxed);
             }
             // A closed loop per slot: each starts a run, waits for its end,
             // and starts the next, until the window closes.
-            Some(sustain) => {
+            (Some(sustain), None) => {
                 let window_ends = Instant::now() + Duration::from_secs(sustain.secs);
                 for slot in 0..sustain.concurrency {
                     let client = client.clone();
@@ -705,6 +861,7 @@ impl Bench {
                                 workflow_id,
                                 queue.clone(),
                                 input.clone(),
+                                None,
                                 None,
                                 deadline,
                             )
@@ -813,6 +970,42 @@ impl Bench {
                 schedule_to_start: self.pg.schedule_to_start(queue).await?,
             });
         }
+        if scenario.contention.is_some() {
+            let alone =
+                Percentiles::of(std::mem::take(&mut *quiet_alone.lock().expect("latencies")));
+            let busy = Percentiles::of(std::mem::take(
+                &mut *busy_latencies.lock().expect("latencies"),
+            ));
+            let quiet = Percentiles::of(std::mem::take(
+                &mut *quiet_latencies.lock().expect("latencies"),
+            ));
+            let (busy_task_wait, busy_first_activation) =
+                self.pg.waits_of_key(queue, BUSY_KEY).await?;
+            let (quiet_task_wait, quiet_first_activation) =
+                self.pg.waits_of_key(queue, QUIET_KEY).await?;
+            let (busy_run, busy_last_activation) = self.pg.run_ends_of_key(queue, BUSY_KEY).await?;
+            let (quiet_run, quiet_last_activation) =
+                self.pg.run_ends_of_key(queue, QUIET_KEY).await?;
+            result.fairness = Some(Fairness {
+                busy_run,
+                quiet_run,
+                busy_last_activation,
+                quiet_last_activation,
+                quiet_slowdown: if alone.p50_ms > 0.0 {
+                    quiet.p50_ms / alone.p50_ms
+                } else {
+                    0.0
+                },
+                busy,
+                quiet,
+                busy_task_wait,
+                quiet_task_wait,
+                busy_first_activation,
+                quiet_first_activation,
+                busy_activation_gap: self.pg.activation_gaps_of_key(queue, BUSY_KEY).await?,
+                quiet_activation_gap: self.pg.activation_gaps_of_key(queue, QUIET_KEY).await?,
+            });
+        }
         Ok(())
     }
 }
@@ -829,12 +1022,15 @@ async fn run_one(
     queue: String,
     input: Vec<u8>,
     events: Option<(u64, Arc<std::sync::atomic::AtomicU64>)>,
+    fairness_key: Option<&'static str>,
     deadline: tokio::time::Instant,
 ) -> RunEnd {
-    let handle = match client
-        .start_workflow_raw(&workflow_id, program::WORKFLOW_TYPE, &queue, input)
-        .await
-    {
+    let mut opts =
+        StartWorkflowOpts::new(workflow_id.clone(), program::WORKFLOW_TYPE, &queue, input);
+    if let Some(key) = fairness_key {
+        opts = opts.with_fairness(key, 1.0);
+    }
+    let handle = match client.start_workflow_with_options(opts).await {
         Ok(handle) => handle,
         Err(_) => return RunEnd::Failed,
     };

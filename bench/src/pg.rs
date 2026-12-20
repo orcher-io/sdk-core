@@ -183,6 +183,128 @@ impl Pg {
         })
     }
 
+    /// For the runs of `fairness_key` on `task_queue`: how long their tasks
+    /// waited from scheduled to started, and how long the runs waited from
+    /// their start request to their first activation, from the engine's
+    /// rows.
+    pub async fn waits_of_key(
+        &self,
+        task_queue: &str,
+        fairness_key: &str,
+    ) -> Result<(Percentiles, Percentiles), String> {
+        let percentiles = |row: tokio_postgres::Row| Percentiles {
+            count: row.get::<_, i64>(0).max(0) as u64,
+            p50_ms: row.get(1),
+            p99_ms: row.get(2),
+            max_ms: row.get(3),
+        };
+        let summary = "SELECT COUNT(*)::bigint, \
+                COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms), 0)::float8, \
+                COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY ms), 0)::float8, \
+                COALESCE(MAX(ms), 0)::float8 FROM ";
+        let tasks = self
+            .client
+            .query_one(
+                &format!(
+                    "{summary}(SELECT EXTRACT(EPOCH FROM (started_at - scheduled_at)) * 1000 AS ms \
+                     FROM task_executions \
+                     WHERE task_queue = $1 AND fairness_key = $2 AND started_at IS NOT NULL) t"
+                ),
+                &[&task_queue, &fairness_key],
+            )
+            .await
+            .map_err(|e| format!("could not read the key's task waits: {e}"))?;
+        let first = self
+            .client
+            .query_one(
+                &format!(
+                    "{summary}(SELECT EXTRACT(EPOCH FROM (started_at - submitted_at)) * 1000 AS ms \
+                     FROM workflow_executions \
+                     WHERE task_queue = $1 AND fairness_key = $2 AND started_at IS NOT NULL) t"
+                ),
+                &[&task_queue, &fairness_key],
+            )
+            .await
+            .map_err(|e| format!("could not read the key's first-activation waits: {e}"))?;
+        Ok((percentiles(tasks), percentiles(first)))
+    }
+
+    /// For the runs of `fairness_key` on `task_queue`: from the start
+    /// request to the run's completion, and from its last task's completion
+    /// to the run's, from the engine's rows.
+    pub async fn run_ends_of_key(
+        &self,
+        task_queue: &str,
+        fairness_key: &str,
+    ) -> Result<(Percentiles, Percentiles), String> {
+        let summary = "SELECT COUNT(*)::bigint, \
+                COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms), 0)::float8, \
+                COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY ms), 0)::float8, \
+                COALESCE(MAX(ms), 0)::float8 FROM ";
+        let read = |sql: String| async move {
+            let row = self
+                .client
+                .query_one(&sql, &[&task_queue, &fairness_key])
+                .await
+                .map_err(|e| format!("could not read the key's run ends: {e}"))?;
+            Ok::<_, String>(Percentiles {
+                count: row.get::<_, i64>(0).max(0) as u64,
+                p50_ms: row.get(1),
+                p99_ms: row.get(2),
+                max_ms: row.get(3),
+            })
+        };
+        let whole = read(format!(
+            "{summary}(SELECT EXTRACT(EPOCH FROM (completed_at - submitted_at)) * 1000 AS ms \
+             FROM workflow_executions \
+             WHERE task_queue = $1 AND fairness_key = $2 AND completed_at IS NOT NULL) t"
+        ))
+        .await?;
+        let last = read(format!(
+            "{summary}(SELECT EXTRACT(EPOCH FROM (w.completed_at - \
+                 (SELECT MAX(te.completed_at) FROM task_executions te \
+                  WHERE te.workflow_id = w.id))) * 1000 AS ms \
+             FROM workflow_executions w \
+             WHERE w.task_queue = $1 AND w.fairness_key = $2 AND w.completed_at IS NOT NULL) t \
+             WHERE ms IS NOT NULL"
+        ))
+        .await?;
+        Ok((whole, last))
+    }
+
+    /// For the runs of `fairness_key` on `task_queue`: from each task's
+    /// completion to the run's next task being scheduled, which is the
+    /// activation in between, from its wait for a claim or a fence slot to
+    /// its completion.
+    pub async fn activation_gaps_of_key(
+        &self,
+        task_queue: &str,
+        fairness_key: &str,
+    ) -> Result<Percentiles, String> {
+        let row = self
+            .client
+            .query_one(
+                "SELECT COUNT(*)::bigint, \
+                        COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms), 0)::float8, \
+                        COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY ms), 0)::float8, \
+                        COALESCE(MAX(ms), 0)::float8 \
+                 FROM (SELECT EXTRACT(EPOCH FROM (LEAD(scheduled_at) OVER w - completed_at)) * 1000 AS ms \
+                       FROM task_executions \
+                       WHERE task_queue = $1 AND fairness_key = $2 \
+                       WINDOW w AS (PARTITION BY workflow_id ORDER BY scheduled_at)) t \
+                 WHERE ms IS NOT NULL",
+                &[&task_queue, &fairness_key],
+            )
+            .await
+            .map_err(|e| format!("could not read the key's activation gaps: {e}"))?;
+        Ok(Percentiles {
+            count: row.get::<_, i64>(0).max(0) as u64,
+            p50_ms: row.get(1),
+            p99_ms: row.get(2),
+            max_ms: row.get(3),
+        })
+    }
+
     /// Reads what the engine did since the last reset.
     pub async fn read(&self) -> Result<PgStats, String> {
         tokio::time::sleep(Duration::from_millis(1500)).await;

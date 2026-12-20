@@ -212,6 +212,36 @@ pub fn derive(result: &ScenarioResult) -> BTreeMap<String, f64> {
             t.schedule_to_start.p99_ms,
         );
     }
+    if let Some(f) = &result.fairness {
+        d.insert("busy_p50_ms".into(), f.busy.p50_ms);
+        d.insert("busy_p99_ms".into(), f.busy.p99_ms);
+        d.insert("quiet_p50_ms".into(), f.quiet.p50_ms);
+        d.insert("quiet_p99_ms".into(), f.quiet.p99_ms);
+        d.insert("quiet_slowdown".into(), f.quiet_slowdown);
+        d.insert("busy_task_wait_p50_ms".into(), f.busy_task_wait.p50_ms);
+        d.insert("quiet_task_wait_p50_ms".into(), f.quiet_task_wait.p50_ms);
+        d.insert(
+            "busy_first_activation_p50_ms".into(),
+            f.busy_first_activation.p50_ms,
+        );
+        d.insert(
+            "quiet_first_activation_p50_ms".into(),
+            f.quiet_first_activation.p50_ms,
+        );
+        d.insert(
+            "busy_activation_gap_p50_ms".into(),
+            f.busy_activation_gap.p50_ms,
+        );
+        d.insert(
+            "quiet_activation_gap_p50_ms".into(),
+            f.quiet_activation_gap.p50_ms,
+        );
+        d.insert("quiet_run_p50_ms".into(), f.quiet_run.p50_ms);
+        d.insert(
+            "quiet_last_activation_p50_ms".into(),
+            f.quiet_last_activation.p50_ms,
+        );
+    }
     d.retain(|_, v| v.is_finite());
     d
 }
@@ -313,6 +343,42 @@ pub fn summary(results: &Results) -> String {
                 ("schedule_to_start_p50_ms", "schedule-to-start p50 ms"),
                 ("schedule_to_start_p99_ms", "schedule-to-start p99 ms"),
                 ("pg_blocks_per_activation", "PG blocks/activation"),
+            ],
+        ));
+    }
+    let shared: Vec<&Scenario> = results
+        .scenarios
+        .iter()
+        .filter(|s| s.result.fairness.is_some())
+        .collect();
+    if !shared.is_empty() {
+        out.push_str("\n## Two tenants on one queue\n\n");
+        out.push_str(&table(
+            &shared,
+            &[
+                ("success_rate", "success"),
+                ("busy_p50_ms", "busy p50 ms"),
+                ("busy_p99_ms", "busy p99 ms"),
+                ("quiet_p50_ms", "quiet p50 ms"),
+                ("quiet_p99_ms", "quiet p99 ms"),
+                ("quiet_slowdown", "quiet slowdown"),
+                ("busy_task_wait_p50_ms", "busy task wait p50 ms"),
+                ("quiet_task_wait_p50_ms", "quiet task wait p50 ms"),
+                (
+                    "busy_first_activation_p50_ms",
+                    "busy first activation p50 ms",
+                ),
+                (
+                    "quiet_first_activation_p50_ms",
+                    "quiet first activation p50 ms",
+                ),
+                ("busy_activation_gap_p50_ms", "busy activation gap p50 ms"),
+                ("quiet_activation_gap_p50_ms", "quiet activation gap p50 ms"),
+                ("quiet_run_p50_ms", "quiet run in engine p50 ms"),
+                (
+                    "quiet_last_activation_p50_ms",
+                    "quiet last activation p50 ms",
+                ),
             ],
         ));
     }
