@@ -14,10 +14,17 @@
 //! once the last one has let go of it, so an activation costs what it adds,
 //! not the length of the run's history.
 //!
+//! The journal of a run whose code the language SDK holds between
+//! activations ("live runs") is held too, whatever the budget: dropping it
+//! would cost the run its whole history and a replay on its next activation
+//! while its state is in memory anyway. The SDK holds a bounded number of
+//! runs, so these journals are bounded with them.
+//!
 //! Holding nothing is never wrong, only slower. A run evicted, or never seen
 //! by this process, cannot be joined; its activation is handed back with
 //! `history_missing`, and the engine sends the whole journal next time.
 
+use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 
 use lru::LruCache;
@@ -70,6 +77,9 @@ struct Store {
     runs: LruCache<String, Held>,
     budget: usize,
     used: usize,
+    /// The runs whose code the language SDK holds: their journals are not
+    /// dropped to make room.
+    live: HashSet<String>,
 }
 
 impl RunHistories {
@@ -79,6 +89,7 @@ impl RunHistories {
                 runs: LruCache::unbounded(),
                 budget,
                 used: 0,
+                live: HashSet::new(),
             }),
         }
     }
@@ -143,7 +154,24 @@ impl RunHistories {
 
     /// Drop what is held for `run`, which will not be activated again.
     pub(crate) fn forget(&self, run: &str) {
-        self.inner.lock().take(run);
+        let mut store = self.inner.lock();
+        store.take(run);
+        store.live.remove(run);
+    }
+
+    /// The language SDK holds `run`'s code between activations: its journal
+    /// is kept, not dropped to make room, until [`let_go`](Self::let_go).
+    pub(crate) fn hold(&self, run: &str) {
+        let mut store = self.inner.lock();
+        if store.budget > 0 && !store.live.contains(run) {
+            store.live.insert(run.to_string());
+        }
+    }
+
+    /// The language SDK no longer holds `run`'s code: its journal may be
+    /// dropped to make room again.
+    pub(crate) fn let_go(&self, run: &str) {
+        self.inner.lock().live.remove(run);
     }
 }
 
@@ -160,15 +188,30 @@ impl Store {
     }
 
     /// [`Self::keep`], of `entries` that encode to `bytes`.
+    ///
+    /// Room is made by dropping the least recently used journals of runs the
+    /// SDK does not hold. A held run's journal is kept even past the budget.
     fn keep_measured(&mut self, run: String, entries: Arc<Vec<JournalEntry>>, bytes: usize) {
-        if bytes > self.budget {
+        let live = self.live.contains(&run);
+        if bytes > self.budget && !live {
             return;
         }
         while self.used + bytes > self.budget {
-            match self.runs.pop_lru() {
-                Some((_, evicted)) => self.used -= evicted.bytes,
-                None => break,
-            }
+            // Least recently used first, passing over held runs.
+            let Some(oldest) = self
+                .runs
+                .iter()
+                .rev()
+                .map(|(run, _)| run)
+                .find(|run| !self.live.contains(*run))
+                .cloned()
+            else {
+                break;
+            };
+            self.take(&oldest);
+        }
+        if self.used + bytes > self.budget && !live {
+            return;
         }
         self.used += bytes;
         self.runs.put(run, Held { entries, bytes });
@@ -344,6 +387,54 @@ mod tests {
         none.join(&mut activation("a", 0, one)).unwrap();
         assert_eq!(
             none.join(&mut activation("a", 1, entries(2..=2))),
+            Err(Missing)
+        );
+    }
+
+    /// The journal of a run whose code the SDK holds is not dropped to make
+    /// room, even past the budget; let go of, it is the first to go again.
+    #[test]
+    fn a_held_runs_journal_is_not_dropped_to_make_room() {
+        let one = entries(1..=1);
+        let size = one.iter().map(Message::encoded_len).sum::<usize>();
+        let store = RunHistories::new(size * 2);
+        store.join(&mut activation("held", 0, one.clone())).unwrap();
+        store.hold("held");
+        store.join(&mut activation("a", 0, one.clone())).unwrap();
+        store.join(&mut activation("b", 0, one.clone())).unwrap();
+        store.join(&mut activation("c", 0, one.clone())).unwrap();
+        store.hold("c");
+        // "held" was the least recently used, yet "a" and "b" went instead.
+        assert_eq!(
+            store.join(&mut activation("a", 1, entries(2..=2))),
+            Err(Missing)
+        );
+        // Past the budget: held runs alone fill it, and they all stay.
+        assert!(
+            store
+                .join(&mut activation("held", 1, entries(2..=2)))
+                .unwrap()
+                .extended
+        );
+        assert!(
+            store
+                .join(&mut activation("c", 1, entries(2..=2)))
+                .unwrap()
+                .extended
+        );
+        // A run not held finds no room, and is not kept.
+        store.join(&mut activation("d", 0, one.clone())).unwrap();
+        assert_eq!(
+            store.join(&mut activation("d", 1, entries(2..=2))),
+            Err(Missing)
+        );
+
+        // Let go of, a run's journal goes to make room again.
+        store.let_go("held");
+        store.let_go("c");
+        store.join(&mut activation("e", 0, one.clone())).unwrap();
+        assert_eq!(
+            store.join(&mut activation("held", 2, entries(3..=3))),
             Err(Missing)
         );
     }
