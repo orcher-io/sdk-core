@@ -89,6 +89,19 @@ impl EncodedHost {
         self.host.release_run(run_id);
     }
 
+    /// The language runtime's latest report of how loaded it is, an encoded
+    /// `orcher.kernel.v1.Pressure`; see
+    /// [`Host::report_pressure`](crate::Host::report_pressure).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Protocol`](crate::Error::Protocol) for bytes that are not a
+    /// `Pressure`.
+    pub fn report_pressure(&self, pressure: &[u8]) -> Result<()> {
+        self.host.report_pressure(wire::pressure(pressure)?);
+        Ok(())
+    }
+
     /// The next task to run, once there is one: an encoded
     /// `orcher.host.v1.TaskAssignment`. `None` once the worker has stopped
     /// and every task it took has been handed over, and at once for a worker

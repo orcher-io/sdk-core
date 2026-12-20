@@ -149,6 +149,10 @@ pub struct TaskDriverConfig {
     /// one: each credit then takes the driver's weight in units of it. `None`
     /// (the default) limits the driver by its own concurrency alone.
     pub(crate) budget_share: Option<crate::worker::governor::BudgetShare>,
+    /// The worker's pressure gate, when it has one: while it is closed the
+    /// driver's pollers claim no new work. `None` (the default): load never
+    /// holds the driver back.
+    pub(crate) pressure: Option<crate::worker::governor::PressureGate>,
     /// Where this driver's calls to the engine are recorded: the worker's
     /// wire measurements, shared with its other drivers. A driver has
     /// measurements of its own unless given these.
@@ -178,6 +182,7 @@ impl std::fmt::Debug for TaskDriverConfig {
             max_message_bytes,
             payload_seal,
             budget_share,
+            pressure,
             wire: _,
         } = self;
         f.debug_struct("TaskDriverConfig")
@@ -199,6 +204,7 @@ impl std::fmt::Debug for TaskDriverConfig {
             .field("max_message_bytes", max_message_bytes)
             .field("payload_seal", payload_seal)
             .field("budget_share", budget_share)
+            .field("pressure", pressure)
             .finish()
     }
 }
@@ -224,6 +230,7 @@ impl Default for TaskDriverConfig {
             max_message_bytes: crate::transport::limits::default_max_message_bytes(),
             payload_seal: None,
             budget_share: None,
+            pressure: None,
             wire: crate::observability::WireMetrics::new(),
         }
     }
@@ -438,10 +445,13 @@ impl TaskDriver {
             std::sync::Arc::new(crate::worker::poll::scaler::PollerScaler::new(poller_count));
         // One credit per task the driver can run: its pollers, the session
         // pollers among them, claim no more than that.
-        let credits = Arc::new(Credits::sharing(
-            config.max_concurrent_executions,
-            config.budget_share.clone(),
-        ));
+        let credits = Arc::new(
+            Credits::sharing(
+                config.max_concurrent_executions,
+                config.budget_share.clone(),
+            )
+            .gated(config.pressure.clone()),
+        );
         tracing::info!(
             poller_count = poller_count,
             namespace = %config.namespace,

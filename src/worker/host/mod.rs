@@ -48,6 +48,7 @@ use tokio::task::JoinHandle;
 pub use actors::{ActorHandler, StateScope, StateValue};
 pub use config::{HostConfig, WorkBudget};
 pub use encoded::EncodedHost;
+pub use governor::{LanguagePressure, PressureLimits};
 
 /// How long a driver has to stop past the shutdown grace and the release
 /// margin, before it is aborted.
@@ -116,6 +117,9 @@ struct Inner {
     workflows: Option<workflows::Workflows>,
     actors: Option<actors::Actors>,
     stops: Mutex<Stops>,
+    /// Whether the worker claims new work, by how loaded it is; `None` with
+    /// no [`PressureLimits`](crate::PressureLimits) set.
+    pressure: Option<governor::PressureGate>,
 }
 
 /// Each driver's share of the worker's budget.
@@ -225,12 +229,23 @@ impl Host {
             }
         });
 
+        // Whether the drivers claim new work, by how loaded the worker is,
+        // when a limit is set: one gate for all of them, watched from here.
+        let pressure = config
+            .pressure_limits
+            .any()
+            .then(|| governor::PressureGate::new(config.pressure_limits));
+        if let Some(gate) = &pressure {
+            gate.watch();
+        }
+
         let mut eager_tasks = None;
         let tasks = if needed.tasks {
             let (driver, work, results, queue_changes) = TaskDriver::new({
                 let mut driver_config = config.task_driver();
                 driver_config.wire = Arc::clone(&wire);
                 driver_config.budget_share = shares.as_ref().map(|shares| shares.task.clone());
+                driver_config.pressure = pressure.clone();
                 driver_config
             })
             .await?;
@@ -264,6 +279,7 @@ impl Host {
                 let mut driver_config = config.workflow_driver();
                 driver_config.wire = Arc::clone(&wire);
                 driver_config.budget_share = shares.as_ref().map(|shares| shares.workflow.clone());
+                driver_config.pressure = pressure.clone();
                 driver_config
             })
             .await?;
@@ -315,6 +331,7 @@ impl Host {
                 let mut driver_config = config.actor_driver(Some(registration_id));
                 driver_config.wire = Arc::clone(&wire);
                 driver_config.budget_share = shares.as_ref().map(|shares| shares.actor.clone());
+                driver_config.pressure = pressure.clone();
                 driver_config
             })
             .await?;
@@ -370,6 +387,7 @@ impl Host {
                 workflows,
                 actors,
                 stops: Mutex::new(stops),
+                pressure,
             }),
         })
     }
@@ -379,6 +397,19 @@ impl Host {
     /// language SDK, to report as it likes.
     pub fn wire_metrics(&self) -> WireMetricsSnapshot {
         self.inner.wire.snapshot()
+    }
+
+    /// The language runtime's latest report of how loaded it is, for the
+    /// pressure gate (`governor`): with
+    /// [`PressureLimits::max_loop_delay`](crate::PressureLimits::max_loop_delay)
+    /// or [`max_queue_depth`](crate::PressureLimits::max_queue_depth) set, the
+    /// worker claims no new work while a report is over one. Report every
+    /// second or so: a report counts for ten seconds. Does nothing when
+    /// neither is set.
+    pub fn report_pressure(&self, pressure: LanguagePressure) {
+        if let Some(gate) = &self.inner.pressure {
+            gate.report_language(pressure);
+        }
     }
 
     /// The worker's configuration.

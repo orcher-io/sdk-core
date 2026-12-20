@@ -86,7 +86,7 @@ work.complete_actor_operation(&ActorResult bytes).await?        // value | Failu
 host.get_actor_state(&scope, key) / set_actor_state(…, expected_version) / delete_actor_state / actor_state_keys
                                                                 // on the host's channel, with the worker's credentials
 
-host.report_pressure(Pressure { loop_delay_ms, queue_depth })   // the language's signal for the governor (#39)
+work.report_pressure(&Pressure bytes)?                          // { loop_delay_ms, queue_depth }: the language's signal for the pressure gate
 host.metrics() -> WorkerMetrics
 
 host.shutdown().await                                           // §6; the grace is HostConfig::shutdown_grace
@@ -94,6 +94,7 @@ host.shutdown().await                                           // §6; the grac
 
 - Sessions are the host's: the built-in create/complete session tasks are handled inside the host, never surfaced to the language; a task on a session queue reaches the language like any other task. A creation waits for a slot up to its creation timeout (less a margin, then fails with type `ResourceExhausted`); a session ends on its completion, its execution timeout, or the worker stopping; its queue is polled from its creation to its end. The wire stays the one the SDKs' workflow code already speaks (`SessionInfo` JSON with `state: "Open"`, which the Rust SDK decodes strictly and the others ignore). Two session options are accepted but not enforced, because nothing can enforce them yet: `heartbeat_interval` (the engine has no session liveness to report to) and `max_concurrent_tasks` (all of a worker's sessions share one queue).
 - Actors are registered by the host from `Registrations::with_actor_handlers` (each operation exclusive or shared), before the actor driver polls; an actor type with no operation is refused at start. When the actor service asks for the handlers again, the host registers them again and the driver's heartbeats name the new registration. Every actor-service call (registration, polls, completions, heartbeats, state) carries the worker's TLS, API key and organization.
+- Pressure (#39): with `HostConfig::with_pressure_limits` set, the host stops claiming new work while the worker is over a limit: the process's CPU share or resident memory, which core samples every second, or the language runtime's event-loop delay or queue depth, which the SDK reports (about once a second; a report counts for ten). Work in hand, its results and heartbeats go on; claiming resumes once every signal is under 80% of its limit. No limit is set by default. Pressure only decides whether to claim more, never how a run or task goes.
 - Errors cross with core's `ErrorCode` (#61), never as text the language parses.
 - `next_*` returning `None` is the only end-of-work signal; there is no 30-second empty wake-up (the bindings cancel a pending pull instead).
 
