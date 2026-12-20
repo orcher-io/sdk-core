@@ -444,6 +444,11 @@ pub struct StartChildWorkflowCommand {
     /// How the child is retried when it fails. `None`: it is not retried.
     #[serde(default)]
     pub retry_policy: Option<WorkflowRetryPolicy>,
+
+    /// Dispatch priority of the child run; higher first. 0, the default:
+    /// its parent's.
+    #[serde(default)]
+    pub priority: u32,
 }
 
 /// What happens to a child workflow when its parent closes.
