@@ -173,6 +173,14 @@ pub struct HostConfig {
     /// happened elsewhere since its last activation here. 0 (the default):
     /// the SDK holds none, and every activation is a full one.
     pub max_live_runs: usize,
+    /// The language SDK runs verify activations
+    /// (`RunActivation.mode`, `docs/workflow-versioning.md`): it runs
+    /// nothing the run's history does not answer. With a
+    /// [`version_id`](Self::version_id), the worker then takes part in
+    /// release checks of its release: it replays open runs of other
+    /// releases and reports whether its code can take them over. `false`
+    /// (the default): it is sent no verify activations.
+    pub verify_activations: bool,
 }
 
 impl HostConfig {
@@ -201,6 +209,7 @@ impl HostConfig {
             supported_step_ids: Vec::new(),
             work_budget: None,
             max_live_runs: 0,
+            verify_activations: false,
         }
     }
 
@@ -325,6 +334,15 @@ impl HostConfig {
         self
     }
 
+    /// Says the language SDK runs verify activations; see
+    /// [`verify_activations`](Self::verify_activations). Set only by an SDK
+    /// that, for an activation in verify mode, runs no closure whose value
+    /// the history does not record.
+    pub fn with_verify_activations(mut self) -> Self {
+        self.verify_activations = true;
+        self
+    }
+
     /// The workflow driver's configuration.
     pub(crate) fn workflow_driver(&self) -> WorkflowDriverConfig {
         WorkflowDriverConfig {
@@ -343,6 +361,7 @@ impl HostConfig {
             version_id: self.version_id.clone(),
             protocol_version: self.protocol_version,
             supported_step_ids: self.supported_step_ids.clone(),
+            verify_activations: self.verify_activations,
             max_message_bytes: self.connection.max_message_bytes,
             payload_seal: self.connection.payload_seal.clone(),
             ..WorkflowDriverConfig::default()

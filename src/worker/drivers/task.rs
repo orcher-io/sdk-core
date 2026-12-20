@@ -461,6 +461,7 @@ impl TaskDriver {
                 version_id: config.version_id.clone(),
                 // Task polls carry no runs to bind.
                 supported_step_ids: Vec::new(),
+                verify_activations: false,
                 auto_heartbeat: config.auto_heartbeat,
                 tls_config: config.tls_config.clone(),
                 connect_timeout: config.connect_timeout,
@@ -1053,6 +1054,7 @@ async fn session_poller(
         version_id: config.version_id.clone(),
         // Task polls carry no runs to bind.
         supported_step_ids: Vec::new(),
+        verify_activations: false,
         auto_heartbeat: config.auto_heartbeat,
         tls_config: config.tls_config.clone(),
         connect_timeout: config.connect_timeout,

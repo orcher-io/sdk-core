@@ -19,6 +19,9 @@ use crate::worker::poll::completion::{
     activation_token, Caller, Completer, CompletionRetryConfig, EagerTasks, Report,
 };
 use crate::worker::poll::polling::{PollerConfig, WorkflowExecutionPoller, WorkflowExecutionTask};
+use orcher_proto::orcher::v1::{
+    replay_verdict, ReplayClean, ReplayDiverged, ReplayFailed, ReplayVerdict,
+};
 
 use super::task::EagerTaskInjector;
 use super::{announce_shutdown, ShutdownHandle};
@@ -114,6 +117,11 @@ pub struct WorkflowDriverConfig {
     /// poll; see [`HostConfig::supported_step_ids`](crate::HostConfig::supported_step_ids).
     /// Empty (the default) reports none.
     pub supported_step_ids: Vec<crate::types::StepIdScheme>,
+    /// The language SDK runs verify activations, so the driver asks for them
+    /// on its polls when it declares a [`version_id`](Self::version_id); see
+    /// [`HostConfig::verify_activations`](crate::HostConfig::verify_activations).
+    /// Default: `false`.
+    pub verify_activations: bool,
     /// How much of the journals of the runs it activates this worker process
     /// keeps between activations, in encoded bytes, so the engine can send
     /// only a run's new entries; the least recently used run is dropped
@@ -159,6 +167,7 @@ impl std::fmt::Debug for WorkflowDriverConfig {
             non_determinism_retry_max,
             protocol_version,
             supported_step_ids,
+            verify_activations,
             history_cache_bytes,
             payload_seal,
             budget_share,
@@ -183,6 +192,7 @@ impl std::fmt::Debug for WorkflowDriverConfig {
             .field("non_determinism_retry_max", non_determinism_retry_max)
             .field("protocol_version", protocol_version)
             .field("supported_step_ids", supported_step_ids)
+            .field("verify_activations", verify_activations)
             .field("history_cache_bytes", history_cache_bytes)
             .field("payload_seal", payload_seal)
             .field("budget_share", budget_share)
@@ -211,6 +221,7 @@ impl Default for WorkflowDriverConfig {
             non_determinism_retry_max: Duration::from_secs(60),
             protocol_version: crate::WORKER_PROTOCOL_VERSION,
             supported_step_ids: Vec::new(),
+            verify_activations: false,
             history_cache_bytes: crate::wire::history::DEFAULT_HISTORY_CACHE_BYTES,
             payload_seal: None,
             budget_share: None,
@@ -299,6 +310,15 @@ pub struct WorkflowWorkResult {
 
     /// The execution result: commands or an error.
     pub result: Result<ExecutionResult>,
+
+    /// The patch ids whose `patched` call answered false: the old branches
+    /// the run's code took. Reported in a verify activation's verdict.
+    pub old_branch_patches: Vec<String>,
+
+    /// Set when the activation was a verify activation (a release check's):
+    /// its verify token. Its answer is reported as a verdict, and nothing of
+    /// it is applied to the run.
+    pub verify_token: Option<String>,
 }
 
 /// Whether `command` ends its run: it completes, fails or cancels the
@@ -321,6 +341,7 @@ fn leftover(task: WorkflowExecutionTask) -> Leftover {
         run_id: task.execution.run_id,
         retried: false,
         history_missing: false,
+        verify: task.verify_token.is_some(),
     }
 }
 
@@ -354,6 +375,105 @@ const INDEXED_RUNS: usize = 10_000;
 fn non_determinism_backoff(initial: Duration, max: Duration, attempt: u32) -> Duration {
     let doublings = attempt.saturating_sub(1).min(16);
     initial.saturating_mul(1 << doublings).min(max)
+}
+
+/// Where the driver keeps what an activation's journal recorded: under its
+/// run, which the engine claims for one activation at a time, or, for a verify
+/// activation, which claims nothing, under its verify token.
+fn recorded_key(run_id: &str, verify_token: Option<&str>) -> String {
+    match verify_token {
+        Some(token) => format!("verify\u{0}{token}"),
+        None => run_id.to_string(),
+    }
+}
+
+/// A verdict for a replay that could not be judged.
+fn failed_verdict(message: String) -> ReplayVerdict {
+    ReplayVerdict {
+        outcome: Some(replay_verdict::Outcome::Failed(ReplayFailed {
+            message,
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
+/// The verdict on a verify activation, from the language's answer and the
+/// steps its journal recorded: whether the code replays the run's history.
+fn verdict_of(
+    result: Result<ExecutionResult>,
+    steps: Option<&JournalSteps>,
+    old_branch_patches: Vec<String>,
+) -> ReplayVerdict {
+    let diverged = |violation: &crate::DeterminismViolation| ReplayVerdict {
+        outcome: Some(replay_verdict::Outcome::Diverged(ReplayDiverged {
+            kind: match violation.difference {
+                Some(difference) => difference.to_string(),
+                None => match violation.kind {
+                    crate::state::replayer::ViolationKind::Journal => "journal".to_string(),
+                    _ => "non-determinism".to_string(),
+                },
+            },
+            step_id: violation.step_id.clone().unwrap_or_default(),
+            entry_id: violation.event_id,
+            description: violation.description.clone(),
+            expected: violation.expected.clone().unwrap_or_default(),
+            actual: violation.actual.clone().unwrap_or_default(),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let reported = |kind: &str, description: String| ReplayVerdict {
+        outcome: Some(replay_verdict::Outcome::Diverged(ReplayDiverged {
+            kind: kind.to_string(),
+            description,
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let result = match result {
+        Ok(result) => result,
+        Err(Error::DeterminismViolation { reason }) => {
+            return reported("non-determinism", reason);
+        }
+        Err(Error::Protocol(reason)) => {
+            return failed_verdict(format!("The worker could not replay the run: {reason}"));
+        }
+        Err(e) => return failed_verdict(e.to_string()),
+    };
+    // Code that replays its history and waits with nothing new to issue
+    // answers no commands, which no ordinary answer may.
+    let waits = result.successful && result.commands.is_empty();
+    if let Err(e) =
+        validate_execution_result(&result).or_else(|e| if waits { Ok(()) } else { Err(e) })
+    {
+        return failed_verdict(format!("Invalid execution result: {e}"));
+    }
+    if let Some(violation) =
+        steps.and_then(|steps| steps.check_activation(&result).into_iter().next())
+    {
+        return diverged(&violation);
+    }
+    if !result.successful {
+        let message = result
+            .error
+            .as_ref()
+            .map(|e| e.message.clone())
+            .unwrap_or_else(|| "Unknown error".to_string());
+        if let Some(ExecutionErrorType::NonDeterminism) =
+            result.error.as_ref().map(|e| e.error_type)
+        {
+            return reported("non-determinism", message);
+        }
+        return failed_verdict(format!("The workflow code failed: {message}"));
+    }
+    ReplayVerdict {
+        outcome: Some(replay_verdict::Outcome::Replays(ReplayClean {
+            old_branch_patches,
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
 }
 
 /// A pause, for a log line: whole seconds, or milliseconds under one.
@@ -489,6 +609,7 @@ impl WorkflowDriver {
                 api_key: config.api_key.clone(),
                 version_id: config.version_id.clone(),
                 supported_step_ids: config.supported_step_ids.clone(),
+                verify_activations: config.verify_activations,
                 auto_heartbeat: false,
                 tls_config: config.tls_config.clone(),
                 connect_timeout: config.connect_timeout,
@@ -691,7 +812,7 @@ impl WorkflowDriver {
                 let reported = match &report {
                     Report::Complete { commands, .. } => Some((commands.len(), false)),
                     Report::Fail { .. } => Some((0, true)),
-                    Report::Release(_) | Report::Retry { .. } => None,
+                    Report::Release(_) | Report::Retry { .. } | Report::Verdict { .. } => None,
                 };
                 let token = report.token().to_vec();
                 completer.send(report).await;
@@ -954,6 +1075,25 @@ impl WorkflowDriver {
             run_id: run_id.clone(),
         };
         let token = activation_token(task.task_token.clone(), stream_entry_id.as_deref());
+        let verify_token = task.verify_token.clone();
+        // A verify activation's journal that cannot be replayed is its
+        // verdict: nothing is reported to the run.
+        let unreplayable = |message: String| match &verify_token {
+            Some(verify) => Report::Verdict {
+                workflow_id: workflow_id.clone(),
+                run_id: run_id.clone(),
+                token: verify.clone(),
+                verdict: failed_verdict(message),
+            },
+            None => Report::Fail {
+                workflow_id: workflow_id.clone(),
+                run_id: run_id.clone(),
+                token: token.clone(),
+                message,
+                failure_type: "WorkflowExecutionError".to_string(),
+                non_retryable: false,
+            },
+        };
 
         // A journal that extends the one this driver read at the run's last
         // activation is read from where that one ended.
@@ -974,14 +1114,7 @@ impl WorkflowDriver {
                         error = %e,
                         "Replay validation failed"
                     );
-                    return Some(Report::Fail {
-                        workflow_id,
-                        run_id,
-                        token,
-                        message: format!("Replay validation failed: {}", e),
-                        failure_type: "WorkflowExecutionError".to_string(),
-                        non_retryable: false,
-                    });
+                    return Some(unreplayable(format!("Replay validation failed: {}", e)));
                 }
             }
         };
@@ -992,17 +1125,10 @@ impl WorkflowDriver {
                 violations = replay_result.violations.len(),
                 "Replay failed with determinism violations"
             );
-            return Some(Report::Fail {
-                workflow_id,
-                run_id,
-                token,
-                message: format!(
-                    "Workflow determinism violation: {} violation(s) detected",
-                    replay_result.violations.len()
-                ),
-                failure_type: "WorkflowExecutionError".to_string(),
-                non_retryable: false,
-            });
+            return Some(unreplayable(format!(
+                "Workflow determinism violation: {} violation(s) detected",
+                replay_result.violations.len()
+            )));
         }
 
         // The language SDK dropped its work receiver after the room was
@@ -1023,27 +1149,31 @@ impl WorkflowDriver {
         // What the journal recorded, to check the commands that come back
         // against. The engine claims a run for one activation at a time, so
         // the run names it; one never answered is replaced by the run's next.
+        let key = recorded_key(&run_id, verify_token.as_deref());
         self.journal_steps
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(
-                run_id.clone(),
+                key.clone(),
                 Recorded {
                     workflow_type: workflow_type.clone(),
-                    steps: self.replay_config.verify_commands.then(|| {
-                        match indexed.and_then(|indexed| indexed.steps) {
+                    // A verify activation's answer is always checked: the
+                    // check is its verdict.
+                    steps: (self.replay_config.verify_commands || verify_token.is_some()).then(
+                        || match indexed.and_then(|indexed| indexed.steps) {
                             Some(mut steps) => {
                                 steps.extend(&task.journal[read_from..]);
                                 steps
                             }
                             None => JournalSteps::from_journal(&task.journal),
-                        }
-                    }),
+                        },
+                    ),
                     entries: task.journal.len(),
                 },
             );
 
-        let step_results = Some(StepResults {
+        // Nothing of a verify activation is recorded ahead of its answer.
+        let step_results = verify_token.is_none().then(|| StepResults {
             renewals: self.renewals.clone(),
             token: token.clone(),
         });
@@ -1057,7 +1187,7 @@ impl WorkflowDriver {
             self.journal_steps
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&run_id);
+                .remove(&key);
             // The receiver was dropped between the check above and this send.
             // The activation is lost with the channel, so it stays claimed
             // until the engine's claim timeout hands it out again.
@@ -1086,6 +1216,20 @@ impl WorkflowDriver {
         let run_id = result.run_id;
         let stream_entry_id = result.stream_entry_id.unwrap_or_default();
         let token = activation_token(result.task_token, Some(&stream_entry_id));
+        if let Some(verify_token) = result.verify_token {
+            let steps = self
+                .journal_steps
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&recorded_key(&run_id, Some(&verify_token)))
+                .and_then(|recorded| recorded.steps);
+            return Report::Verdict {
+                workflow_id,
+                run_id,
+                token: verify_token,
+                verdict: verdict_of(result.result, steps.as_ref(), result.old_branch_patches),
+            };
+        }
         let recorded = self
             .journal_steps
             .lock()
@@ -1117,6 +1261,7 @@ impl WorkflowDriver {
                     token: token.clone(),
                     retried: true,
                     history_missing: false,
+                    verify: false,
                 },
                 workflow_type,
                 found,
@@ -1142,6 +1287,7 @@ impl WorkflowDriver {
                     token: token.clone(),
                     retried: false,
                     history_missing: false,
+                    verify: false,
                 });
             }
             Err(e) => {
@@ -1341,6 +1487,8 @@ mod tests {
     async fn a_protocol_error_releases_the_activation() {
         let driver = idle_driver().await;
         let report = driver.report_for(WorkflowWorkResult {
+            old_branch_patches: Vec::new(),
+            verify_token: None,
             workflow_id: "order-7".into(),
             client_workflow_id: "order-7".into(),
             run_id: "run-1".into(),
@@ -1371,6 +1519,8 @@ mod tests {
                 ..Default::default()
             };
             let report = driver.report_for(WorkflowWorkResult {
+                old_branch_patches: Vec::new(),
+                verify_token: None,
                 workflow_id: "order-7".into(),
                 client_workflow_id: "order-7".into(),
                 run_id: "run-1".into(),
@@ -1466,6 +1616,56 @@ mod tests {
         assert_eq!(config.task_queue, "default");
         assert_eq!(config.max_concurrent_executions, 100);
         assert_eq!(config.poller_count, 4);
+    }
+
+    /// A verify activation's verdict: the code replays the history, with the
+    /// patches that kept their old branch; or it could not be judged, because
+    /// the code failed, or the worker could not run it.
+    #[test]
+    fn a_verify_answer_becomes_its_verdict() {
+        use crate::protocol::ExecutionError;
+        let replays = verdict_of(
+            Ok(ExecutionResult::success("run-1".into(), vec![])),
+            None,
+            vec!["fraud-check".into()],
+        );
+        assert_eq!(
+            replays.outcome,
+            Some(replay_verdict::Outcome::Replays(ReplayClean {
+                old_branch_patches: vec!["fraud-check".into()],
+                ..Default::default()
+            }))
+        );
+
+        let failed = |result| match verdict_of(result, None, vec![]).outcome {
+            Some(replay_verdict::Outcome::Failed(failed)) => failed.message,
+            other => panic!("{other:?}"),
+        };
+        let raised = ExecutionResult::failed(
+            "run-1".into(),
+            ExecutionError {
+                message: "boom".into(),
+                error_type: ExecutionErrorType::WorkflowCode,
+                details: None,
+                retryable: true,
+            },
+        );
+        assert_eq!(failed(Ok(raised)), "The workflow code failed: boom");
+        assert!(failed(Err(Error::Protocol("no such type".into()))).contains("no such type"));
+
+        let diverged = verdict_of(
+            Ok(ExecutionResult::failed(
+                "run-1".into(),
+                ExecutionError::non_determinism("changed".into(), None),
+            )),
+            None,
+            vec![],
+        );
+        let Some(replay_verdict::Outcome::Diverged(diverged)) = diverged.outcome else {
+            panic!("{diverged:?}");
+        };
+        assert_eq!(diverged.kind, "non-determinism");
+        assert_eq!(diverged.description, "changed");
     }
 
     /// A run found non-deterministic again and again is tried at a pace
