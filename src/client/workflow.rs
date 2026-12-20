@@ -77,6 +77,14 @@ pub struct StartWorkflowOpts {
     /// they set their own. An engine that does not order by priority
     /// ignores it.
     pub priority: u32,
+    /// The key the run's work is shared out by among keys competing for the
+    /// same workers; empty for the run's organization. While keys compete,
+    /// each gets work handed out within the caps its namespace sets, scaled
+    /// by its weight. Its tasks and child workflows take it unless they set
+    /// their own. At most 255 bytes.
+    pub fairness_key: String,
+    /// The key's weight, above 0 and at most 1000; 0 for 1.
+    pub fairness_weight: f32,
 }
 
 impl StartWorkflowOpts {
@@ -138,6 +146,13 @@ impl StartWorkflowOpts {
     /// Sets the run's dispatch priority; higher first.
     pub fn with_priority(mut self, priority: u32) -> Self {
         self.priority = priority;
+        self
+    }
+
+    /// Sets the key the run's work is shared out by, and its weight.
+    pub fn with_fairness(mut self, key: impl Into<String>, weight: f32) -> Self {
+        self.fairness_key = key.into();
+        self.fairness_weight = weight;
         self
     }
 }
