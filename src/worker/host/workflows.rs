@@ -152,6 +152,7 @@ impl Workflows {
                 .unwrap_or_else(|e| e.into_inner())
                 .runs
                 .pop(run_id);
+            let_go_of_journal(run_id);
         }
     }
 
@@ -189,10 +190,12 @@ impl Workflows {
             // one whose last outcome may move is not resumed after it.
             _ => {
                 live.runs.pop(run_id);
+                let_go_of_journal(run_id);
                 return;
             }
         };
-        live.runs.put(
+        hold_journal(run_id);
+        let dropped = live.runs.push(
             run_id.to_string(),
             LiveRun {
                 last,
@@ -200,6 +203,9 @@ impl Workflows {
                 resolved,
             },
         );
+        if let Some((dropped, _)) = dropped.filter(|(dropped, _)| dropped != run_id) {
+            let_go_of_journal(&dropped);
+        }
     }
 
     /// The next activation, once there is one; `None` once the driver has
@@ -476,6 +482,21 @@ impl Workflows {
         self.held
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// The language SDK holds `run_id`'s code: the process keeps its journal,
+/// so its next activation can carry only the new entries.
+fn hold_journal(run_id: &str) {
+    if let Some(histories) = crate::wire::history::RunHistories::of_process_if_any() {
+        histories.hold(run_id);
+    }
+}
+
+/// The language SDK no longer holds `run_id`'s code.
+fn let_go_of_journal(run_id: &str) {
+    if let Some(histories) = crate::wire::history::RunHistories::of_process_if_any() {
+        histories.let_go(run_id);
     }
 }
 
