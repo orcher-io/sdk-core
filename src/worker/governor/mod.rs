@@ -23,16 +23,21 @@
 //!   driver's weight in units of it, so the drivers' own limits become
 //!   ceilings within one budget for the whole worker.
 //!
-//! This is where the worker's resource model is meant to grow: pressure
-//! signals (process CPU and memory, and a signal from the language runtime)
-//! feeding admission.
+//! - [`PressureGate`]: whether the worker claims new work at all, by how
+//!   loaded it is: the process's CPU and memory, and the language runtime's
+//!   own signal ([`LanguagePressure`]), each under a limit of
+//!   [`PressureLimits`]. While one is over, no driver's pollers take a
+//!   credit; work in hand goes on.
 
 mod budget;
 mod credits;
 mod in_flight;
+mod pressure;
 mod shared;
 
 pub(crate) use budget::{SlotBudget, SlotPermit};
 pub(crate) use credits::{Credit, Credits};
 pub(crate) use in_flight::InFlight;
+pub(crate) use pressure::PressureGate;
+pub use pressure::{LanguagePressure, PressureLimits};
 pub(crate) use shared::{fit, BudgetShare, Polls, SharedBudget};

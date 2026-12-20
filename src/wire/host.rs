@@ -3,7 +3,7 @@
 
 use crate::error::{Error, Result};
 use crate::proto::host::v1::{ActorResult, TaskHeartbeat, TaskOutcome};
-use crate::proto::kernel::v1::RunActivationResult;
+use crate::proto::kernel::v1::{Pressure, RunActivationResult};
 use crate::proto::prost::Message;
 use orcher_proto::orcher::v1::PollWorkflowExecutionResponse;
 
@@ -29,6 +29,15 @@ pub(crate) fn task_outcome(bytes: &[u8]) -> Result<TaskOutcome> {
 /// An encoded `orcher.host.v1.TaskHeartbeat`.
 pub(crate) fn task_heartbeat(bytes: &[u8]) -> Result<TaskHeartbeat> {
     decode(bytes, "TaskHeartbeat")
+}
+
+/// An encoded `orcher.kernel.v1.Pressure`, as the language reports it.
+pub(crate) fn pressure(bytes: &[u8]) -> Result<crate::LanguagePressure> {
+    let pressure: Pressure = decode(bytes, "Pressure")?;
+    Ok(crate::LanguagePressure::new(
+        std::time::Duration::from_millis(u64::from(pressure.loop_delay_ms)),
+        pressure.queue_depth,
+    ))
 }
 
 /// An encoded `orcher.host.v1.ActorResult`.

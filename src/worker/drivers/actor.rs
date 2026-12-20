@@ -110,6 +110,10 @@ pub struct ActorDriverConfig {
     /// one: each credit then takes the driver's weight in units of it. `None`
     /// (the default) limits the driver by its own concurrency alone.
     pub(crate) budget_share: Option<crate::worker::governor::BudgetShare>,
+    /// The worker's pressure gate, when it has one: while it is closed the
+    /// driver's pollers claim no new work. `None` (the default): load never
+    /// holds the driver back.
+    pub(crate) pressure: Option<crate::worker::governor::PressureGate>,
 }
 
 // Written by hand so the secret is never printed; destructured so that a new
@@ -135,6 +139,7 @@ impl std::fmt::Debug for ActorDriverConfig {
             payload_seal,
             wire: _,
             budget_share,
+            pressure,
         } = self;
         f.debug_struct("ActorDriverConfig")
             .field("server_url", server_url)
@@ -154,6 +159,7 @@ impl std::fmt::Debug for ActorDriverConfig {
             .field("max_message_bytes", max_message_bytes)
             .field("payload_seal", payload_seal)
             .field("budget_share", budget_share)
+            .field("pressure", pressure)
             .finish()
     }
 }
@@ -179,6 +185,7 @@ impl Default for ActorDriverConfig {
             payload_seal: None,
             wire: crate::observability::WireMetrics::new(),
             budget_share: None,
+            pressure: None,
         }
     }
 }
@@ -302,10 +309,13 @@ impl ActorDriver {
             std::sync::Arc::new(crate::worker::poll::scaler::PollerScaler::new(poller_count));
         // One credit per operation the driver can run: its pollers claim no
         // more than that.
-        let credits = Arc::new(Credits::sharing(
-            config.max_concurrent_executions,
-            config.budget_share.clone(),
-        ));
+        let credits = Arc::new(
+            Credits::sharing(
+                config.max_concurrent_executions,
+                config.budget_share.clone(),
+            )
+            .gated(config.pressure.clone()),
+        );
         tracing::info!(
             poller_count = poller_count,
             namespace = %config.namespace,
