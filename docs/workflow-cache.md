@@ -135,7 +135,11 @@ waits no longer than the first turn left. The other runs wait in the
 engine's queue instead of being sent to this worker and replayed whole on
 every step, which made a run's cost grow with the square of its length
 (orcher#208). Once a turn ends, the driver polls for any run, and the engine
-hands it the one that has waited longest. Replay then costs about a tenth of
+hands it the one that has waited longest. A run not held whose journal is
+still short is let through all along (`HeldRuns.or_journal_up_to`): as many
+entries as replay for about what a held run's step costs, learned from the
+activations answered. Free slots then stay busy, and a new run starts at once
+instead of waiting for a place. Replay then costs about a tenth of
 a place's time at most, however long the histories grow, and a run waits
 for a place for about (active runs / places) turns at most. An engine from
 before the field ignores it: its runs replay as before.

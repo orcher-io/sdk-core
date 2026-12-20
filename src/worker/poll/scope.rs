@@ -6,7 +6,9 @@
 //! (`PollWorkflowExecutionRequest.only_held_runs`), and the others wait in
 //! the engine's queue until a place's turn ends. The narrowing lasts only
 //! until then: a poll made after it takes any run again, so the one that has
-//! waited longest gets the place.
+//! waited longest gets the place. Runs whose journal is short enough to
+//! replay for about what a held run's step costs are let through all along,
+//! so free slots stay busy and a new run starts at once.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -20,13 +22,27 @@ pub(crate) struct PollScope {
 #[derive(Debug)]
 struct HeldOnly {
     runs: Vec<String>,
+    up_to: u32,
     until: Instant,
 }
 
+/// What a poll made now is restricted to.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Restriction {
+    /// The runs held.
+    pub(crate) runs: Vec<String>,
+    /// The most journal entries a run not held may have to be taken; 0:
+    /// none is.
+    pub(crate) up_to: u32,
+    /// How long the restriction lasts.
+    pub(crate) left: Duration,
+}
+
 impl PollScope {
-    /// Polls take only `runs` until `until`, then any run.
-    pub(crate) fn hold_only(&self, runs: Vec<String>, until: Instant) {
-        *self.lock() = Some(HeldOnly { runs, until });
+    /// Polls take only `runs`, and runs whose journal has at most `up_to`
+    /// entries, until `until`; then any run.
+    pub(crate) fn hold_only(&self, runs: Vec<String>, up_to: u32, until: Instant) {
+        *self.lock() = Some(HeldOnly { runs, up_to, until });
     }
 
     /// Polls take any run.
@@ -34,13 +50,17 @@ impl PollScope {
         *self.lock() = None;
     }
 
-    /// The runs a poll made now is restricted to, and how long it may wait
-    /// before the restriction ends; `None` when it takes any run.
-    pub(crate) fn now(&self) -> Option<(Vec<String>, Duration)> {
+    /// What a poll made now is restricted to; `None` when it takes any
+    /// run.
+    pub(crate) fn now(&self) -> Option<Restriction> {
         let scope = self.lock();
         let held = scope.as_ref()?;
         let left = held.until.checked_duration_since(Instant::now())?;
-        (!left.is_zero()).then(|| (held.runs.clone(), left))
+        (!left.is_zero()).then(|| Restriction {
+            runs: held.runs.clone(),
+            up_to: held.up_to,
+            left,
+        })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<HeldOnly>> {
@@ -59,16 +79,18 @@ mod tests {
 
         scope.hold_only(
             vec!["run-a".into()],
+            40,
             Instant::now() + Duration::from_secs(5),
         );
-        let (runs, left) = scope.now().expect("restricted");
-        assert_eq!(runs, ["run-a"]);
-        assert!(left <= Duration::from_secs(5) && left > Duration::from_secs(4));
+        let now = scope.now().expect("restricted");
+        assert_eq!(now.runs, ["run-a"]);
+        assert_eq!(now.up_to, 40);
+        assert!(now.left <= Duration::from_secs(5) && now.left > Duration::from_secs(4));
 
-        scope.hold_only(vec!["run-a".into()], Instant::now());
+        scope.hold_only(vec!["run-a".into()], 0, Instant::now());
         assert!(scope.now().is_none(), "over once its end has passed");
 
-        scope.hold_only(vec![], Instant::now() + Duration::from_secs(5));
+        scope.hold_only(vec![], 0, Instant::now() + Duration::from_secs(5));
         scope.open();
         assert!(scope.now().is_none());
     }

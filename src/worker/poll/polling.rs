@@ -594,17 +594,19 @@ impl WorkflowExecutionPoller {
     }
 
     /// The request for a poll made now: the prebuilt one, restricted to the
-    /// runs the worker holds while every live-run place is taken, and then
-    /// waiting no longer than the restriction lasts.
+    /// runs the worker holds, and those still cheap to replay, while every
+    /// live-run place is taken, and then waiting no longer than the
+    /// restriction lasts.
     fn poll_request(&self) -> PollWorkflowExecutionRequest {
         let mut request = self.poll_request_template.clone();
-        if let Some((runs, left)) = self.scope.as_ref().and_then(|scope| scope.now()) {
+        if let Some(held) = self.scope.as_ref().and_then(|scope| scope.now()) {
             request.only_held_runs = Some(HeldRuns {
-                execution_ids: runs,
+                execution_ids: held.runs,
+                or_journal_up_to: held.up_to,
                 ..Default::default()
             });
             let most = Duration::from_secs(self.config.poll_timeout_seconds.max(0) as u64);
-            let wait = left.min(most);
+            let wait = held.left.min(most);
             request.poll_timeout = Some(prost_types::Duration {
                 seconds: wait.as_secs() as i64,
                 nanos: wait.subsec_nanos() as i32,

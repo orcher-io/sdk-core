@@ -58,6 +58,8 @@ struct Held {
     hold: bool,
     /// When the activation went out, or went out again whole.
     began: std::time::Instant,
+    /// How many entries the journal it was resolved from has.
+    entries: usize,
 }
 
 /// What a continuation was sent in place of.
@@ -121,6 +123,54 @@ struct Told {
     /// Where the runs the driver's polls are restricted to are set: `None`
     /// when they never are.
     scope: Option<Arc<PollScope>>,
+    /// What replays and steps have cost here.
+    costs: Costs,
+}
+
+/// What a replay costs for each journal entry, and what a held run's step
+/// costs, here: running averages over the activations answered.
+#[derive(Default)]
+struct Costs {
+    /// Seconds for each entry of a full activation's journal.
+    per_entry: Option<f64>,
+    /// Seconds for a continuation.
+    step: Option<f64>,
+}
+
+impl Costs {
+    /// How much a new measurement moves an average.
+    const WEIGHT: f64 = 0.125;
+
+    fn learn(average: &mut Option<f64>, seconds: f64) {
+        *average = Some(match *average {
+            Some(before) => before + (seconds - before) * Self::WEIGHT,
+            None => seconds,
+        });
+    }
+
+    /// An answer to a full activation of `entries` journal entries, or to
+    /// a continuation, came `took` after it went out.
+    fn answered(&mut self, entries: usize, continued: bool, took: std::time::Duration) {
+        let seconds = took.as_secs_f64();
+        if continued {
+            Self::learn(&mut self.step, seconds);
+        } else if entries > 0 {
+            Self::learn(&mut self.per_entry, seconds / entries as f64);
+        }
+    }
+
+    /// The longest journal a run not held may have to be taken while every
+    /// place is taken: one that replays for about what a held run's step
+    /// costs, so the replay at most doubles that step. 0 until both are
+    /// known.
+    fn journal_up_to(&self) -> u32 {
+        match (self.per_entry, self.step) {
+            (Some(per_entry), Some(step)) if per_entry > 0.0 => {
+                (step / per_entry).min(f64::from(u32::MAX)) as u32
+            }
+            _ => 0,
+        }
+    }
 }
 
 /// How a told SDK's places go to runs; see [`Workflows::telling_which_runs_to_hold`].
@@ -244,7 +294,7 @@ impl LiveRuns {
             .map(|(held, _)| held.clone())
             .chain(told.reserved.iter().cloned())
             .collect();
-        scope.hold_only(held, until);
+        scope.hold_only(held, told.costs.journal_up_to(), until);
     }
 }
 
@@ -331,6 +381,7 @@ impl Workflows {
                 turn,
                 turns: HashMap::new(),
                 scope,
+                costs: Costs::default(),
             });
         }
         self
@@ -559,6 +610,7 @@ impl Workflows {
                 verify_token: work.task.verify_token.clone(),
                 hold,
                 began: std::time::Instant::now(),
+                entries: work.task.journal.len(),
             },
         );
         Some(activation)
@@ -595,6 +647,12 @@ impl Workflows {
                 });
             }
             earlier = Some(continued.calls);
+        }
+        if let Some(live) = &self.live {
+            if let Some(told) = &mut live.lock().unwrap_or_else(|e| e.into_inner()).told {
+                told.costs
+                    .answered(held.entries, earlier.is_some(), held.began.elapsed());
+            }
         }
         // Kept from the answer's own calls, before the earlier ones join them.
         self.keep_live(
@@ -1585,14 +1643,15 @@ mod tests {
             .await;
         // Both held runs are in an activation: polls wait for them, a turn
         // at most.
-        let (mut runs, left) = scope.now().expect("every place is taken");
+        let held = scope.now().expect("every place is taken");
+        let (mut runs, left) = (held.runs, held.left);
         runs.sort();
         assert_eq!(runs, ["run-a", "run-b"]);
         assert!(left <= turn);
 
         driver.answer(&a, vec![charge("charge_1", false)]).await;
         driver.answer(&b, vec![charge("charge_1", false)]).await;
-        let (_, left) = scope.now().expect("no turn is over yet");
+        let left = scope.now().expect("no turn is over yet").left;
         assert!(left <= turn && left > std::time::Duration::ZERO);
 
         // Once the first turn ends, polls take any run, and the one that
@@ -1626,6 +1685,7 @@ mod tests {
             turn: std::time::Duration::from_secs(5),
             turns: HashMap::new(),
             scope: None,
+            costs: Costs::default(),
         };
         told.start_turn("short", std::time::Duration::from_millis(100));
         told.start_turn("long", std::time::Duration::from_secs(2));
@@ -1637,6 +1697,23 @@ mod tests {
             told.turns["long"].length,
             std::time::Duration::from_secs(20)
         );
+    }
+
+    /// A run not held is let through while full only if its journal
+    /// replays for about what a held run's step costs.
+    #[test]
+    fn runs_cheap_to_replay_are_let_through() {
+        let mut costs = Costs::default();
+        assert_eq!(costs.journal_up_to(), 0, "nothing known yet");
+        // 600 entries replayed in 60 ms: 100 µs each.
+        costs.answered(600, false, std::time::Duration::from_millis(60));
+        assert_eq!(costs.journal_up_to(), 0, "a step's cost not known yet");
+        // A held run's step takes 4 ms: up to 40 entries replay for as much.
+        costs.answered(600, true, std::time::Duration::from_millis(4));
+        assert_eq!(costs.journal_up_to(), 40);
+        // An empty journal teaches nothing of a replay's cost.
+        costs.answered(0, false, std::time::Duration::from_secs(1));
+        assert_eq!(costs.journal_up_to(), 40);
     }
 
     /// An SDK that decides for itself is never told to hold or drop a run.
