@@ -103,6 +103,34 @@ Bounded by `max_runs`: the kernel tracks at most as many runs as the SDK
 said it holds, and the SDK's LRU is the one that decides what goes. A run
 the SDK evicted without saying so is caught by `RUN_NOT_HELD`.
 
+### Which runs are held: the kernel's word
+
+Left to an LRU on each side, a worker with more runs active than `max_runs`
+holds almost none of them usefully: activations come round-robin, each new
+run pushes out the one due next, and nearly every activation misses (a load
+test: 50 runs, `max_runs = 20`, 539 s against 548 s with live runs off).
+Neither side can fix that alone, since the other still evicts on its own.
+
+An SDK that sets `Capabilities.kernel_holds_live_runs = 5` follows the
+kernel's word instead, and evicts nothing on its own:
+
+- `RunActivation.hold = 10`: keep the run's code after answering, when the
+  answer goes on. Unset: keep nothing of it.
+- `RunActivation.release_runs = 11`: drop these runs' code before running
+  this activation; the kernel no longer holds them.
+
+The kernel then decides. A held run keeps its place. A new run takes a free
+place, or the place of the least recently activated held run once that one
+has gone `HostConfig::live_run_idle_after` (one minute) without an
+activation, which is released; otherwise it is not held. With more runs
+active than places, a steady share of them stays held. Places are reserved
+while an activation told to hold is out, so a hold is never broken by
+another run's answer.
+
+The process's store of run journals keeps the journal of every run the
+kernel holds, whatever its budget: dropping it would send the run's next
+activation whole, though its state is in memory.
+
 ## Python (sdk-py)
 
 Today a durable call that has no outcome yet **raises**

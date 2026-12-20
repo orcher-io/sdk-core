@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.25.2](https://github.com/orcher-io/sdk-core/compare/v0.25.1...v0.25.2) (2026-12-20)
+
+
+### Features
+
+* offer free task slots for eager tasks on a workflow completion ([#220](https://github.com/orcher-io/sdk-core/issues/220)) ([8c58253](https://github.com/orcher-io/sdk-core/commit/8c58253d7f5125891cb80deaee1f8418d623fb70))
+* **worker:** let the kernel decide which live runs an SDK holds ([#223](https://github.com/orcher-io/sdk-core/issues/223)) ([7411826](https://github.com/orcher-io/sdk-core/commit/7411826c86014207ad4e7537b7b08578c5e69b48))
+* **worker:** say why a non-deterministic activation is handed back ([#221](https://github.com/orcher-io/sdk-core/issues/221)) ([ae4ae16](https://github.com/orcher-io/sdk-core/commit/ae4ae16eff092214b894d5743f01c094451f838b))
+
+
+### Bug Fixes
+
+* **worker:** keep a held run's journal when the history store is full ([#222](https://github.com/orcher-io/sdk-core/issues/222)) ([2cfdb8a](https://github.com/orcher-io/sdk-core/commit/2cfdb8a7b319d7345c2ea16198ce572c712d9cfc))
+
 ## [0.25.1](https://github.com/orcher-io/sdk-core/compare/v0.25.0...v0.25.1) (2026-12-19)
 
 

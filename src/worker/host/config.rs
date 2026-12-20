@@ -35,6 +35,11 @@ pub const POLLERS_PER_DRIVER: usize = 4;
 /// holds, unless configured. Well inside the 30 seconds a container
 /// orchestrator usually allows a process to stop.
 pub const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
+
+/// How long a run held between activations goes without one before the
+/// kernel may give its place to another run, when it decides which runs
+/// are held ([`HostConfig::live_run_idle_after`]).
+pub const DEFAULT_LIVE_RUN_IDLE_AFTER: Duration = Duration::from_secs(60);
 /// How long the drivers keep running past the shutdown grace, to send the
 /// last results and hand back the activations the language did not finish.
 pub const RELEASE_MARGIN: Duration = Duration::from_secs(5);
@@ -173,6 +178,21 @@ pub struct HostConfig {
     /// happened elsewhere since its last activation here. 0 (the default):
     /// the SDK holds none, and every activation is a full one.
     pub max_live_runs: usize,
+    /// The language SDK holds a run between activations only when the
+    /// kernel tells it to, and drops the runs the kernel releases
+    /// (`Capabilities.kernel_holds_live_runs`). The kernel then decides which
+    /// runs are held: with more runs active than
+    /// [`max_live_runs`](Self::max_live_runs), it keeps the ones it holds
+    /// while they stay active, and gives a held run's place to another only
+    /// once it has gone [`live_run_idle_after`](Self::live_run_idle_after)
+    /// without an activation. `false` (the default): the SDK decides for
+    /// itself, and the kernel follows what it drops.
+    pub kernel_holds_live_runs: bool,
+    /// How long a run held between activations goes without one before the
+    /// kernel may give its place to another run, when it decides which runs
+    /// are held ([`kernel_holds_live_runs`](Self::kernel_holds_live_runs)).
+    /// Default: one minute.
+    pub live_run_idle_after: Duration,
     /// The language SDK runs verify activations
     /// (`RunActivation.mode`, `docs/workflow-versioning.md`): it runs
     /// nothing the run's history does not answer. With a
@@ -209,6 +229,8 @@ impl HostConfig {
             supported_step_ids: Vec::new(),
             work_budget: None,
             max_live_runs: 0,
+            kernel_holds_live_runs: false,
+            live_run_idle_after: DEFAULT_LIVE_RUN_IDLE_AFTER,
             verify_activations: false,
         }
     }
@@ -331,6 +353,16 @@ impl HostConfig {
     /// being sent a full activation of it.
     pub fn with_live_runs(mut self, max_runs: usize) -> Self {
         self.max_live_runs = max_runs;
+        self
+    }
+
+    /// Says the language SDK holds a run between activations only when told,
+    /// and drops the runs it is told to; see
+    /// [`kernel_holds_live_runs`](Self::kernel_holds_live_runs). Set only by
+    /// an SDK that reads `RunActivation.hold` and `release_runs`, and evicts
+    /// no run on its own.
+    pub fn with_kernel_held_live_runs(mut self) -> Self {
+        self.kernel_holds_live_runs = true;
         self
     }
 
