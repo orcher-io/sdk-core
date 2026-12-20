@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.26.0](https://github.com/orcher-io/sdk-core/compare/v0.25.2...v0.26.0) (2026-12-20)
+
+
+### Features
+
+* priority on workflow starts, child workflows and actor invokes ([#225](https://github.com/orcher-io/sdk-core/issues/225)) ([0717813](https://github.com/orcher-io/sdk-core/commit/0717813b7065e78b20dc2604de3bff492b9cb58e))
+* **worker:** stop claiming new work while the worker is under pressure ([#227](https://github.com/orcher-io/sdk-core/issues/227)) ([d7992d4](https://github.com/orcher-io/sdk-core/commit/d7992d4f73e8cbbb9fadde3dcae6087c5b68e4b2))
+
+
+### Chores
+
+* release 0.26.0 ([#231](https://github.com/orcher-io/sdk-core/issues/231)) ([d3e17b2](https://github.com/orcher-io/sdk-core/commit/d3e17b2822ebd0dd8030121113ac76b6bc686a45))
+
 ## [0.25.2](https://github.com/orcher-io/sdk-core/compare/v0.25.1...v0.25.2) (2026-12-20)
 
 
