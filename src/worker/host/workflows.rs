@@ -1284,6 +1284,51 @@ mod tests {
         assert_eq!(continued, [(true, true), (true, true), (false, false)]);
     }
 
+    /// The load test's shape: fifty runs active, round-robin, with twenty
+    /// places. The twenty runs held first keep their places every round and
+    /// go on as continuations; the other thirty are sent whole and never
+    /// push a held run out, so no round trades places.
+    #[tokio::test]
+    async fn fifty_active_runs_with_twenty_places_keep_the_same_twenty_held() {
+        let mut driver = telling_driver(20, std::time::Duration::from_secs(3600));
+        let runs: Vec<String> = (0..50).map(|n| format!("run-{n}")).collect();
+        let mut held_first: Vec<String> = Vec::new();
+        for round in 1..=5usize {
+            let steps: Vec<String> = (1..round).map(|n| format!("charge_{n}")).collect();
+            let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+            let mut continued = Vec::new();
+            for run in &runs {
+                let token = format!("act-{round}");
+                let next = driver
+                    .activate(work_for(
+                        run,
+                        &token,
+                        journal(&steps, steps.len()),
+                        round > 1,
+                    ))
+                    .await;
+                assert!(next.release_runs.is_empty(), "no run is pushed out");
+                if round == 1 && next.hold {
+                    held_first.push(run.clone());
+                }
+                if next.continues {
+                    continued.push(run.clone());
+                }
+                let mut calls: Vec<Command> = if next.continues {
+                    Vec::new()
+                } else {
+                    steps.iter().map(|step| charge(step, true)).collect()
+                };
+                calls.push(charge(&format!("charge_{round}"), false));
+                driver.answer(&next, calls).await;
+            }
+            if round > 1 {
+                assert_eq!(continued, held_first, "round {round}");
+            }
+        }
+        assert_eq!(held_first, runs[..20]);
+    }
+
     /// A held run that has gone idle gives its place to a new run, and the
     /// SDK is told to drop it on the activation that takes its place.
     #[tokio::test]
