@@ -720,6 +720,7 @@ impl WorkflowDriver {
             eager_task_injector: self.eager_task_injector.clone().map(|injector| EagerTasks {
                 sender: injector.sender,
                 heartbeats: injector.heartbeats,
+                credits: injector.credits,
                 default_queue: self.config.task_queue.clone(),
             }),
             heartbeats: None,
