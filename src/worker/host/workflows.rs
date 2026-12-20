@@ -52,6 +52,9 @@ struct Held {
     continued: Option<Continued>,
     /// Set for a verify activation: its verify token.
     verify_token: Option<String>,
+    /// Whether the activation told the SDK to hold the run after answering
+    /// it, when the SDK follows the kernel's word on it.
+    hold: bool,
 }
 
 /// What a continuation was sent in place of.
@@ -75,12 +78,69 @@ struct LiveRun {
     calls: Vec<KernelCommand>,
     /// How far its journal was read.
     resolved: kernel::Resolved,
+    /// When it was last activated.
+    activated: std::time::Instant,
 }
 
 /// The runs the language SDK holds, as far as the kernel knows: at most as
-/// many as the SDK said it keeps, the least recently activated dropped first.
+/// many as the SDK said it keeps.
+///
+/// An SDK that decides for itself drops the least recently activated run to
+/// hold another, and the kernel follows it. One that follows the kernel's
+/// word (`Capabilities.kernel_holds_live_runs`) is told which runs to hold
+/// and which to drop: the kernel then keeps the runs it holds while they
+/// are active, and gives one's place to a new run only once it has been
+/// idle. With more runs active than it holds, it then holds a steady share
+/// of them, instead of each new run pushing out the next one due.
 struct LiveRuns {
     runs: lru::LruCache<String, LiveRun>,
+    /// Set when the SDK follows the kernel's word on which runs it holds.
+    told: Option<Told>,
+}
+
+/// What the kernel keeps of an SDK it tells which runs to hold.
+struct Told {
+    max: usize,
+    /// How long a held run goes unactivated before its place may go to
+    /// another.
+    idle_after: std::time::Duration,
+    /// Runs told to hold, whose activations have not been answered yet.
+    reserved: HashSet<String>,
+    /// Runs no longer held that the SDK has not been told of yet.
+    released: Vec<String>,
+}
+
+impl LiveRuns {
+    /// Whether the run `run_id`, which was held until now if `was_held`,
+    /// is to be held after its activation, reserving its place if so: a run
+    /// held keeps its place, a new one takes a free place or that of the
+    /// least recently activated run once idle, and is otherwise not held.
+    fn admit(&mut self, run_id: &str, was_held: bool) -> bool {
+        let Some(told) = &mut self.told else {
+            return false;
+        };
+        if was_held || told.reserved.contains(run_id) {
+            told.reserved.insert(run_id.to_string());
+            return true;
+        }
+        if self.runs.len() + told.reserved.len() < told.max {
+            told.reserved.insert(run_id.to_string());
+            return true;
+        }
+        let idle = self
+            .runs
+            .peek_lru()
+            .is_some_and(|(_, run)| run.activated.elapsed() >= told.idle_after);
+        if !idle {
+            return false;
+        }
+        if let Some((dropped, _)) = self.runs.pop_lru() {
+            let_go_of_journal(&dropped);
+            told.released.push(dropped);
+        }
+        told.reserved.insert(run_id.to_string());
+        true
+    }
 }
 
 /// An activation's step results sent ahead of its answer.
@@ -139,9 +199,39 @@ impl Workflows {
         self.live = NonZeroUsize::new(max_runs).map(|max| {
             Mutex::new(LiveRuns {
                 runs: lru::LruCache::new(max),
+                told: None,
             })
         });
         self
+    }
+
+    /// The language SDK holds a run only when told, and drops the runs it is
+    /// told to (`Capabilities.kernel_holds_live_runs`): the kernel decides
+    /// which runs it holds, giving a held run's place to another only once
+    /// it has gone `idle_after` without an activation. Without live runs it
+    /// changes nothing.
+    pub(crate) fn telling_which_runs_to_hold(self, idle_after: std::time::Duration) -> Self {
+        if let Some(live) = &self.live {
+            let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
+            let max = live.runs.cap().get();
+            live.told = Some(Told {
+                max,
+                idle_after,
+                reserved: HashSet::new(),
+                released: Vec::new(),
+            });
+        }
+        self
+    }
+
+    /// Whether the SDK follows the kernel's word on which runs it holds.
+    fn is_telling(&self) -> bool {
+        self.live.as_ref().is_some_and(|live| {
+            live.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .told
+                .is_some()
+        })
     }
 
     /// The language SDK dropped what it held of `run_id`: its next
@@ -162,6 +252,9 @@ impl Workflows {
     /// `earlier` are the calls the run's code made in its earlier
     /// activations, already bare, when `answer` answers a continuation:
     /// only the answer's own calls are bared, and they are kept after them.
+    ///
+    /// `hold` is whether the SDK was told to hold the run, when it follows
+    /// the kernel's word on it: one not told holds nothing of it.
     fn keep_live(
         &self,
         run_id: &str,
@@ -169,11 +262,24 @@ impl Workflows {
         resolved: Option<kernel::Resolved>,
         answer: &RunActivationResult,
         earlier: Option<&[KernelCommand]>,
+        hold: bool,
     ) {
         let Some(live) = &self.live else {
             return;
         };
         let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
+        let told = match &mut live.told {
+            Some(told) => {
+                told.reserved.remove(run_id);
+                true
+            }
+            None => false,
+        };
+        let (last, resolved) = if told && !hold {
+            (None, None)
+        } else {
+            (last, resolved)
+        };
         let (calls, last, resolved) = match (&answer.outcome, last, resolved) {
             (
                 Some(run_activation_result::Outcome::Commands(commands)),
@@ -201,10 +307,16 @@ impl Workflows {
                 last,
                 calls,
                 resolved,
+                activated: std::time::Instant::now(),
             },
         );
         if let Some((dropped, _)) = dropped.filter(|(dropped, _)| dropped != run_id) {
             let_go_of_journal(&dropped);
+            // Places are reserved for the runs told to hold, so none is
+            // pushed out; if one were, the SDK is told to drop it.
+            if let Some(told) = &mut live.told {
+                told.released.push(dropped);
+            }
         }
     }
 
@@ -234,12 +346,14 @@ impl Workflows {
                 .runs
                 .pop(&work.task.execution.run_id)
         });
+        let was_held = live_run.is_some();
         let (mut activation, resolved, earlier) =
             match live_run.filter(|_| !verify).and_then(|held| {
                 let LiveRun {
                     last,
                     calls,
                     resolved,
+                    ..
                 } = held;
                 kernel::resolve_after(&work.task, &self.namespace, resolved)
                     .map(|(activation, resolved)| (activation, resolved, (last, calls)))
@@ -263,6 +377,20 @@ impl Workflows {
                 .or_else(|| earlier.as_ref().map(|(last, _)| last.clone()))
         } else {
             None
+        };
+        // An SDK that follows the kernel's word is told whether to hold this
+        // run after answering, and which runs it holds to drop first.
+        let hold = match &self.live {
+            Some(live) if !verify => {
+                let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
+                let hold = last.is_some() && live.admit(&work.task.execution.run_id, was_held);
+                if let Some(told) = &mut live.told {
+                    activation.hold = hold;
+                    activation.release_runs = std::mem::take(&mut told.released);
+                }
+                hold
+            }
+            _ => false,
         };
         // The patch rule reads the steps the journal records.
         let run = resolved.binding(&work.task);
@@ -299,6 +427,7 @@ impl Workflows {
                 resolved: (self.live.is_some() && !verify).then_some(resolved),
                 continued,
                 verify_token: work.task.verify_token.clone(),
+                hold,
             },
         );
         Some(activation)
@@ -323,7 +452,10 @@ impl Workflows {
                 // as from a worker that never held it. The engine sees
                 // nothing of this.
                 self.release(&held.run.run_id);
-                let full = kernel::resolve(&continued.task, &self.namespace);
+                let mut full = kernel::resolve(&continued.task, &self.namespace);
+                // Its place stays reserved: told to hold it, the SDK holds
+                // it after the full activation.
+                full.hold = held.hold && self.is_telling();
                 self.held_activations()
                     .insert(full.activation_id.clone(), held);
                 return self.again.send(full).map_err(|_| {
@@ -339,6 +471,7 @@ impl Workflows {
             held.resolved.take(),
             &answer,
             earlier.as_deref(),
+            held.hold,
         );
         let old_branch_patches = old_branch_patches(&answer);
         if let Some(earlier) = earlier {
@@ -1090,5 +1223,170 @@ mod tests {
             .activate(work("act-2", journal(&["charge_1"], 1), true))
             .await;
         assert!(!second.continues);
+    }
+
+    /// `work`, for the run `run_id`.
+    fn work_for(
+        run_id: &str,
+        token: &str,
+        journal: Vec<JournalEntry>,
+        extended: bool,
+    ) -> WorkflowWork {
+        let mut work = work(token, journal, extended);
+        work.task.execution = WorkflowExecution::new("engine-id", run_id);
+        work
+    }
+
+    /// A driver whose SDK follows the kernel's word on which runs it holds.
+    fn telling_driver(max_live_runs: usize, idle_after: std::time::Duration) -> Driver {
+        let (work, work_rx) = mpsc::channel(4);
+        let (results_tx, results) = mpsc::channel(4);
+        let workflows = Workflows::new("default".into(), work_rx, results_tx)
+            .with_live_runs(max_live_runs)
+            .telling_which_runs_to_hold(idle_after);
+        Driver {
+            work,
+            results,
+            workflows,
+        }
+    }
+
+    /// With more runs active than it holds, an SDK told which runs to hold
+    /// keeps the ones it holds while they stay active: the runs over the
+    /// limit are told not to hold, and the held ones go on as continuations,
+    /// instead of each new run pushing out the next one due.
+    #[tokio::test]
+    async fn told_which_runs_to_hold_it_keeps_its_held_runs_while_active() {
+        let mut driver = telling_driver(2, std::time::Duration::from_secs(3600));
+        let runs = ["run-a", "run-b", "run-c"];
+        // Round one: each run starts and schedules its first step.
+        let mut told = Vec::new();
+        for run in runs {
+            let first = driver
+                .activate(work_for(run, "act-1", journal(&[], 0), false))
+                .await;
+            told.push(first.hold);
+            driver.answer(&first, vec![charge("charge_1", false)]).await;
+        }
+        assert_eq!(told, [true, true, false], "two places, taken in turn");
+
+        // Round two, round-robin: the held runs continue, the third is sent
+        // whole and still not held.
+        let mut continued = Vec::new();
+        for run in runs {
+            let next = driver
+                .activate(work_for(run, "act-2", journal(&["charge_1"], 1), true))
+                .await;
+            continued.push((next.continues, next.hold));
+            assert!(next.release_runs.is_empty());
+            driver.answer(&next, vec![charge("charge_2", false)]).await;
+        }
+        assert_eq!(continued, [(true, true), (true, true), (false, false)]);
+    }
+
+    /// The load test's shape: fifty runs active, round-robin, with twenty
+    /// places. The twenty runs held first keep their places every round and
+    /// go on as continuations; the other thirty are sent whole and never
+    /// push a held run out, so no round trades places.
+    #[tokio::test]
+    async fn fifty_active_runs_with_twenty_places_keep_the_same_twenty_held() {
+        let mut driver = telling_driver(20, std::time::Duration::from_secs(3600));
+        let runs: Vec<String> = (0..50).map(|n| format!("run-{n}")).collect();
+        let mut held_first: Vec<String> = Vec::new();
+        for round in 1..=5usize {
+            let steps: Vec<String> = (1..round).map(|n| format!("charge_{n}")).collect();
+            let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+            let mut continued = Vec::new();
+            for run in &runs {
+                let token = format!("act-{round}");
+                let next = driver
+                    .activate(work_for(
+                        run,
+                        &token,
+                        journal(&steps, steps.len()),
+                        round > 1,
+                    ))
+                    .await;
+                assert!(next.release_runs.is_empty(), "no run is pushed out");
+                if round == 1 && next.hold {
+                    held_first.push(run.clone());
+                }
+                if next.continues {
+                    continued.push(run.clone());
+                }
+                let mut calls: Vec<Command> = if next.continues {
+                    Vec::new()
+                } else {
+                    steps.iter().map(|step| charge(step, true)).collect()
+                };
+                calls.push(charge(&format!("charge_{round}"), false));
+                driver.answer(&next, calls).await;
+            }
+            if round > 1 {
+                assert_eq!(continued, held_first, "round {round}");
+            }
+        }
+        assert_eq!(held_first, runs[..20]);
+    }
+
+    /// A held run that has gone idle gives its place to a new run, and the
+    /// SDK is told to drop it on the activation that takes its place.
+    #[tokio::test]
+    async fn an_idle_held_run_gives_its_place_and_is_released() {
+        let mut driver = telling_driver(1, std::time::Duration::ZERO);
+        let first = driver
+            .activate(work_for("run-a", "act-1", journal(&[], 0), false))
+            .await;
+        assert!(first.hold);
+        driver.answer(&first, vec![charge("charge_1", false)]).await;
+
+        let other = driver
+            .activate(work_for("run-b", "act-1", journal(&[], 0), false))
+            .await;
+        assert!(other.hold, "run-a was idle: its place goes to run-b");
+        assert_eq!(other.release_runs, ["run-a"]);
+        driver.answer(&other, vec![charge("charge_1", false)]).await;
+
+        // run-a, released, is sent whole.
+        let again = driver
+            .activate(work_for("run-a", "act-2", journal(&["charge_1"], 1), true))
+            .await;
+        assert!(!again.continues);
+    }
+
+    /// An activation that ends its run, or whose answer fails, leaves its
+    /// place free for the next run.
+    #[tokio::test]
+    async fn a_run_that_ends_frees_its_place() {
+        let mut driver = telling_driver(1, std::time::Duration::from_secs(3600));
+        let first = driver
+            .activate(work_for("run-a", "act-1", journal(&[], 0), false))
+            .await;
+        assert!(first.hold);
+        let complete = Command {
+            what: Some(command::What::CompleteRun(Default::default())),
+            ..Default::default()
+        };
+        driver.answer(&first, vec![complete]).await;
+        let other = driver
+            .activate(work_for("run-b", "act-1", journal(&[], 0), false))
+            .await;
+        assert!(other.hold);
+        assert!(other.release_runs.is_empty());
+    }
+
+    /// An SDK that decides for itself is never told to hold or drop a run.
+    #[tokio::test]
+    async fn an_sdk_that_decides_for_itself_is_told_nothing() {
+        let mut driver = driver(1);
+        let first = driver
+            .activate(work_for("run-a", "act-1", journal(&[], 0), false))
+            .await;
+        driver.answer(&first, vec![charge("charge_1", false)]).await;
+        let other = driver
+            .activate(work_for("run-b", "act-1", journal(&[], 0), false))
+            .await;
+        assert!(!first.hold && !other.hold);
+        assert!(other.release_runs.is_empty());
     }
 }

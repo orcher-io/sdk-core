@@ -281,10 +281,16 @@ impl Host {
                 }
             });
             stops.drivers.push(("workflow", stop, running));
-            Some(
-                workflows::Workflows::new(config.connection.namespace.clone(), work, results)
-                    .with_live_runs(config.max_live_runs),
-            )
+            Some({
+                let workflows =
+                    workflows::Workflows::new(config.connection.namespace.clone(), work, results)
+                        .with_live_runs(config.max_live_runs);
+                if config.kernel_holds_live_runs {
+                    workflows.telling_which_runs_to_hold(config.live_run_idle_after)
+                } else {
+                    workflows
+                }
+            })
         } else {
             None
         };
