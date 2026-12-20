@@ -2406,6 +2406,15 @@ async fn a_run_whose_recorded_steps_the_code_leaves_behind_is_retried_not_carrie
         engine.releases(),
         vec![("wf-new-code".to_string(), b"act1.bmV3".to_vec())]
     );
+    // The release says where the code left the history, for the engine to
+    // show on the run.
+    let refused = engine.0.lock().unwrap().releases[0]
+        .refused
+        .clone()
+        .expect("the release carries the refusal");
+    assert_eq!(refused.step_id, "event_timeout_status_2");
+    assert_eq!(refused.entry_id, 6);
+    assert!(!refused.kind.is_empty() && !refused.description.is_empty());
     let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
     let error = logs
         .lines()

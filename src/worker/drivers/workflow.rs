@@ -342,6 +342,7 @@ fn leftover(task: WorkflowExecutionTask) -> Leftover {
         retried: false,
         history_missing: false,
         verify: task.verify_token.is_some(),
+        refused: None,
     }
 }
 
@@ -398,6 +399,36 @@ fn failed_verdict(message: String) -> ReplayVerdict {
     }
 }
 
+/// Where code first disagrees with a run's history, as the kernel found it:
+/// what a release check reports and what a refused activation is released
+/// with.
+fn divergence_of(violation: &crate::DeterminismViolation) -> ReplayDiverged {
+    ReplayDiverged {
+        kind: match violation.difference {
+            Some(difference) => difference.to_string(),
+            None => match violation.kind {
+                crate::state::replayer::ViolationKind::Journal => "journal".to_string(),
+                _ => "non-determinism".to_string(),
+            },
+        },
+        step_id: violation.step_id.clone().unwrap_or_default(),
+        entry_id: violation.event_id,
+        description: violation.description.clone(),
+        expected: violation.expected.clone().unwrap_or_default(),
+        actual: violation.actual.clone().unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+/// A disagreement the language SDK reported itself, with no step to name.
+fn reported_divergence(kind: &str, description: String) -> ReplayDiverged {
+    ReplayDiverged {
+        kind: kind.to_string(),
+        description,
+        ..Default::default()
+    }
+}
+
 /// The verdict on a verify activation, from the language's answer and the
 /// steps its journal recorded: whether the code replays the run's history.
 fn verdict_of(
@@ -406,29 +437,14 @@ fn verdict_of(
     old_branch_patches: Vec<String>,
 ) -> ReplayVerdict {
     let diverged = |violation: &crate::DeterminismViolation| ReplayVerdict {
-        outcome: Some(replay_verdict::Outcome::Diverged(ReplayDiverged {
-            kind: match violation.difference {
-                Some(difference) => difference.to_string(),
-                None => match violation.kind {
-                    crate::state::replayer::ViolationKind::Journal => "journal".to_string(),
-                    _ => "non-determinism".to_string(),
-                },
-            },
-            step_id: violation.step_id.clone().unwrap_or_default(),
-            entry_id: violation.event_id,
-            description: violation.description.clone(),
-            expected: violation.expected.clone().unwrap_or_default(),
-            actual: violation.actual.clone().unwrap_or_default(),
-            ..Default::default()
-        })),
+        outcome: Some(replay_verdict::Outcome::Diverged(divergence_of(violation))),
         ..Default::default()
     };
     let reported = |kind: &str, description: String| ReplayVerdict {
-        outcome: Some(replay_verdict::Outcome::Diverged(ReplayDiverged {
-            kind: kind.to_string(),
+        outcome: Some(replay_verdict::Outcome::Diverged(reported_divergence(
+            kind,
             description,
-            ..Default::default()
-        })),
+        ))),
         ..Default::default()
     };
     let result = match result {
@@ -1248,7 +1264,7 @@ impl WorkflowDriver {
         // again, and failing the run would end it for good, though a deploy
         // of the code that recorded it could carry it on. So the activation
         // is not applied: it is handed back to be tried again, later.
-        let non_deterministic = |found: String| {
+        let non_deterministic = |found: String, divergence: ReplayDiverged| {
             let workflow_type = recorded
                 .as_ref()
                 .map(|r| r.workflow_type.as_str())
@@ -1261,6 +1277,7 @@ impl WorkflowDriver {
                     retried: true,
                     history_missing: false,
                     verify: false,
+                    refused: Some(divergence),
                 },
                 workflow_type,
                 found,
@@ -1269,7 +1286,13 @@ impl WorkflowDriver {
 
         let execution_result = match result.result {
             Ok(execution_result) => execution_result,
-            Err(e @ Error::DeterminismViolation { .. }) => return non_deterministic(e.to_string()),
+            Err(Error::DeterminismViolation { reason }) => {
+                let found = Error::DeterminismViolation {
+                    reason: reason.clone(),
+                }
+                .to_string();
+                return non_deterministic(found, reported_divergence("non-determinism", reason));
+            }
             // The language could not process the activation: it is not the
             // run's failure, so the activation is handed back at once, for
             // this or another worker to take again.
@@ -1287,6 +1310,7 @@ impl WorkflowDriver {
                     retried: false,
                     history_missing: false,
                     verify: false,
+                    refused: None,
                 });
             }
             Err(e) => {
@@ -1321,6 +1345,9 @@ impl WorkflowDriver {
                         "{violation}"
                     );
                 }
+                // The first disagreement is where the code left the history;
+                // what follows from it is reported with it in the log.
+                let divergence = divergence_of(&violations[0]);
                 return non_deterministic(
                     violations
                         .iter()
@@ -1333,6 +1360,7 @@ impl WorkflowDriver {
                         })
                         .collect::<Vec<_>>()
                         .join("; "),
+                    divergence,
                 );
             }
         }
@@ -1346,7 +1374,8 @@ impl WorkflowDriver {
             if let Some(ExecutionErrorType::NonDeterminism) =
                 execution_result.error.as_ref().map(|e| e.error_type)
             {
-                return non_deterministic(error_msg);
+                let divergence = reported_divergence("non-determinism", error_msg.clone());
+                return non_deterministic(error_msg, divergence);
             }
             self.forget_non_deterministic(&run_id);
             // Whether the workflow code raised it as non-retryable, as the

@@ -50,7 +50,7 @@ use crate::transport::channel::{Breaker, ChannelManager};
 use crate::worker::poll::completion::Caller;
 use orcher_proto::orcher::v1::{
     execution_service_client::ExecutionServiceClient, ReleaseWorkflowExecutionRequest,
-    ShutdownWorkerRequest,
+    ReplayDiverged, ShutdownWorkerRequest,
 };
 
 /// The most task queues one shutdown may name. A driver polling more than
@@ -168,6 +168,9 @@ pub(crate) struct Leftover {
     /// A verify activation (a release check's), which holds no claim and is
     /// never handed back: the engine offers it again once its lease runs out.
     pub(crate) verify: bool,
+    /// Run, and refused: the code does not replay the run's history. Where it
+    /// first disagrees, for the engine to show on the run.
+    pub(crate) refused: Option<ReplayDiverged>,
 }
 
 /// Hand an activation back to the engine over the driver's connection. One
@@ -228,6 +231,7 @@ pub(crate) async fn release_on(
         identity: identity.to_string(),
         task_token: leftover.token.clone(),
         history_missing: leftover.history_missing,
+        refused: leftover.refused.clone(),
         ..Default::default()
     };
     let mut request =
