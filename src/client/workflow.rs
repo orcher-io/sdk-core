@@ -71,6 +71,12 @@ pub struct StartWorkflowOpts {
     /// [`Error::WorkflowAlreadyExists`] under every policy except
     /// `TerminateIfRunning`.
     pub id_reuse_policy: Option<WorkflowIdReusePolicy>,
+    /// Dispatch priority of the run, 0 (the default, the lowest) to 100;
+    /// higher first. Its activations are handed out ahead of lower-priority
+    /// ones on its queue, and its tasks and child workflows take it unless
+    /// they set their own. An engine that does not order by priority
+    /// ignores it.
+    pub priority: u32,
 }
 
 impl StartWorkflowOpts {
@@ -126,6 +132,12 @@ impl StartWorkflowOpts {
     /// Sets what to do when `workflow_id` is already in use.
     pub fn with_id_reuse_policy(mut self, policy: WorkflowIdReusePolicy) -> Self {
         self.id_reuse_policy = Some(policy);
+        self
+    }
+
+    /// Sets the run's dispatch priority; higher first.
+    pub fn with_priority(mut self, priority: u32) -> Self {
+        self.priority = priority;
         self
     }
 }

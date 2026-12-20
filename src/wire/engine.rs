@@ -259,6 +259,7 @@ pub(crate) fn commands(
                             namespace: namespace.to_string(),
                             annotations: Default::default(),
                             labels: Default::default(),
+                            priority: cmd.priority,
                             ..Default::default()
                         },
                     )),
@@ -635,6 +636,38 @@ mod tests {
             ..task_poll("order-1")
         });
         assert_eq!(polled.priority, 7);
+    }
+
+    /// A child's priority reaches the engine with its start command, and a
+    /// start's with its request; 0 leaves the engine to give the child its
+    /// parent's.
+    #[test]
+    fn a_child_and_a_starts_priority_go_to_the_engine() {
+        let sent = commands(
+            vec![BridgeCommand::StartChildWorkflow(
+                crate::protocol::StartChildWorkflowCommand {
+                    workflow_id: "child".into(),
+                    workflow_type: "ship".into(),
+                    priority: 9,
+                    ..Default::default()
+                },
+            )],
+            "orders",
+            "default",
+        )
+        .unwrap();
+        let Some(proto::command::Attributes::StartChildWorkflow(attrs)) = &sent[0].attributes
+        else {
+            panic!("{sent:?}");
+        };
+        assert_eq!(attrs.priority, 9);
+
+        let request = crate::wire::client::start_request(
+            crate::client::StartWorkflowOpts::new("wf", "ship", "orders", Vec::new())
+                .with_priority(42),
+            "default",
+        );
+        assert_eq!(request.priority, 42);
     }
 
     /// An engine that reports no client id leaves the run named by the only

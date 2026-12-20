@@ -185,6 +185,7 @@ pub(crate) fn start_opts(start: proto::StartWorkflow) -> Result<StartWorkflowOpt
             }
         }
     };
+    opts.priority = start.priority;
     Ok(opts)
 }
 

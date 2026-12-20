@@ -172,7 +172,7 @@ impl ProtocolClient {
             }
             Call::InvokeActor(invoke) => self
                 .actors
-                .invoke_operation(
+                .invoke_operation_with_priority(
                     invoke.actor_name,
                     invoke.key,
                     invoke.operation,
@@ -181,6 +181,7 @@ impl ProtocolClient {
                         .operation_timeout
                         .map(|timeout| wire::duration(timeout).as_millis() as u64),
                     (!invoke.idempotency_key.is_empty()).then_some(invoke.idempotency_key),
+                    invoke.priority,
                 )
                 .await
                 .map(Answer::Value),

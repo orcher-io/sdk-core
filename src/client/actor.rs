@@ -67,6 +67,36 @@ impl ActorClient {
         timeout_ms: Option<u64>,
         idempotency_key: Option<String>,
     ) -> Result<Vec<u8>> {
+        self.invoke_operation_with_priority(
+            actor_name,
+            key,
+            operation,
+            payload,
+            timeout_ms,
+            idempotency_key,
+            0,
+        )
+        .await
+    }
+
+    /// As [`ActorClient::invoke_operation`], at a dispatch priority: among
+    /// the operations waiting for the actor's workers, higher first. An
+    /// engine that does not order by priority ignores it.
+    ///
+    /// # Errors
+    ///
+    /// As [`ActorClient::invoke_operation`].
+    #[allow(clippy::too_many_arguments)]
+    pub async fn invoke_operation_with_priority(
+        &self,
+        actor_name: String,
+        key: String,
+        operation: String,
+        payload: Vec<u8>,
+        timeout_ms: Option<u64>,
+        idempotency_key: Option<String>,
+        priority: u32,
+    ) -> Result<Vec<u8>> {
         let mut payload = payload;
         crate::payload::seal::seal(self.seal.as_ref(), &mut payload)?;
         let request = InvokeOperationRequest {
@@ -77,6 +107,7 @@ impl ActorClient {
             timeout_ms: timeout_ms.unwrap_or(0),
             idempotency_key: idempotency_key.unwrap_or_default(),
             metadata: HashMap::new(),
+            priority,
             ..Default::default()
         };
 

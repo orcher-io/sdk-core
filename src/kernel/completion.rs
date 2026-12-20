@@ -421,6 +421,7 @@ fn engine_command(command: KernelCommand) -> Result<Command> {
                     _ => OrphanPolicy::Cancel,
                 },
                 retry_policy: child.retry_policy.map(workflow_retry_policy),
+                priority: child.priority,
             })
         }
         Some(command::What::CancelChild(cancel)) => {
