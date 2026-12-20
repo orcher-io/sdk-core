@@ -259,6 +259,12 @@ impl ExecutionService for Engine {
         tokio::time::sleep(Duration::from_millis(50)).await;
         Ok(Response::new(PollTaskExecutionResponse::default()))
     }
+    async fn record_replay_verdict(
+        &self,
+        _: Request<RecordReplayVerdictRequest>,
+    ) -> std::result::Result<Response<RecordReplayVerdictResponse>, Status> {
+        Err(Status::unimplemented("scripted engine"))
+    }
     async fn complete_workflow_execution(
         &self,
         request: Request<CompleteWorkflowExecutionRequest>,
@@ -2570,6 +2576,12 @@ mod size_limits {
             _: Request<PollTaskExecutionRequest>,
         ) -> Result<Response<PollTaskExecutionResponse>, Status> {
             Err(Status::unimplemented("size engine"))
+        }
+        async fn record_replay_verdict(
+            &self,
+            _: Request<RecordReplayVerdictRequest>,
+        ) -> std::result::Result<Response<RecordReplayVerdictResponse>, Status> {
+            Err(Status::unimplemented("scripted engine"))
         }
         async fn complete_workflow_execution(
             &self,

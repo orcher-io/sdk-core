@@ -250,6 +250,12 @@ impl ExecutionService for Engine {
         }
     }
 
+    async fn record_replay_verdict(
+        &self,
+        _: Request<RecordReplayVerdictRequest>,
+    ) -> std::result::Result<Response<RecordReplayVerdictResponse>, Status> {
+        Err(Status::unimplemented("scripted engine"))
+    }
     async fn complete_workflow_execution(
         &self,
         request: Request<CompleteWorkflowExecutionRequest>,
