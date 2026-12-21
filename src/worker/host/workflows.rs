@@ -25,6 +25,7 @@ use crate::proto::kernel::v1::{
 use crate::protocol::Command as BridgeCommand;
 use crate::state::replayer::JournalSteps;
 use crate::worker::drivers::StepResults;
+use crate::worker::poll::scope::PollScope;
 use crate::worker::{WorkflowExecutionTask, WorkflowWork, WorkflowWorkResult};
 use crate::{Error, Result};
 use orcher_proto::orcher::v1::JournalEntry;
@@ -55,6 +56,10 @@ struct Held {
     /// Whether the activation told the SDK to hold the run after answering
     /// it, when the SDK follows the kernel's word on it.
     hold: bool,
+    /// When the activation went out, or went out again whole.
+    began: std::time::Instant,
+    /// How many entries the journal it was resolved from has.
+    entries: usize,
 }
 
 /// What a continuation was sent in place of.
@@ -88,10 +93,13 @@ struct LiveRun {
 /// An SDK that decides for itself drops the least recently activated run to
 /// hold another, and the kernel follows it. One that follows the kernel's
 /// word (`Capabilities.kernel_holds_live_runs`) is told which runs to hold
-/// and which to drop: the kernel then keeps the runs it holds while they
-/// are active, and gives one's place to a new run only once it has been
-/// idle. With more runs active than it holds, it then holds a steady share
-/// of them, instead of each new run pushing out the next one due.
+/// and which to drop: the kernel then gives places to runs in turns. A run
+/// keeps its place for its turn while it stays active, and gives it to the
+/// next run once its turn is over or it has been idle. While every place is
+/// taken and no turn is over, the worker polls only for the runs it holds,
+/// so the others wait in the engine's queue instead of being replayed whole
+/// on every step; once a turn ends it polls for any run, and the engine
+/// hands it the one that has waited longest.
 struct LiveRuns {
     runs: lru::LruCache<String, LiveRun>,
     /// Set when the SDK follows the kernel's word on which runs it holds.
@@ -108,38 +116,185 @@ struct Told {
     reserved: HashSet<String>,
     /// Runs no longer held that the SDK has not been told of yet.
     released: Vec<String>,
+    /// The shortest turn a run holds its place for.
+    turn: std::time::Duration,
+    /// The turns of the runs that hold a place.
+    turns: HashMap<String, Turn>,
+    /// Where the runs the driver's polls are restricted to are set: `None`
+    /// when they never are.
+    scope: Option<Arc<PollScope>>,
+    /// What replays and steps have cost here.
+    costs: Costs,
+}
+
+/// What a replay costs for each journal entry, and what a held run's step
+/// costs, here: running averages over the activations answered.
+#[derive(Default)]
+struct Costs {
+    /// Seconds for each entry of a full activation's journal.
+    per_entry: Option<f64>,
+    /// Seconds for a continuation.
+    step: Option<f64>,
+}
+
+impl Costs {
+    /// How much a new measurement moves an average.
+    const WEIGHT: f64 = 0.125;
+
+    fn learn(average: &mut Option<f64>, seconds: f64) {
+        *average = Some(match *average {
+            Some(before) => before + (seconds - before) * Self::WEIGHT,
+            None => seconds,
+        });
+    }
+
+    /// An answer to a full activation of `entries` journal entries, or to
+    /// a continuation, came `took` after it went out.
+    fn answered(&mut self, entries: usize, continued: bool, took: std::time::Duration) {
+        let seconds = took.as_secs_f64();
+        if continued {
+            Self::learn(&mut self.step, seconds);
+        } else if entries > 0 {
+            Self::learn(&mut self.per_entry, seconds / entries as f64);
+        }
+    }
+
+    /// The longest journal a run not held may have to be taken while every
+    /// place is taken: one that replays for about what a held run's step
+    /// costs, so the replay at most doubles that step. 0 until both are
+    /// known.
+    fn journal_up_to(&self) -> u32 {
+        match (self.per_entry, self.step) {
+            (Some(per_entry), Some(step)) if per_entry > 0.0 => {
+                (step / per_entry).min(f64::from(u32::MAX)) as u32
+            }
+            _ => 0,
+        }
+    }
+}
+
+/// How a told SDK's places go to runs; see [`Workflows::telling_which_runs_to_hold`].
+pub(crate) struct Places {
+    /// How long a held run goes unactivated before its place may go to
+    /// another, whatever its turn.
+    pub(crate) idle_after: std::time::Duration,
+    /// The shortest turn a run holds its place for while others wait.
+    pub(crate) turn: std::time::Duration,
+    /// Where to restrict the driver's polls to the held runs while every
+    /// place is taken; `None` leaves them unrestricted.
+    pub(crate) scope: Option<Arc<PollScope>>,
+}
+
+/// A run's turn with a place: from when it took the place, or last paid for
+/// a replay to keep it.
+#[derive(Clone, Copy)]
+struct Turn {
+    since: std::time::Instant,
+    length: std::time::Duration,
+}
+
+/// A run's turn is this many times as long as the replay that started it,
+/// so replay costs at most about a tenth of a place's time.
+const TURN_PER_REPLAY: u32 = 10;
+
+impl Told {
+    /// When `run`, held, may give its place to another: once its turn is
+    /// over, or once it has gone `idle_after` without an activation.
+    fn place_ends(&self, run_id: &str, run: &LiveRun) -> std::time::Instant {
+        let idle = run.activated + self.idle_after;
+        let turn = self
+            .turns
+            .get(run_id)
+            .map_or(run.activated + self.turn, |turn| turn.since + turn.length);
+        idle.min(turn)
+    }
+
+    /// A run that just paid for a replay holds its place from now, for ten
+    /// times as long as the replay took, and never less than a turn.
+    fn start_turn(&mut self, run_id: &str, replay: std::time::Duration) {
+        let length = replay.saturating_mul(TURN_PER_REPLAY).max(self.turn);
+        self.turns.insert(
+            run_id.to_string(),
+            Turn {
+                since: std::time::Instant::now(),
+                length,
+            },
+        );
+    }
 }
 
 impl LiveRuns {
     /// Whether the run `run_id`, which was held until now if `was_held`,
     /// is to be held after its activation, reserving its place if so: a run
-    /// held keeps its place, a new one takes a free place or that of the
-    /// least recently activated run once idle, and is otherwise not held.
+    /// held keeps its place, a new one takes a free place or that of the held
+    /// run whose turn ended first, once one has, and is otherwise not held.
     fn admit(&mut self, run_id: &str, was_held: bool) -> bool {
-        let Some(told) = &mut self.told else {
+        let LiveRuns { runs, told } = self;
+        let Some(told) = told else {
             return false;
         };
         if was_held || told.reserved.contains(run_id) {
             told.reserved.insert(run_id.to_string());
             return true;
         }
-        if self.runs.len() + told.reserved.len() < told.max {
+        if runs.len() + told.reserved.len() < told.max {
             told.reserved.insert(run_id.to_string());
+            told.start_turn(run_id, std::time::Duration::ZERO);
             return true;
         }
-        let idle = self
-            .runs
-            .peek_lru()
-            .is_some_and(|(_, run)| run.activated.elapsed() >= told.idle_after);
-        if !idle {
+        let now = std::time::Instant::now();
+        let over = runs
+            .iter()
+            .map(|(held, run)| (told.place_ends(held, run), held))
+            .filter(|(ends, _)| *ends <= now)
+            .min_by_key(|(ends, _)| *ends)
+            .map(|(_, held)| held.clone());
+        let Some(over) = over else {
             return false;
-        }
-        if let Some((dropped, _)) = self.runs.pop_lru() {
-            let_go_of_journal(&dropped);
-            told.released.push(dropped);
-        }
+        };
+        runs.pop(&over);
+        let_go_of_journal(&over);
+        told.turns.remove(&over);
+        told.released.push(over);
         told.reserved.insert(run_id.to_string());
+        told.start_turn(run_id, std::time::Duration::ZERO);
         true
+    }
+
+    /// Restricts the driver's polls to the runs held while every place is
+    /// taken and no held run's turn is over yet, until the first one ends;
+    /// otherwise lets them take any run.
+    fn scope_polls(&self) {
+        let Some(told) = &self.told else {
+            return;
+        };
+        let Some(scope) = &told.scope else {
+            return;
+        };
+        if self.runs.len() + told.reserved.len() < told.max {
+            scope.open();
+            return;
+        }
+        let now = std::time::Instant::now();
+        // With every held run in an activation, none can give its place
+        // before its answer: a turn from now is when to look again.
+        let until = self
+            .runs
+            .iter()
+            .map(|(held, run)| told.place_ends(held, run))
+            .min()
+            .unwrap_or(now + told.turn);
+        if until <= now {
+            scope.open();
+            return;
+        }
+        let held = self
+            .runs
+            .iter()
+            .map(|(held, _)| held.clone())
+            .chain(told.reserved.iter().cloned())
+            .collect();
+        scope.hold_only(held, told.costs.journal_up_to(), until);
     }
 }
 
@@ -207,18 +362,26 @@ impl Workflows {
 
     /// The language SDK holds a run only when told, and drops the runs it is
     /// told to (`Capabilities.kernel_holds_live_runs`): the kernel decides
-    /// which runs it holds, giving a held run's place to another only once
-    /// it has gone `idle_after` without an activation. Without live runs it
-    /// changes nothing.
-    pub(crate) fn telling_which_runs_to_hold(self, idle_after: std::time::Duration) -> Self {
+    /// which runs it holds, giving places to runs in turns as `places` says.
+    /// Without live runs it changes nothing.
+    pub(crate) fn telling_which_runs_to_hold(self, places: Places) -> Self {
         if let Some(live) = &self.live {
             let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
             let max = live.runs.cap().get();
+            let Places {
+                idle_after,
+                turn,
+                scope,
+            } = places;
             live.told = Some(Told {
                 max,
                 idle_after,
                 reserved: HashSet::new(),
                 released: Vec::new(),
+                turn,
+                turns: HashMap::new(),
+                scope,
+                costs: Costs::default(),
             });
         }
         self
@@ -238,11 +401,15 @@ impl Workflows {
     /// activation is a full one.
     pub(crate) fn release(&self, run_id: &str) {
         if let Some(live) = &self.live {
-            live.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .runs
-                .pop(run_id);
+            let mut live = live.lock().unwrap_or_else(|e| e.into_inner());
+            live.runs.pop(run_id);
             let_go_of_journal(run_id);
+            if let Some(told) = &mut live.told {
+                if !told.reserved.contains(run_id) {
+                    told.turns.remove(run_id);
+                }
+            }
+            live.scope_polls();
         }
     }
 
@@ -255,6 +422,9 @@ impl Workflows {
     ///
     /// `hold` is whether the SDK was told to hold the run, when it follows
     /// the kernel's word on it: one not told holds nothing of it.
+    /// `replayed` is how long the answer took, when the activation was a
+    /// full one: a run held after it starts its turn with its place then.
+    #[allow(clippy::too_many_arguments)]
     fn keep_live(
         &self,
         run_id: &str,
@@ -263,6 +433,7 @@ impl Workflows {
         answer: &RunActivationResult,
         earlier: Option<&[KernelCommand]>,
         hold: bool,
+        replayed: Option<std::time::Duration>,
     ) {
         let Some(live) = &self.live else {
             return;
@@ -297,9 +468,16 @@ impl Workflows {
             _ => {
                 live.runs.pop(run_id);
                 let_go_of_journal(run_id);
+                if let Some(told) = &mut live.told {
+                    told.turns.remove(run_id);
+                }
+                live.scope_polls();
                 return;
             }
         };
+        if let (Some(told), Some(replayed)) = (&mut live.told, replayed) {
+            told.start_turn(run_id, replayed);
+        }
         hold_journal(run_id);
         let dropped = live.runs.push(
             run_id.to_string(),
@@ -315,9 +493,11 @@ impl Workflows {
             // Places are reserved for the runs told to hold, so none is
             // pushed out; if one were, the SDK is told to drop it.
             if let Some(told) = &mut live.told {
+                told.turns.remove(&dropped);
                 told.released.push(dropped);
             }
         }
+        live.scope_polls();
     }
 
     /// The next activation, once there is one; `None` once the driver has
@@ -388,6 +568,7 @@ impl Workflows {
                     activation.hold = hold;
                     activation.release_runs = std::mem::take(&mut told.released);
                 }
+                live.scope_polls();
                 hold
             }
             _ => false,
@@ -428,6 +609,8 @@ impl Workflows {
                 continued,
                 verify_token: work.task.verify_token.clone(),
                 hold,
+                began: std::time::Instant::now(),
+                entries: work.task.journal.len(),
             },
         );
         Some(activation)
@@ -456,6 +639,7 @@ impl Workflows {
                 // Its place stays reserved: told to hold it, the SDK holds
                 // it after the full activation.
                 full.hold = held.hold && self.is_telling();
+                held.began = std::time::Instant::now();
                 self.held_activations()
                     .insert(full.activation_id.clone(), held);
                 return self.again.send(full).map_err(|_| {
@@ -463,6 +647,12 @@ impl Workflows {
                 });
             }
             earlier = Some(continued.calls);
+        }
+        if let Some(live) = &self.live {
+            if let Some(told) = &mut live.lock().unwrap_or_else(|e| e.into_inner()).told {
+                told.costs
+                    .answered(held.entries, earlier.is_some(), held.began.elapsed());
+            }
         }
         // Kept from the answer's own calls, before the earlier ones join them.
         self.keep_live(
@@ -472,6 +662,9 @@ impl Workflows {
             &answer,
             earlier.as_deref(),
             held.hold,
+            // A full activation replayed the run's journal: what that cost
+            // sets the turn it earns.
+            earlier.is_none().then(|| held.began.elapsed()),
         );
         let old_branch_patches = old_branch_patches(&answer);
         if let Some(earlier) = earlier {
@@ -1237,18 +1430,43 @@ mod tests {
         work
     }
 
-    /// A driver whose SDK follows the kernel's word on which runs it holds.
+    /// A driver whose SDK follows the kernel's word on which runs it holds,
+    /// and whose held runs keep their places while active.
     fn telling_driver(max_live_runs: usize, idle_after: std::time::Duration) -> Driver {
+        turning_driver(
+            max_live_runs,
+            idle_after,
+            std::time::Duration::from_secs(3600),
+        )
+        .0
+    }
+
+    /// A driver whose SDK follows the kernel's word on which runs it holds,
+    /// giving places in turns of at least `turn`, and where it restricts
+    /// the driver's polls.
+    fn turning_driver(
+        max_live_runs: usize,
+        idle_after: std::time::Duration,
+        turn: std::time::Duration,
+    ) -> (Driver, Arc<PollScope>) {
         let (work, work_rx) = mpsc::channel(4);
         let (results_tx, results) = mpsc::channel(4);
+        let scope = Arc::new(PollScope::default());
         let workflows = Workflows::new("default".into(), work_rx, results_tx)
             .with_live_runs(max_live_runs)
-            .telling_which_runs_to_hold(idle_after);
-        Driver {
-            work,
-            results,
-            workflows,
-        }
+            .telling_which_runs_to_hold(Places {
+                idle_after,
+                turn,
+                scope: Some(Arc::clone(&scope)),
+            });
+        (
+            Driver {
+                work,
+                results,
+                workflows,
+            },
+            scope,
+        )
     }
 
     /// With more runs active than it holds, an SDK told which runs to hold
@@ -1373,6 +1591,129 @@ mod tests {
             .await;
         assert!(other.hold);
         assert!(other.release_runs.is_empty());
+    }
+
+    /// Once a held run's turn is over, its place goes to the next run that
+    /// comes, and the SDK is told to drop it; places go round, whichever run
+    /// is still active.
+    #[tokio::test]
+    async fn places_go_to_runs_in_turns() {
+        let hour = std::time::Duration::from_secs(3600);
+        let (mut driver, _) = turning_driver(2, hour, std::time::Duration::ZERO);
+        let mut held = Vec::new();
+        let mut released = Vec::new();
+        for run in ["run-a", "run-b", "run-c"] {
+            // Past the turns earned by the replays before, however short.
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let first = driver
+                .activate(work_for(run, "act-1", journal(&[], 0), false))
+                .await;
+            held.push(first.hold);
+            released.extend(first.release_runs.clone());
+            driver.answer(&first, vec![charge("charge_1", false)]).await;
+        }
+        assert_eq!(held, [true, true, true], "each run gets a turn");
+        assert_eq!(released, ["run-a"], "the turn that ended first gives way");
+
+        // run-a, released, is sent whole and takes the place whose turn
+        // ended first after it: run-b's.
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let again = driver
+            .activate(work_for("run-a", "act-2", journal(&["charge_1"], 1), true))
+            .await;
+        assert!(!again.continues);
+        assert!(again.hold);
+        assert_eq!(again.release_runs, ["run-b"]);
+    }
+
+    /// While every place is taken and no turn is over, polls take only the
+    /// held runs, until the first turn ends; with a place free, any run.
+    #[tokio::test]
+    async fn polls_take_only_held_runs_while_every_place_is_taken() {
+        let hour = std::time::Duration::from_secs(3600);
+        let turn = std::time::Duration::from_millis(300);
+        let (mut driver, scope) = turning_driver(2, hour, turn);
+
+        let a = driver
+            .activate(work_for("run-a", "a-1", journal(&[], 0), false))
+            .await;
+        assert!(scope.now().is_none(), "a place is free");
+        let b = driver
+            .activate(work_for("run-b", "b-1", journal(&[], 0), false))
+            .await;
+        // Both held runs are in an activation: polls wait for them, a turn
+        // at most.
+        let held = scope.now().expect("every place is taken");
+        let (mut runs, left) = (held.runs, held.left);
+        runs.sort();
+        assert_eq!(runs, ["run-a", "run-b"]);
+        assert!(left <= turn);
+
+        driver.answer(&a, vec![charge("charge_1", false)]).await;
+        driver.answer(&b, vec![charge("charge_1", false)]).await;
+        let left = scope.now().expect("no turn is over yet").left;
+        assert!(left <= turn && left > std::time::Duration::ZERO);
+
+        // Once the first turn ends, polls take any run, and the one that
+        // comes takes run-a's place.
+        tokio::time::sleep(turn + std::time::Duration::from_millis(50)).await;
+        assert!(scope.now().is_none(), "run-a's turn is over");
+        let c = driver
+            .activate(work_for("run-c", "act-1", journal(&[], 0), false))
+            .await;
+        assert!(c.hold);
+        assert_eq!(c.release_runs, ["run-a"]);
+
+        // A run that ends frees its place, and polls take any run again.
+        let complete = Command {
+            what: Some(command::What::CompleteRun(Default::default())),
+            ..Default::default()
+        };
+        driver.answer(&c, vec![complete]).await;
+        assert!(scope.now().is_none(), "run-c's place is free");
+    }
+
+    /// A run's turn is ten times its replay: a run whose full activation
+    /// took a while keeps its place past the shortest turn.
+    #[test]
+    fn a_turn_repays_the_replay_that_started_it() {
+        let mut told = Told {
+            max: 1,
+            idle_after: std::time::Duration::from_secs(3600),
+            reserved: HashSet::new(),
+            released: Vec::new(),
+            turn: std::time::Duration::from_secs(5),
+            turns: HashMap::new(),
+            scope: None,
+            costs: Costs::default(),
+        };
+        told.start_turn("short", std::time::Duration::from_millis(100));
+        told.start_turn("long", std::time::Duration::from_secs(2));
+        assert_eq!(
+            told.turns["short"].length,
+            std::time::Duration::from_secs(5)
+        );
+        assert_eq!(
+            told.turns["long"].length,
+            std::time::Duration::from_secs(20)
+        );
+    }
+
+    /// A run not held is let through while full only if its journal
+    /// replays for about what a held run's step costs.
+    #[test]
+    fn runs_cheap_to_replay_are_let_through() {
+        let mut costs = Costs::default();
+        assert_eq!(costs.journal_up_to(), 0, "nothing known yet");
+        // 600 entries replayed in 60 ms: 100 µs each.
+        costs.answered(600, false, std::time::Duration::from_millis(60));
+        assert_eq!(costs.journal_up_to(), 0, "a step's cost not known yet");
+        // A held run's step takes 4 ms: up to 40 entries replay for as much.
+        costs.answered(600, true, std::time::Duration::from_millis(4));
+        assert_eq!(costs.journal_up_to(), 40);
+        // An empty journal teaches nothing of a replay's cost.
+        costs.answered(0, false, std::time::Duration::from_secs(1));
+        assert_eq!(costs.journal_up_to(), 40);
     }
 
     /// An SDK that decides for itself is never told to hold or drop a run.

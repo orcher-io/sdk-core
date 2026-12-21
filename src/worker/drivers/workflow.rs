@@ -142,6 +142,10 @@ pub struct WorkflowDriverConfig {
     /// driver's pollers claim no new work. `None` (the default): load never
     /// holds the driver back.
     pub(crate) pressure: Option<crate::worker::governor::PressureGate>,
+    /// Set by the workflow host while every live-run place is taken: the
+    /// runs the driver's polls are then restricted to. `None` (the default):
+    /// every poll takes any run.
+    pub(crate) poll_scope: Option<Arc<crate::worker::poll::scope::PollScope>>,
     /// Where this driver's calls to the engine are recorded: the worker's
     /// wire measurements, shared with its other drivers. A driver has
     /// measurements of its own unless given these.
@@ -176,6 +180,7 @@ impl std::fmt::Debug for WorkflowDriverConfig {
             payload_seal,
             budget_share,
             pressure,
+            poll_scope,
             wire: _,
         } = self;
         f.debug_struct("WorkflowDriverConfig")
@@ -202,6 +207,7 @@ impl std::fmt::Debug for WorkflowDriverConfig {
             .field("payload_seal", payload_seal)
             .field("budget_share", budget_share)
             .field("pressure", pressure)
+            .field("poll_scope", poll_scope)
             .finish()
     }
 }
@@ -232,6 +238,7 @@ impl Default for WorkflowDriverConfig {
             payload_seal: None,
             budget_share: None,
             pressure: None,
+            poll_scope: None,
             wire: crate::observability::WireMetrics::new(),
         }
     }
@@ -658,6 +665,10 @@ impl WorkflowDriver {
             .with_credits(Arc::clone(&credits))
             .with_renewals(renewals.clone())
             .with_report_retry(report_retry.clone());
+            let poller = match &config.poll_scope {
+                Some(scope) => poller.with_scope(Arc::clone(scope)),
+                None => poller,
+            };
 
             let poller_id = poller_idx;
             tokio::spawn(async move {

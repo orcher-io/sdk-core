@@ -275,8 +275,13 @@ impl Host {
         };
 
         let workflows = if needed.workflows {
+            // While every live-run place is taken, the driver polls only for
+            // the runs the language holds; the kernel says which.
+            let poll_scope = (config.kernel_holds_live_runs && config.max_live_runs > 0)
+                .then(|| Arc::new(crate::worker::poll::scope::PollScope::default()));
             let (driver, work, results) = WorkflowDriver::new({
                 let mut driver_config = config.workflow_driver();
+                driver_config.poll_scope = poll_scope.clone();
                 driver_config.wire = Arc::clone(&wire);
                 driver_config.budget_share = shares.as_ref().map(|shares| shares.workflow.clone());
                 driver_config.pressure = pressure.clone();
@@ -302,7 +307,11 @@ impl Host {
                     workflows::Workflows::new(config.connection.namespace.clone(), work, results)
                         .with_live_runs(config.max_live_runs);
                 if config.kernel_holds_live_runs {
-                    workflows.telling_which_runs_to_hold(config.live_run_idle_after)
+                    workflows.telling_which_runs_to_hold(workflows::Places {
+                        idle_after: config.live_run_idle_after,
+                        turn: config.live_run_turn,
+                        scope: poll_scope,
+                    })
                 } else {
                     workflows
                 }

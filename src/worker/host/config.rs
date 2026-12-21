@@ -40,6 +40,9 @@ pub const DEFAULT_SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 /// kernel may give its place to another run, when it decides which runs
 /// are held ([`HostConfig::live_run_idle_after`]).
 pub const DEFAULT_LIVE_RUN_IDLE_AFTER: Duration = Duration::from_secs(60);
+/// The shortest turn a run holds a live-run place for while other runs wait
+/// for one ([`HostConfig::live_run_turn`]).
+pub const DEFAULT_LIVE_RUN_TURN: Duration = Duration::from_secs(5);
 /// How long the drivers keep running past the shutdown grace, to send the
 /// last results and hand back the activations the language did not finish.
 pub const RELEASE_MARGIN: Duration = Duration::from_secs(5);
@@ -187,17 +190,29 @@ pub struct HostConfig {
     /// kernel tells it to, and drops the runs the kernel releases
     /// (`Capabilities.kernel_holds_live_runs`). The kernel then decides which
     /// runs are held: with more runs active than
-    /// [`max_live_runs`](Self::max_live_runs), it keeps the ones it holds
-    /// while they stay active, and gives a held run's place to another only
-    /// once it has gone [`live_run_idle_after`](Self::live_run_idle_after)
-    /// without an activation. `false` (the default): the SDK decides for
-    /// itself, and the kernel follows what it drops.
+    /// [`max_live_runs`](Self::max_live_runs), places go to runs in turns
+    /// ([`live_run_turn`](Self::live_run_turn)), and while every place is
+    /// taken the worker polls only for the runs it holds, so the others wait
+    /// in the engine's queue instead of replaying their journals on every
+    /// step. A held run whose turn is over, or that has gone
+    /// [`live_run_idle_after`](Self::live_run_idle_after) without an
+    /// activation, gives its place to the next run. `false` (the default):
+    /// the SDK decides for itself, and the kernel follows what it drops.
     pub kernel_holds_live_runs: bool,
     /// How long a run held between activations goes without one before the
     /// kernel may give its place to another run, when it decides which runs
     /// are held ([`kernel_holds_live_runs`](Self::kernel_holds_live_runs)).
     /// Default: one minute.
     pub live_run_idle_after: Duration,
+    /// The shortest turn a run holds a live-run place for while other runs
+    /// wait for one, when the kernel decides which runs are held
+    /// ([`kernel_holds_live_runs`](Self::kernel_holds_live_runs)). A run's
+    /// turn is ten times as long as the replay that gave it its place, and
+    /// never shorter than this, so replay stays a small share of the
+    /// worker's time however long the runs' histories grow. A run waits for
+    /// a place at most about (active runs / places) turns. Default: five
+    /// seconds.
+    pub live_run_turn: Duration,
     /// The language SDK runs verify activations
     /// (`RunActivation.mode`, `docs/workflow-versioning.md`): it runs
     /// nothing the run's history does not answer. With a
@@ -237,6 +252,7 @@ impl HostConfig {
             max_live_runs: 0,
             kernel_holds_live_runs: false,
             live_run_idle_after: DEFAULT_LIVE_RUN_IDLE_AFTER,
+            live_run_turn: DEFAULT_LIVE_RUN_TURN,
             verify_activations: false,
         }
     }
