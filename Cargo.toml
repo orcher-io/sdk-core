@@ -12,7 +12,7 @@ categories = ["asynchronous", "network-programming"]
 
 [dependencies]
 # Protocol definitions
-orcher-proto = "0.29"
+orcher-proto = "0.30"
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }
@@ -97,5 +97,3 @@ resolver = "2"
 # See [lints] above: the struct update is there for fields not yet added.
 needless_update = "allow"
 
-[patch.crates-io]
-orcher-proto = { git = "https://github.com/orcher-io/protos", branch = "orcher/host-rate-limits" }
