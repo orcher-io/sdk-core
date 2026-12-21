@@ -28,6 +28,8 @@ bench/run.sh my-change --engine-image orcher-local/engine:abc1234   # an unrelea
 bench/run.sh my-change --only throughput-1,throughput-10   # sustained load: runs/s, latency
 bench/run.sh my-change --only scaling-1,scaling-2,scaling-4   # runs/s on 1, 2 and 4 worker processes
 bench/run.sh my-change --only scaling-1,scaling-2 --worker python   # the same for an SDK
+bench/run.sh my-change --only throughput-10 --in-flight 50,100,200,400 --secs 60 \
+  --worker-processes 4 --stop-at-p99-ms 1000   # raise the load step by step
 bench/run.sh my-change-shared --upstream shared   # see "#38" below
 bench/compare.sh bench/results/baseline-2026-10-18.json bench/results/my-change.json
 ```
@@ -307,3 +309,19 @@ channel; when the drivers have one, run the suite with it on and off.
 - **Engine CPU**: the engine runs in Docker, where its CPU time depends on
   the host; its Postgres work is what is compared. Its `/metrics` endpoint
   has no per-RPC counters in 0.5.5, which is why the proxy counts them.
+
+## Raising the load step by step
+
+`--in-flight N,N,...` runs each chosen sustained-load scenario (`throughput-*`,
+`scaling-*`) once for each count of runs kept in flight, as a scenario of its
+own named `scenario@N`, for `--secs` seconds each (default: the scenario's
+own), on `--worker-processes` worker processes (default: the scenario's own).
+`--stop-at-p99-ms` ends a scenario's ramp after the first step whose run
+start-to-end p99 passes it. Each step reports runs/s, tasks/s, and p50, p99 and
+p99.9 of run start-to-end (from the client), start-to-first-activation and task
+scheduled-to-started (from the engine's rows).
+
+To drive another engine, such as a sharded one behind a balancer, run
+`orcher-bench suite` directly on the worker host with `--engine` set to the
+balancer and `--pg` given once for each database: latencies are read from
+every database together, and the statement statistics from the first.

@@ -3,6 +3,7 @@
 #
 #   bench/run.sh LABEL [--engine-version V | --engine-image IMAGE] [--only a,b]
 #                      [--upstream mirror|shared]
+#                      [--in-flight N,N,... [--secs S] [--worker-processes K] [--stop-at-p99-ms MS]]
 #
 # Starts Postgres 17 (with pg_stat_statements) and the engine image
 # ghcr.io/orcher-io/orcher:V (default: latest, the latest release) in Docker,
@@ -55,6 +56,7 @@ while [ $# -gt 0 ]; do
     --engine-image) ENGINE_IMAGE=$2; shift 2 ;;
     --only) SUITE_ARGS+=(--only "$2"); shift 2 ;;
     --upstream) SUITE_ARGS+=(--upstream "$2"); shift 2 ;;
+    --in-flight|--secs|--worker-processes|--stop-at-p99-ms) SUITE_ARGS+=("$1" "$2"); shift 2 ;;
     --worker) WORKER=$2; SUITE_ARGS+=(--worker "$2"); shift 2 ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $1" >&2; usage ;;
