@@ -136,6 +136,41 @@ impl Scenario {
         self.deadline_secs = secs;
         self
     }
+
+    /// This sustained-load scenario at another load: `in_flight` runs for
+    /// `secs` seconds, on `processes` worker processes if given, named
+    /// `name@in_flight` so each step of a ramp is a scenario of its own in
+    /// the results. `None` for a scenario that is not a sustained load.
+    pub fn at_load(
+        &self,
+        in_flight: u64,
+        secs: Option<u64>,
+        processes: Option<u32>,
+    ) -> Option<Self> {
+        let sustain = self.sustain?;
+        let name: &'static str = Box::leak(format!("{}@{in_flight}", self.name).into_boxed_str());
+        let processes = processes.unwrap_or(self.worker_processes);
+        let about: &'static str = Box::leak(
+            format!(
+                "{}; stepped to {in_flight} runs in flight on {processes} worker process(es)",
+                self.about
+            )
+            .into_boxed_str(),
+        );
+        Some(Self {
+            name,
+            about,
+            sustain: Some(Sustain {
+                concurrency: in_flight,
+                secs: secs.unwrap_or(sustain.secs),
+            }),
+            worker_processes: processes,
+            // Against one process at the same load, which a ramp does not
+            // run.
+            scales_from: None,
+            ..self.clone()
+        })
+    }
 }
 
 fn noop() -> TaskSpec {
@@ -447,6 +482,10 @@ pub struct Throughput {
     pub end_to_end: Percentiles,
     /// From a task being scheduled to being started, from the engine's rows.
     pub schedule_to_start: Percentiles,
+    /// From a run being submitted to its first activation, from the
+    /// engine's rows. Absent from results written before it was measured.
+    #[serde(default)]
+    pub first_activation: Percentiles,
 }
 
 fn one() -> u32 {
@@ -968,6 +1007,7 @@ impl Bench {
                 tasks_per_s: result.busy.worker.tasks as f64 / window,
                 end_to_end,
                 schedule_to_start: self.pg.schedule_to_start(queue).await?,
+                first_activation: self.pg.first_activations(queue).await?,
             });
         }
         if scenario.contention.is_some() {
