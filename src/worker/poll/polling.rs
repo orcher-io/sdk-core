@@ -89,7 +89,7 @@ use crate::error::{Error, Result};
 use crate::types::WorkflowExecution;
 use orcher_proto::orcher::v1::{
     actor_service_client::ActorServiceClient, execution_service_client::ExecutionServiceClient,
-    ActorOperation, JournalEntry, PollActorOperationRequest, PollTaskExecutionRequest,
+    ActorOperation, HeldRuns, JournalEntry, PollActorOperationRequest, PollTaskExecutionRequest,
     PollTaskExecutionsRequest, PollWorkflowExecutionRequest, PollWorkflowExecutionsRequest,
     QueryRequest, UpdateRequest,
 };
@@ -424,6 +424,10 @@ pub struct WorkflowExecutionPoller {
     /// poller brings, from when it arrives until its report is sent.
     renewals: Option<crate::worker::claim_renewal::ClaimRenewals>,
 
+    /// Shared with the workflow host: the runs a poll is restricted to while
+    /// every live-run place is taken. `None`: every poll takes any run.
+    scope: Option<Arc<crate::worker::poll::scope::PollScope>>,
+
     /// Whether to ask for several items in one poll. Cleared for good once
     /// the engine answers that it hands out only one.
     batch_polls: bool,
@@ -544,6 +548,7 @@ impl WorkflowExecutionPoller {
             scaler: None,
             credits: None,
             renewals: None,
+            scope: None,
             batch_polls: true,
             histories,
             index: 0,
@@ -580,6 +585,34 @@ impl WorkflowExecutionPoller {
     ) -> Self {
         self.renewals = Some(renewals);
         self
+    }
+
+    /// Restrict each poll to the runs `scope` names while it names any.
+    pub(crate) fn with_scope(mut self, scope: Arc<crate::worker::poll::scope::PollScope>) -> Self {
+        self.scope = Some(scope);
+        self
+    }
+
+    /// The request for a poll made now: the prebuilt one, restricted to the
+    /// runs the worker holds, and those still cheap to replay, while every
+    /// live-run place is taken, and then waiting no longer than the
+    /// restriction lasts.
+    fn poll_request(&self) -> PollWorkflowExecutionRequest {
+        let mut request = self.poll_request_template.clone();
+        if let Some(held) = self.scope.as_ref().and_then(|scope| scope.now()) {
+            request.only_held_runs = Some(HeldRuns {
+                execution_ids: held.runs,
+                or_journal_up_to: held.up_to,
+                ..Default::default()
+            });
+            let most = Duration::from_secs(self.config.poll_timeout_seconds.max(0) as u64);
+            let wait = held.left.min(most);
+            request.poll_timeout = Some(prost_types::Duration {
+                seconds: wait.as_secs() as i64,
+                nanos: wait.subsec_nanos() as i32,
+            });
+        }
+        request
     }
 
     /// Polls for workflow execution steps until shutdown.
@@ -1009,7 +1042,7 @@ impl WorkflowExecutionPoller {
         if max_items > 1 && self.batch_polls {
             tokio::time::sleep(Duration::from_millis(10)).await;
             let mut request = tonic::Request::new(PollWorkflowExecutionsRequest {
-                poll: Some(self.poll_request_template.clone()),
+                poll: Some(self.poll_request()),
                 max_items: u32::try_from(max_items).unwrap_or(u32::MAX),
                 ..Default::default()
             });
@@ -1057,7 +1090,7 @@ impl WorkflowExecutionPoller {
         tokio::time::sleep(Duration::from_millis(10)).await;
 
         // Clone the prebuilt request rather than building one for each poll.
-        let request_body = self.poll_request_template.clone();
+        let request_body = self.poll_request();
 
         // Give the call 10 seconds more than the long poll, so the client does
         // not time out before the server answers.

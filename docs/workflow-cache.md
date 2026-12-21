@@ -119,13 +119,30 @@ kernel's word instead, and evicts nothing on its own:
 - `RunActivation.release_runs = 11`: drop these runs' code before running
   this activation; the kernel no longer holds them.
 
-The kernel then decides. A held run keeps its place. A new run takes a free
-place, or the place of the least recently activated held run once that one
-has gone `HostConfig::live_run_idle_after` (one minute) without an
-activation, which is released; otherwise it is not held. With more runs
-active than places, a steady share of them stays held. Places are reserved
-while an activation told to hold is out, so a hold is never broken by
-another run's answer.
+The kernel then decides, giving places to runs in turns. A new run takes a
+free place. With none free, it takes the place of the held run whose turn
+ended first, which is released; otherwise it is not held. A run's turn
+starts when it pays for a replay to take or keep its place, and lasts ten
+times as long as that replay took, never less than
+`HostConfig::live_run_turn` (five seconds). A held run that has gone
+`HostConfig::live_run_idle_after` (one minute) without an activation gives
+its place up whatever its turn. Places are reserved while an activation told
+to hold is out, so a hold is never broken by another run's answer.
+
+While every place is taken and no turn is over, the workflow driver polls
+only for the runs held (`PollWorkflowExecutionRequest.only_held_runs`), and
+waits no longer than the first turn left. The other runs wait in the
+engine's queue instead of being sent to this worker and replayed whole on
+every step, which made a run's cost grow with the square of its length
+(orcher#208). Once a turn ends, the driver polls for any run, and the engine
+hands it the one that has waited longest. A run not held whose journal is
+still short is let through all along (`HeldRuns.or_journal_up_to`): as many
+entries as replay for about what a held run's step costs, learned from the
+activations answered. Free slots then stay busy, and a new run starts at once
+instead of waiting for a place. Replay then costs about a tenth of
+a place's time at most, however long the histories grow, and a run waits
+for a place for about (active runs / places) turns at most. An engine from
+before the field ignores it: its runs replay as before.
 
 The process's store of run journals keeps the journal of every run the
 kernel holds, whatever its budget: dropping it would send the run's next
