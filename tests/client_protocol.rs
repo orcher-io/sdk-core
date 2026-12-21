@@ -26,6 +26,15 @@ struct Engine {
 
 #[tonic::async_trait]
 impl WorkflowService for Engine {
+    async fn read_run_stream(
+        &self,
+        _: tonic::Request<orcher_proto::orcher::v1::ReadRunStreamRequest>,
+    ) -> std::result::Result<
+        tonic::Response<orcher_proto::orcher::v1::ReadRunStreamResponse>,
+        tonic::Status,
+    > {
+        Err(tonic::Status::unimplemented("not scripted"))
+    }
     async fn start_workflow(
         &self,
         request: Request<StartWorkflowRequest>,

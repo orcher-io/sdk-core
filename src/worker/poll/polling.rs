@@ -608,6 +608,12 @@ impl WorkflowExecutionPoller {
         renewals: crate::worker::claim_renewal::ClaimRenewals,
     ) -> Self {
         self.renewals = Some(renewals);
+        // The engine may then give the activations it hands out a short
+        // claim term: one renewed every third of it, as `renewals` does, is
+        // held for as long as it runs, and one whose worker stopped answering
+        // goes back to its queue within the term rather than the engine's
+        // default. A poller without renewals never says so.
+        self.poll_request_template.renews_claims = true;
         self
     }
 
@@ -2661,6 +2667,25 @@ mod tests {
             "if this becomes retryable the poller takes the quick-retry path, which is fine; \
              the point is that neither path may stop the poller"
         );
+    }
+
+    /// A poller used without a driver renews no claims, so its polls never
+    /// ask for the short claim term a renewing worker gets.
+    #[tokio::test]
+    async fn a_poller_without_renewals_does_not_say_it_renews_claims() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (shutdown, _) = tokio::sync::watch::channel(false);
+        let (task_sender, _tasks) = mpsc::channel(1);
+        let poller = WorkflowExecutionPoller::new(
+            PollerConfig::default(),
+            format!("http://{addr}"),
+            shutdown,
+            task_sender,
+        )
+        .await
+        .expect("a poller");
+        assert!(!poller.poll_request().renews_claims);
     }
 
     #[test]
