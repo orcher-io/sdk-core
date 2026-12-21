@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.27.0](https://github.com/orcher-io/sdk-core/compare/v0.26.0...v0.27.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* **protocol:** make the protocol structs and enums non-exhaustive ([#234](https://github.com/orcher-io/sdk-core/issues/234))
+
+### Features
+
+* **bench:** raise a sustained load step by step, and read latencies from every database ([#237](https://github.com/orcher-io/sdk-core/issues/237)) ([fc82051](https://github.com/orcher-io/sdk-core/commit/fc820511c14d3eda85324218abd8c588c5537879))
+* carry a task's rate limit to the worker and report its use ([#241](https://github.com/orcher-io/sdk-core/issues/241)) ([ae74bbe](https://github.com/orcher-io/sdk-core/commit/ae74bbe0d6ab9ee6e66e549d909e2844722204f5))
+* fairness key and weight on starts and child workflows ([#228](https://github.com/orcher-io/sdk-core/issues/228)) ([061c894](https://github.com/orcher-io/sdk-core/commit/061c894361dbeb4e1ee017d1b645acbc4bd3bddb))
+* give live-run places in turns, and poll only for held runs while every place is taken ([#236](https://github.com/orcher-io/sdk-core/issues/236)) ([bd5598a](https://github.com/orcher-io/sdk-core/commit/bd5598a6ea325d9d3384848d4f1e9f97c48d38b5))
+* **protocol:** make the protocol structs and enums non-exhaustive ([#234](https://github.com/orcher-io/sdk-core/issues/234)) ([9a02083](https://github.com/orcher-io/sdk-core/commit/9a0208343b0d5014a254de1293ce98207da687b6))
+* tell the engine a driver's poller renews its claims ([#240](https://github.com/orcher-io/sdk-core/issues/240)) ([7ae7810](https://github.com/orcher-io/sdk-core/commit/7ae7810baa6f8c46cb9efaa915180f0248ca73e3))
+
+
+### Bug Fixes
+
+* retry hand-backs made while the worker runs ([#239](https://github.com/orcher-io/sdk-core/issues/239)) ([aa6b9a3](https://github.com/orcher-io/sdk-core/commit/aa6b9a39e3cc8d4eb5fbdbb0de2929ed5502f99c))
+
 ## [0.26.0](https://github.com/orcher-io/sdk-core/compare/v0.25.2...v0.26.0) (2026-12-20)
 
 
