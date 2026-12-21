@@ -113,6 +113,11 @@ pub(crate) fn commands(
                         retry_policy,
                         headers,
                         priority: cmd.priority,
+                        rate_limit: cmd.rate_limit.map(|limit| proto::RateLimitUse {
+                            key: limit.key,
+                            cost: limit.cost,
+                            ..Default::default()
+                        }),
                         ..Default::default()
                     })),
                     ..Default::default()
@@ -560,6 +565,10 @@ impl From<proto::PollTaskExecutionResponse> for TaskExecutionTask {
                 .heartbeat_timeout
                 .map(|d| Duration::new(d.seconds as u64, d.nanos as u32)),
             priority: poll_response.priority,
+            rate_limit: poll_response
+                .rate_limit
+                .filter(|limit| !limit.key.is_empty())
+                .map(|limit| crate::protocol::TaskRateLimit::new(limit.key, limit.cost)),
         }
     }
 }
@@ -638,6 +647,47 @@ mod tests {
             ..task_poll("order-1")
         });
         assert_eq!(polled.priority, 7);
+    }
+
+    /// A task's rate limit reaches the engine with its schedule command, and
+    /// comes back with the poll that hands it out; an empty key is no limit.
+    #[test]
+    fn a_tasks_rate_limit_goes_to_the_engine_and_comes_back() {
+        let sent = commands(
+            vec![BridgeCommand::ScheduleTask(
+                crate::protocol::ScheduleTaskCommand {
+                    task_id: "ask_0".into(),
+                    task_type: "ask".into(),
+                    ..Default::default()
+                }
+                .with_rate_limit(crate::protocol::TaskRateLimit::new("openai", 900)),
+            )],
+            "orders",
+            "default",
+        )
+        .unwrap();
+        let Some(proto::command::Attributes::ScheduleTask(attrs)) = &sent[0].attributes else {
+            panic!("{sent:?}");
+        };
+        let limit = attrs.rate_limit.as_ref().expect("the rate limit");
+        assert_eq!((limit.key.as_str(), limit.cost), ("openai", 900));
+
+        let polled = TaskExecutionTask::from(proto::PollTaskExecutionResponse {
+            rate_limit: Some(proto::RateLimitUse {
+                key: "openai".into(),
+                cost: 900,
+                ..Default::default()
+            }),
+            ..task_poll("order-1")
+        });
+        let limit = polled.rate_limit.expect("the rate limit");
+        assert_eq!((limit.key.as_str(), limit.cost), ("openai", 900));
+
+        let unkeyed = TaskExecutionTask::from(proto::PollTaskExecutionResponse {
+            rate_limit: Some(proto::RateLimitUse::default()),
+            ..task_poll("order-1")
+        });
+        assert!(unkeyed.rate_limit.is_none());
     }
 
     /// A child's priority reaches the engine with its start command, and a

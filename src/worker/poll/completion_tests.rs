@@ -2315,6 +2315,7 @@ fn charged_activation(workflow_id: &str, token: &str) -> PollWorkflowExecutionRe
 
 fn schedule(task_id: &str, task_type: &str) -> BridgeCommand {
     BridgeCommand::ScheduleTask(crate::protocol::ScheduleTaskCommand {
+        rate_limit: None,
         sequence: 0,
         task_id: task_id.into(),
         task_type: task_type.into(),
@@ -2924,6 +2925,7 @@ mod size_limits {
 
     fn task_result(bytes: usize) -> TaskReport {
         TaskReport::Complete {
+            rate_limit: Default::default(),
             token: b"task-token".to_vec(),
             result: vec![b'x'; bytes],
             task: TaskIds {

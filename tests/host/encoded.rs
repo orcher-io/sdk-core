@@ -155,3 +155,79 @@ async fn bytes_that_are_not_the_message_are_a_protocol_error() {
     assert!(engine.script().completed.is_empty());
     host.shutdown().await;
 }
+
+/// A task's rate limit reaches the language with its assignment; the cost
+/// it used and the provider's refusal reach the engine with its outcome.
+#[tokio::test]
+async fn a_tasks_rate_limit_crosses_both_ways() {
+    use orcher_proto::kernel::v1::Failure;
+    use orcher_proto::orcher::v1::RateLimitUse;
+
+    let engine = Engine::default();
+    for (step, token) in [("charge_0", "token-1"), ("charge_1", "token-2")] {
+        let mut handed = task(step, token);
+        handed.rate_limit = Some(RateLimitUse {
+            key: "openai".into(),
+            cost: 1_200,
+            ..Default::default()
+        });
+        engine.script().tasks.push_back(handed);
+    }
+    let host = worker(&engine).await;
+    let encoded = host.encoded();
+
+    // A call that went through, using fewer tokens than expected.
+    let bytes = encoded.next_task().await.expect("a task");
+    let assignment = TaskAssignment::decode(bytes.as_slice()).expect("a TaskAssignment");
+    let limit = assignment.rate_limit.expect("the task's rate limit");
+    assert_eq!((limit.key.as_str(), limit.cost), ("openai", 1_200));
+    let outcome = TaskOutcome {
+        token: assignment.token,
+        result: Some(task_outcome::Result::Value(Payload {
+            data: b"{}".to_vec(),
+            ..Default::default()
+        })),
+        rate_limit_used_cost: 830,
+        ..Default::default()
+    };
+    encoded
+        .complete_task(&outcome.encode_to_vec())
+        .await
+        .unwrap();
+
+    // A call the provider refused, asking for a 20 second wait.
+    let bytes = encoded.next_task().await.expect("a task");
+    let assignment = TaskAssignment::decode(bytes.as_slice()).expect("a TaskAssignment");
+    let outcome = TaskOutcome {
+        token: assignment.token,
+        result: Some(task_outcome::Result::Failure(Failure {
+            message: "429 Too Many Requests".into(),
+            ..Default::default()
+        })),
+        rate_limited_for: Some(orcher_proto::prost_types::Duration {
+            seconds: 20,
+            nanos: 0,
+        }),
+        ..Default::default()
+    };
+    encoded
+        .complete_task(&outcome.encode_to_vec())
+        .await
+        .unwrap();
+
+    eventually("both outcomes reached the engine", || {
+        let script = engine.script();
+        !script.completed.is_empty() && !script.failed.is_empty()
+    })
+    .await;
+    let (used, wait) = {
+        let script = engine.script();
+        (
+            script.completed[0].rate_limit_used_cost,
+            script.failed[0].rate_limited_for,
+        )
+    };
+    assert_eq!(used, 830);
+    assert_eq!(wait.expect("the refusal's wait").seconds, 20);
+    host.shutdown().await;
+}

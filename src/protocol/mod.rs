@@ -17,7 +17,7 @@ pub use result::{
     FailWorkflowCommand, OrphanPolicy, QueryChildWorkflowCommand, QueryResponse, QueryResult,
     RecordStepResultCommand, RequestCancellationCommand, RestartFreshCommand, RestartFreshRequest,
     ScheduleTaskCommand, SendEventCommand, StartChildWorkflowCommand, StartTimerCommand,
-    StepFailure, TaskRetryPolicy, UpdateResponse, UpdateResult, WaitForEventCommand,
+    StepFailure, TaskRateLimit, TaskRetryPolicy, UpdateResponse, UpdateResult, WaitForEventCommand,
     WorkflowRetryPolicy,
 };
 
@@ -42,6 +42,7 @@ mod tests {
     #[test]
     fn test_command_serialization() {
         let command = Command::ScheduleTask(ScheduleTaskCommand {
+            rate_limit: None,
             sequence: 1,
             task_id: "task-1".to_string(),
             task_type: "ProcessPayment".to_string(),

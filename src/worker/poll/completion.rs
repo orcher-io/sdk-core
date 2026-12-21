@@ -632,6 +632,7 @@ pub(crate) enum TaskReport {
     Complete {
         token: Vec<u8>,
         result: Vec<u8>,
+        rate_limit: crate::worker::drivers::task::RateLimitReport,
         task: TaskIds,
     },
     Fail {
@@ -642,6 +643,7 @@ pub(crate) enum TaskReport {
         failure_type: String,
         /// The task's code said no retry can succeed.
         non_retryable: bool,
+        rate_limit: crate::worker::drivers::task::RateLimitReport,
         task: TaskIds,
     },
 }
@@ -1129,6 +1131,7 @@ impl Completer {
             TaskReport::Complete {
                 token,
                 result,
+                rate_limit,
                 task,
             } => {
                 let max = self.max_message_bytes();
@@ -1137,6 +1140,7 @@ impl Completer {
                     namespace: self.caller.namespace.clone(),
                     identity: self.caller.identity.clone(),
                     result,
+                    rate_limit_used_cost: rate_limit.used_cost,
                     ..Default::default()
                 };
                 // Sealed once, here, before the result is measured: sealing
@@ -1166,7 +1170,7 @@ impl Completer {
                     report_event!(warn, task.ids(), reason = %message,
                         "Task result too large to send; failing the task");
                     return self
-                        .send_task_failure(request.task_token, message, task)
+                        .send_task_failure(request.task_token, message, rate_limit.used_cost, task)
                         .await;
                 }
                 let token = request.task_token.clone();
@@ -1218,7 +1222,8 @@ impl Completer {
                         let message = refused_as_too_large(&what, size);
                         report_event!(warn, task.ids(), reason = %message,
                             "Task result refused as too large; failing the task");
-                        self.send_task_failure(token, message, task).await
+                        self.send_task_failure(token, message, rate_limit.used_cost, task)
+                            .await
                     }
                     Delivery::Declined(code) => Delivery::Declined(code),
                     Delivery::Abandoned => Delivery::Abandoned,
@@ -1229,24 +1234,41 @@ impl Completer {
                 message,
                 failure_type,
                 non_retryable,
+                rate_limit,
                 task,
             } => {
-                self.send_task_fail(token, message, failure_type, non_retryable, task)
-                    .await
+                self.send_task_fail(
+                    token,
+                    message,
+                    failure_type,
+                    non_retryable,
+                    rate_limit,
+                    task,
+                )
+                .await
             }
         }
     }
 
     /// Fail the task whose result is too large to send: final, since the same
-    /// code produces the same result.
+    /// code produces the same result. What it used of its rate limit still
+    /// counts.
     async fn send_task_failure(
         &self,
         token: Vec<u8>,
         message: String,
+        used_cost: u64,
         task: TaskIds,
     ) -> Delivery<()> {
-        self.send_task_fail(token, message, PAYLOAD_TOO_LARGE.to_string(), true, task)
-            .await
+        self.send_task_fail(
+            token,
+            message,
+            PAYLOAD_TOO_LARGE.to_string(),
+            true,
+            crate::worker::drivers::task::RateLimitReport::used(used_cost),
+            task,
+        )
+        .await
     }
 
     async fn send_task_fail(
@@ -1255,6 +1277,7 @@ impl Completer {
         message: String,
         failure_type: String,
         non_retryable: bool,
+        rate_limit: crate::worker::drivers::task::RateLimitReport,
         task: TaskIds,
     ) -> Delivery<()> {
         let max = self.max_message_bytes();
@@ -1271,6 +1294,11 @@ impl Completer {
                 details: vec![],
                 non_retryable,
                 ..Default::default()
+            }),
+            rate_limit_used_cost: rate_limit.used_cost,
+            rate_limited_for: rate_limit.refused_for.map(|wait| prost_types::Duration {
+                seconds: wait.as_secs() as i64,
+                nanos: wait.subsec_nanos() as i32,
             }),
             ..Default::default()
         };
@@ -1328,6 +1356,8 @@ impl Completer {
             format!("The task's input could not be opened: {e}"),
             crate::wire::seal::PAYLOAD_UNREADABLE.to_string(),
             false,
+            // Never run: nothing used.
+            crate::worker::drivers::task::RateLimitReport::default(),
             ids,
         )
         .await;

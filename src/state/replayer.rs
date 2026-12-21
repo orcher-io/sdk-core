@@ -1380,6 +1380,7 @@ mod tests {
 
     fn task(task_id: &str, task_type: &str) -> Command {
         Command::ScheduleTask(ScheduleTaskCommand {
+            rate_limit: None,
             sequence: 0,
             task_id: task_id.into(),
             task_type: task_type.into(),

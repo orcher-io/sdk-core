@@ -399,6 +399,10 @@ pub struct TaskExecutionTask {
     /// The priority the task was scheduled with; higher first. 0 from an
     /// engine that does not report it.
     pub priority: u32,
+
+    /// The provider rate limit the task counts against, as it was
+    /// scheduled. `None`: none, or an engine that does not report it.
+    pub rate_limit: Option<crate::protocol::TaskRateLimit>,
 }
 
 /// Poller for workflow execution steps.

@@ -589,6 +589,7 @@ fn task(task_id: &str, token: &str) -> PollTaskExecutionResponse {
 
 fn succeeded(work: &TaskWork) -> TaskWorkResult {
     TaskWorkResult {
+        rate_limit: Default::default(),
         task_token: work.task.task_token.clone(),
         result: Ok(b"{}".to_vec()),
     }
@@ -699,6 +700,7 @@ async fn a_final_refusal_of_a_task_report_is_not_retried_and_does_not_trip_the_b
             succeeded(&work)
         } else {
             TaskWorkResult {
+                rate_limit: Default::default(),
                 task_token: work.task.task_token.clone(),
                 result: Err(crate::Error::internal("the handler failed")),
             }
@@ -815,6 +817,7 @@ async fn task_completions_in_flight_are_capped_and_counted_when_they_land() {
     // With the slot taken, a result the SDK hands back waits in the channel,
     // as the next task waits in the pollers'.
     let early = TaskWorkResult {
+        rate_limit: Default::default(),
         task_token: b"tok-early".to_vec(),
         result: Ok(b"{}".to_vec()),
     };
@@ -1711,6 +1714,7 @@ async fn a_task_failure_reports_its_type_and_non_retryable_mark() {
         parts
             .result_tx
             .send(TaskWorkResult {
+                rate_limit: Default::default(),
                 task_token: work.task.task_token.clone(),
                 result: Err(error),
             })
@@ -2817,6 +2821,7 @@ mod sealed {
         parts
             .result_tx
             .send(TaskWorkResult {
+                rate_limit: Default::default(),
                 task_token: work.task.task_token.clone(),
                 result: Ok(RESULT.to_vec()),
             })

@@ -397,6 +397,10 @@ fn engine_command(command: KernelCommand) -> Result<Command> {
                 .map(|(name, value)| (name, payload(value)))
                 .collect(),
             priority: task.priority,
+            rate_limit: task
+                .rate_limit
+                .filter(|limit| !limit.key.trim().is_empty())
+                .map(|limit| crate::protocol::TaskRateLimit::new(limit.key, limit.cost)),
         }),
         Some(command::What::StartTimer(timer)) => Command::StartTimer(StartTimerCommand {
             sequence: seq,

@@ -264,6 +264,58 @@ pub struct TaskWorkResult {
     /// engine's retry decision reads; any other error is reported as a
     /// retryable `TaskExecutionError`.
     pub result: Result<Vec<u8>>,
+
+    /// What the attempt did against its provider rate limit: the tokens it
+    /// used, and a provider's refusal. Empty for a task that counts against
+    /// none.
+    pub rate_limit: RateLimitReport,
+}
+
+impl TaskWorkResult {
+    /// The outcome of the attempt `task_token` names, reporting nothing about
+    /// a rate limit.
+    pub fn new(task_token: Vec<u8>, result: Result<Vec<u8>>) -> Self {
+        Self {
+            task_token,
+            result,
+            rate_limit: RateLimitReport::default(),
+        }
+    }
+
+    /// Report what the attempt did against its rate limit.
+    pub fn with_rate_limit(mut self, rate_limit: RateLimitReport) -> Self {
+        self.rate_limit = rate_limit;
+        self
+    }
+}
+
+/// What a task attempt did against its provider rate limit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RateLimitReport {
+    /// The tokens the attempt actually used, whatever its result; 0 when not
+    /// known. Corrects the cost it was expected to use.
+    pub used_cost: u64,
+    /// The provider refused the call over its rate limit and said to wait
+    /// this long. Read with a failure only: the engine pauses the limit's key
+    /// and runs the task again after the wait, without counting the attempt.
+    pub refused_for: Option<std::time::Duration>,
+}
+
+impl RateLimitReport {
+    /// The attempt used `used_cost` tokens.
+    pub fn used(used_cost: u64) -> Self {
+        Self {
+            used_cost,
+            refused_for: None,
+        }
+    }
+
+    /// The provider refused the call and said to wait `wait`.
+    pub fn with_refused_for(mut self, wait: std::time::Duration) -> Self {
+        self.refused_for = Some(wait);
+        self
+    }
 }
 
 /// A session starting or ending on a running [`TaskDriver`]'s session queue.
@@ -1007,11 +1059,13 @@ fn task_report(
     // this driver, so its ids are not known here.
     let task = handed.remove(&result.task_token).unwrap_or_default();
     let token = result.task_token;
+    let rate_limit = result.rate_limit;
     match result.result {
         Ok(output) => (
             TaskReport::Complete {
                 token,
                 result: output,
+                rate_limit,
                 task,
             },
             true,
@@ -1038,6 +1092,7 @@ fn task_report(
                     message: e.to_string(),
                     failure_type,
                     non_retryable,
+                    rate_limit,
                     task,
                 },
                 false,

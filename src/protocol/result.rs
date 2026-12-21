@@ -307,6 +307,34 @@ pub struct ScheduleTaskCommand {
     /// the default. An engine that does not order by it ignores it.
     #[serde(default)]
     pub priority: u32,
+
+    /// The provider rate limit the task counts against. `None`: none.
+    #[serde(default)]
+    pub rate_limit: Option<TaskRateLimit>,
+}
+
+/// The provider rate limit a task counts against: a namespace limits its key
+/// in requests, tokens and tasks running at once, and the engine hands the
+/// task out only while the key has room.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct TaskRateLimit {
+    /// The limit's key, such as `openai/gpt-4o`.
+    pub key: String,
+    /// The tokens the task is expected to use; 0 when not known. What it
+    /// reports using corrects the count.
+    #[serde(default)]
+    pub cost: u64,
+}
+
+impl TaskRateLimit {
+    /// A task counting against `key`, expected to use `cost` tokens.
+    pub fn new(key: impl Into<String>, cost: u64) -> Self {
+        Self {
+            key: key.into(),
+            cost,
+        }
+    }
 }
 
 /// Retry policy for a task.
@@ -835,6 +863,7 @@ setters!(ScheduleTaskCommand {
     with_retry_policy(retry_policy: TaskRetryPolicy) Some;
     with_headers(headers: Vec<(String, Payload)>);
     with_priority(priority: u32);
+    with_rate_limit(rate_limit: TaskRateLimit) Some;
 });
 
 impl TaskRetryPolicy {
