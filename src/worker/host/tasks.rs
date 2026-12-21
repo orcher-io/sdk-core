@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use crate::proto::host::v1::{task_outcome, HeartbeatAnswer, TaskAssignment, TaskOutcome};
 use crate::proto::kernel::v1::{Payload, RunRef};
 use crate::proto::prost_types;
+use crate::worker::drivers::task::RateLimitReport;
 use crate::worker::poll::polling::TaskExecutionTask;
 use crate::worker::{CancellationToken, TaskHeartbeat, TaskWork, TaskWorkResult};
 use crate::{Error, Result, TaskFailure};
@@ -136,11 +137,18 @@ impl Tasks {
         if let Some(task) = self.running_tasks().remove(&outcome.token) {
             task.reported.cancel();
         }
+        let mut rate_limit = RateLimitReport::used(outcome.rate_limit_used_cost);
+        if result.is_err() {
+            if let Some(wait) = outcome
+                .rate_limited_for
+                .and_then(|wait| std::time::Duration::try_from(wait).ok())
+                .filter(|wait| !wait.is_zero())
+            {
+                rate_limit = rate_limit.with_refused_for(wait);
+            }
+        }
         self.results
-            .send(TaskWorkResult {
-                task_token: outcome.token,
-                result,
-            })
+            .send(TaskWorkResult::new(outcome.token, result).with_rate_limit(rate_limit))
             .await
             .map_err(|_| Error::WorkerError("the task driver has stopped".to_string()))
     }
@@ -198,6 +206,13 @@ impl Tasks {
             attempt: u32::try_from(task.attempt).unwrap_or(0),
             attempt_timeout: task.start_to_close_timeout.map(duration),
             heartbeat_timeout: task.heartbeat_timeout.map(duration),
+            rate_limit: task
+                .rate_limit
+                .as_ref()
+                .map(|limit| crate::proto::kernel::v1::RateLimit {
+                    key: limit.key.clone(),
+                    cost: limit.cost,
+                }),
             ..Default::default()
         }
     }

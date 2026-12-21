@@ -121,10 +121,10 @@ impl Sessions {
             };
             let _ = sessions
                 .results
-                .send(TaskWorkResult {
-                    task_token: task.task_token.clone(),
-                    result: result.map_err(Into::into),
-                })
+                .send(TaskWorkResult::new(
+                    task.task_token.clone(),
+                    result.map_err(Into::into),
+                ))
                 .await;
             // Heartbeated until the outcome has been handed back.
             drop(work);
