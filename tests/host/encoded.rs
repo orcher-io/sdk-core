@@ -169,6 +169,7 @@ async fn a_tasks_rate_limit_crosses_both_ways() {
         handed.rate_limit = Some(RateLimitUse {
             key: "openai".into(),
             cost: 1_200,
+            ..Default::default()
         });
         engine.script().tasks.push_back(handed);
     }

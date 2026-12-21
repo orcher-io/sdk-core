@@ -212,6 +212,7 @@ impl Tasks {
                 .map(|limit| crate::proto::kernel::v1::RateLimit {
                     key: limit.key.clone(),
                     cost: limit.cost,
+                    ..Default::default()
                 }),
             ..Default::default()
         }

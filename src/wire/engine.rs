@@ -116,6 +116,7 @@ pub(crate) fn commands(
                         rate_limit: cmd.rate_limit.map(|limit| proto::RateLimitUse {
                             key: limit.key,
                             cost: limit.cost,
+                            ..Default::default()
                         }),
                         ..Default::default()
                     })),
@@ -675,6 +676,7 @@ mod tests {
             rate_limit: Some(proto::RateLimitUse {
                 key: "openai".into(),
                 cost: 900,
+                ..Default::default()
             }),
             ..task_poll("order-1")
         });
