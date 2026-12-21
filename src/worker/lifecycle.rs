@@ -14,9 +14,12 @@
 //!   activation by its token, so a release that arrives after the activation
 //!   went to another worker takes nothing from that one.
 //!
-//! Neither may make a shutdown slower or fail it. Each is one attempt,
-//! bounded by a short timeout; whatever goes wrong is logged and the driver
-//! carries on as if it had never made the call. An engine older than 0.5.0
+//! Neither may make a shutdown slower or fail it. Made while stopping, each
+//! is one attempt, bounded by a short timeout or the shutdown grace; whatever
+//! goes wrong is logged and the driver carries on as if it had never made the
+//! call. A release made while the worker runs is retried as a completion is
+//! (see [`Persist::Retried`]), since a lost one leaves its run idle until the
+//! engine's claim timeout. An engine older than 0.5.0
 //! answers UNIMPLEMENTED, which is logged once, at debug, and is otherwise the
 //! same as not having asked.
 //!
@@ -44,10 +47,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use tokio::sync::watch;
+use tokio::time::Instant;
 use tonic::{Code, Status};
 
 use crate::transport::channel::{Breaker, ChannelManager};
-use crate::worker::poll::completion::Caller;
+use crate::worker::poll::completion::{retried_after, Caller, CompletionRetryConfig};
 use orcher_proto::orcher::v1::{
     execution_service_client::ExecutionServiceClient, ReleaseWorkflowExecutionRequest,
     ReplayDiverged, ShutdownWorkerRequest,
@@ -181,58 +186,40 @@ pub(crate) struct Refused {
     pub(crate) version_id: Option<String>,
 }
 
-/// Hand an activation back to the engine over the driver's connection. One
-/// attempt, within `timeout`; never an error.
-pub(crate) async fn release(
-    caller: &Caller,
-    channel_manager: &ChannelManager,
-    leftover: Leftover,
-    timeout: Duration,
-) {
-    let channel =
-        match tokio::time::timeout(timeout, channel_manager.connection(Breaker::Respect)).await {
-            Ok(Ok((channel, _))) => channel,
-            Ok(Err(e)) => {
-                not_released(&leftover, &format!("no connection to the engine: {e:?}"));
-                return;
-            }
-            Err(_) => {
-                not_released(&leftover, "no connection to the engine in time");
-                return;
-            }
-        };
-    release_on(
-        ExecutionServiceClient::new(channel),
-        &caller.namespace,
-        &caller.identity,
-        caller.api_key.as_deref(),
-        caller.organization_id.as_deref(),
-        leftover,
-        timeout,
-    )
-    .await;
+/// How hard a hand-back is tried.
+pub(crate) enum Persist<'a> {
+    /// One attempt within this bound: a hand-back made while the worker
+    /// stops, which must not hold the stop up.
+    Once(Duration),
+    /// Retried as a completion is, with its answer table and budget, and
+    /// bounded by the shutdown grace once `shutdown` turns true. A hand-back
+    /// that is lost while the worker runs leaves its run idle until the
+    /// engine's claim timeout, five minutes by default, so one failed call
+    /// (to an engine that is restarting, say) must not be the end of it.
+    Retried {
+        /// The completions' retry settings.
+        retry: &'a CompletionRetryConfig,
+        /// Turns true when the worker starts to stop.
+        shutdown: watch::Receiver<bool>,
+    },
 }
 
-/// Hand an activation back through `client`: for a poller, which has a
-/// connection of its own and no driver to go through.
-pub(crate) async fn release_on(
-    mut client: ExecutionServiceClient<crate::transport::instrument::WireChannel>,
+/// The request that hands `leftover` back, or `None` for a verify
+/// activation, which holds no claim and is never handed back.
+pub(crate) fn release_request(
     namespace: &str,
     identity: &str,
-    api_key: Option<&str>,
-    organization_id: Option<&str>,
-    leftover: Leftover,
-    timeout: Duration,
-) {
+    leftover: &Leftover,
+) -> Option<ReleaseWorkflowExecutionRequest> {
     if leftover.verify {
         tracing::debug!(
             workflow_id = %leftover.workflow_id,
             run_id = %leftover.run_id,
             "Verify activation not judged; the engine offers it again once its lease runs out"
         );
-        return;
+        return None;
     }
-    let body = ReleaseWorkflowExecutionRequest {
+    Some(ReleaseWorkflowExecutionRequest {
         workflow_id: leftover.workflow_id.clone(),
         execution_id: leftover.run_id.clone(),
         namespace: namespace.to_string(),
@@ -246,45 +233,156 @@ pub(crate) async fn release_on(
             .and_then(|r| r.version_id.clone())
             .unwrap_or_default(),
         ..Default::default()
-    };
-    let mut request =
-        crate::transport::credentials::credentialed_request(body, api_key, organization_id);
-    request.set_timeout(timeout);
-    let sent = tokio::time::timeout(timeout, client.release_workflow_execution(request)).await;
-    match sent {
-        Ok(Ok(_)) if leftover.history_missing => tracing::debug!(
+    })
+}
+
+/// Log that `leftover` was handed back.
+pub(crate) fn released(leftover: &Leftover) {
+    if leftover.history_missing {
+        tracing::debug!(
             workflow_id = %leftover.workflow_id,
             run_id = %leftover.run_id,
             "Workflow activation carried only new journal entries this worker does not hold the \
              rest of; handed back for the whole journal"
-        ),
-        Ok(Ok(_)) if leftover.retried => tracing::info!(
+        );
+    } else if leftover.retried {
+        tracing::info!(
             workflow_id = %leftover.workflow_id,
             run_id = %leftover.run_id,
             "Workflow activation not applied; handed back to the engine to be tried again"
-        ),
-        Ok(Ok(_)) => tracing::info!(
+        );
+    } else {
+        tracing::info!(
             workflow_id = %leftover.workflow_id,
             run_id = %leftover.run_id,
             "Workflow activation received but not run; handed back to the engine"
-        ),
-        Ok(Err(status)) if unsupported(&status) => {
-            if !RELEASE_UNSUPPORTED_SAID.swap(true, Ordering::Relaxed) {
-                tracing::debug!(
-                    "The engine predates ReleaseWorkflowExecution (added in 0.5.0); activations \
-                     not run wait out their claim"
-                );
-            }
-            not_released(&leftover, "the engine cannot take it back");
-        }
-        Ok(Err(status)) => not_released(&leftover, status.message()),
-        Err(_) => not_released(&leftover, "the engine did not answer in time"),
+        );
     }
+}
+
+/// Log that the engine refused to take `leftover` back, with an answer
+/// another attempt cannot change.
+pub(crate) fn release_refused(leftover: &Leftover, status: &Status) {
+    if matches!(status.code(), Code::FailedPrecondition | Code::NotFound) {
+        // The activation is no longer this worker's: answered, handed to
+        // another worker, or its run is gone. Nothing is left claimed.
+        tracing::info!(
+            workflow_id = %leftover.workflow_id,
+            run_id = %leftover.run_id,
+            reason = %status.message(),
+            "Workflow activation not handed back: it is no longer this worker's"
+        );
+    } else if unsupported(status) {
+        if !RELEASE_UNSUPPORTED_SAID.swap(true, Ordering::Relaxed) {
+            tracing::debug!(
+                "The engine predates ReleaseWorkflowExecution (added in 0.5.0); activations not \
+                 run wait out their claim"
+            );
+        }
+        not_released(leftover, "the engine cannot take it back");
+    } else {
+        not_released(leftover, status.message());
+    }
+}
+
+/// Hand an activation back through `client`: for a poller, which has a
+/// connection of its own and no driver to go through. Never an error.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn release_on(
+    mut client: ExecutionServiceClient<crate::transport::instrument::WireChannel>,
+    namespace: &str,
+    identity: &str,
+    api_key: Option<&str>,
+    organization_id: Option<&str>,
+    leftover: Leftover,
+    persist: Persist<'_>,
+) {
+    let Some(body) = release_request(namespace, identity, &leftover) else {
+        return;
+    };
+    let started = Instant::now();
+    let (max_attempts, mut shutdown) = match persist {
+        Persist::Once(_) => (1, None),
+        Persist::Retried {
+            retry,
+            ref shutdown,
+        } => (retry.max_attempts.max(1), Some((retry, shutdown.clone()))),
+    };
+    let mut shutdown_seen: Option<Instant> = None;
+    let mut attempt = 0u32;
+    let mut last_error = String::from("the engine did not answer in time");
+    loop {
+        let deadline = match (&persist, &mut shutdown) {
+            (Persist::Once(bound), _) => started + *bound,
+            (_, Some((retry, shutdown))) => {
+                if shutdown_seen.is_none() && *shutdown.borrow_and_update() {
+                    shutdown_seen = Some(Instant::now());
+                }
+                let budget = started + retry.budget;
+                shutdown_seen.map_or(budget, |at| budget.min(at + retry.shutdown_grace))
+            }
+            (Persist::Retried { .. }, None) => unreachable!("a retried hand-back has its shutdown"),
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        attempt += 1;
+        let mut request = crate::transport::credentials::credentialed_request(
+            body.clone(),
+            api_key,
+            organization_id,
+        );
+        request.set_timeout(remaining);
+        match tokio::time::timeout(remaining, client.release_workflow_execution(request)).await {
+            Ok(Ok(_)) => {
+                released(&leftover);
+                return;
+            }
+            Ok(Err(status)) => {
+                let status = crate::transport::clarify(status);
+                if unsupported(&status) || !retried_after(status.code()) {
+                    release_refused(&leftover, &status);
+                    return;
+                }
+                last_error = status.message().to_string();
+            }
+            Err(_) => last_error = "the engine did not answer in time".to_string(),
+        }
+        let Some((retry, shutdown)) = shutdown.as_mut() else {
+            break;
+        };
+        if attempt >= max_attempts {
+            break;
+        }
+        tracing::debug!(
+            workflow_id = %leftover.workflow_id,
+            run_id = %leftover.run_id,
+            attempt,
+            error = %last_error,
+            "Hand-back of a workflow activation failed; sending it again"
+        );
+        let wake = Instant::now() + retry.backoff(attempt);
+        if shutdown_seen.is_some() {
+            tokio::time::sleep_until(wake).await;
+        } else {
+            tokio::select! {
+                _ = tokio::time::sleep_until(wake) => {}
+                changed = shutdown.changed() => {
+                    if changed.is_err() {
+                        // The driver is gone: as good as stopping.
+                        shutdown_seen = Some(Instant::now());
+                    }
+                }
+            }
+        }
+    }
+    not_released(&leftover, &last_error);
 }
 
 /// Log, at error, that an activation could not be handed back: it stays stuck
 /// until the engine's claim timeout.
-fn not_released(leftover: &Leftover, why: &str) {
+pub(crate) fn not_released(leftover: &Leftover, why: &str) {
     if leftover.retried {
         tracing::error!(
             workflow_id = %leftover.workflow_id,

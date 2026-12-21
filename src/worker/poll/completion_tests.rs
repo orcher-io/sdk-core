@@ -67,6 +67,8 @@ struct Script {
     shutdowns: Vec<ShutdownWorkerRequest>,
     /// ReleaseWorkflowExecution calls that arrived.
     releases: Vec<ReleaseWorkflowExecutionRequest>,
+    /// Answers to successive releases; OK after.
+    release_answers: VecDeque<Code>,
     verdicts: Vec<orcher_proto::orcher::v1::RecordReplayVerdictRequest>,
     /// The instance id each poll carried.
     poll_instance_ids: Vec<String>,
@@ -349,6 +351,10 @@ impl ExecutionService for Engine {
         script.releases.push(request.into_inner());
         if script.old_engine {
             return Err(Status::unimplemented("unknown method"));
+        }
+        match script.release_answers.pop_front() {
+            None | Some(Code::Ok) => {}
+            Some(code) => return Err(Status::new(code, "scripted")),
         }
         Ok(Response::new(ReleaseWorkflowExecutionResponse {
             ..Default::default()
@@ -1905,6 +1911,163 @@ async fn a_driver_shut_down_after_its_sdk_stopped_taking_work_stops_at_once() {
         engine.releases(),
         vec![("wf-waiting".to_string(), b"act1.dw".to_vec())]
     );
+}
+
+fn leftover(workflow_id: &str, token: &str) -> crate::worker::lifecycle::Leftover {
+    crate::worker::lifecycle::Leftover {
+        workflow_id: workflow_id.to_string(),
+        run_id: "exec-1".to_string(),
+        token: token.as_bytes().to_vec(),
+        retried: false,
+        history_missing: false,
+        verify: false,
+        refused: None,
+    }
+}
+
+/// A hand-back made while the worker runs that fails on its way (an engine
+/// paused behind a balancer, say) is sent again with the same token, as a
+/// completion is, rather than leaving its run idle until the engine's claim
+/// timeout (sdk-core#238).
+#[tokio::test]
+async fn a_hand_back_that_fails_is_sent_again() {
+    let (logs, _logging) = capture_logs();
+    let engine = Engine::default();
+    engine
+        .0
+        .lock()
+        .unwrap()
+        .release_answers
+        .extend([Code::Unavailable, Code::DeadlineExceeded]);
+    let addr = serve(engine.clone()).await;
+    let harness = completer_for(format!("http://{addr}"), quick());
+
+    harness
+        .completer
+        .send(Report::Release(leftover("wf-handed-back", "act1.hb")))
+        .await;
+
+    assert_eq!(
+        engine.releases(),
+        vec![("wf-handed-back".to_string(), b"act1.hb".to_vec()); 3]
+    );
+    assert!(!error_names(&logs, "wf-handed-back"));
+}
+
+/// A hand-back the engine refuses for good is not sent again; one it refuses
+/// because the activation is no longer the worker's is no error either.
+#[tokio::test]
+async fn a_hand_back_the_engine_refuses_is_not_sent_again() {
+    let (logs, _logging) = capture_logs();
+    let engine = Engine::default();
+    engine
+        .0
+        .lock()
+        .unwrap()
+        .release_answers
+        .push_back(Code::FailedPrecondition);
+    let addr = serve(engine.clone()).await;
+    let harness = completer_for(format!("http://{addr}"), quick());
+
+    harness
+        .completer
+        .send(Report::Release(leftover("wf-moved-on", "act1.mo")))
+        .await;
+
+    assert_eq!(engine.releases().len(), 1);
+    assert!(!error_names(&logs, "wf-moved-on"));
+}
+
+/// While the worker stops, a hand-back that keeps failing is tried no longer
+/// than the shutdown grace, and it is then named as left to its claim.
+#[tokio::test]
+async fn a_hand_back_during_shutdown_ends_with_the_grace() {
+    let (logs, _logging) = capture_logs();
+    let engine = Engine::default();
+    engine
+        .0
+        .lock()
+        .unwrap()
+        .release_answers
+        .extend([Code::Unavailable; 1000]);
+    let addr = serve(engine.clone()).await;
+    let harness = completer_for(
+        format!("http://{addr}"),
+        quick()
+            .with_max_attempts(1000)
+            .with_backoff(Duration::from_millis(20), Duration::from_millis(20)),
+    );
+    harness.shutdown.send(true).unwrap();
+
+    let started = Instant::now();
+    harness
+        .completer
+        .send(Report::Release(leftover("wf-stopping", "act1.st")))
+        .await;
+
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert!(engine.releases().len() >= 2, "retried within the grace");
+    assert!(error_names(&logs, "wf-stopping"));
+}
+
+/// A poller's own hand-back, made while it runs, is retried too; one made
+/// while it stops is one attempt.
+#[tokio::test]
+async fn a_pollers_hand_back_is_retried_while_it_runs() {
+    use crate::worker::lifecycle::{release_on, Persist};
+    let engine = Engine::default();
+    engine
+        .0
+        .lock()
+        .unwrap()
+        .release_answers
+        .extend([Code::Unavailable, Code::Unavailable]);
+    let addr = serve(engine.clone()).await;
+    let channel = ChannelManager::new(format!("http://{addr}"))
+        .get()
+        .await
+        .unwrap();
+    let client =
+        orcher_proto::orcher::v1::execution_service_client::ExecutionServiceClient::new(channel);
+    let (_running, shutdown) = watch::channel(false);
+    let retry = quick();
+
+    release_on(
+        client.clone(),
+        "default",
+        "w",
+        None,
+        None,
+        leftover("wf-poller", "act1.po"),
+        Persist::Retried {
+            retry: &retry,
+            shutdown,
+        },
+    )
+    .await;
+    assert_eq!(engine.releases().len(), 3);
+
+    engine
+        .0
+        .lock()
+        .unwrap()
+        .release_answers
+        .push_back(Code::Unavailable);
+    release_on(
+        client,
+        "default",
+        "w",
+        None,
+        None,
+        leftover("wf-poller", "act1.po"),
+        Persist::Once(Duration::from_secs(2)),
+    )
+    .await;
+    assert_eq!(engine.releases().len(), 4, "once while stopping");
 }
 
 /// Activations received but never handed to the SDK are handed back with the

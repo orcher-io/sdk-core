@@ -94,6 +94,25 @@ use orcher_proto::orcher::v1::{
     QueryRequest, UpdateRequest,
 };
 
+/// Completion retry settings shared between a driver and its pollers, so a
+/// change the driver takes after its pollers started reaches them too.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SharedRetry(
+    Arc<std::sync::RwLock<crate::worker::poll::completion::CompletionRetryConfig>>,
+);
+
+impl SharedRetry {
+    /// The settings now.
+    pub(crate) fn get(&self) -> crate::worker::poll::completion::CompletionRetryConfig {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Replace the settings.
+    pub(crate) fn set(&self, retry: crate::worker::poll::completion::CompletionRetryConfig) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = retry;
+    }
+}
+
 /// Configuration for a poller.
 #[derive(Clone)]
 #[non_exhaustive]
@@ -424,6 +443,10 @@ pub struct WorkflowExecutionPoller {
     /// poller brings, from when it arrives until its report is sent.
     renewals: Option<crate::worker::claim_renewal::ClaimRenewals>,
 
+    /// How a hand-back made while running is retried: the driver's
+    /// completion retry settings, shared so a later change reaches this
+    /// poller, or the defaults for a poller of its own.
+    report_retry: SharedRetry,
     /// Shared with the workflow host: the runs a poll is restricted to while
     /// every live-run place is taken. `None`: every poll takes any run.
     scope: Option<Arc<crate::worker::poll::scope::PollScope>>,
@@ -548,6 +571,7 @@ impl WorkflowExecutionPoller {
             scaler: None,
             credits: None,
             renewals: None,
+            report_retry: SharedRetry::default(),
             scope: None,
             batch_polls: true,
             histories,
@@ -585,6 +609,38 @@ impl WorkflowExecutionPoller {
     ) -> Self {
         self.renewals = Some(renewals);
         self
+    }
+
+    /// Retry the hand-backs this poller makes while running as the driver
+    /// retries its completions, with `retry`.
+    pub(crate) fn with_report_retry(mut self, retry: SharedRetry) -> Self {
+        self.report_retry = retry;
+        self
+    }
+
+    /// Hand `leftover` back in the background, retried as a completion is:
+    /// the poller goes on polling meanwhile, and a hand-back that does not
+    /// land would leave its run idle until the engine's claim timeout.
+    fn release_retried(&self, leftover: crate::worker::lifecycle::Leftover) {
+        let client = self.client.clone();
+        let config = Arc::clone(&self.config);
+        let retry = self.report_retry.get();
+        let shutdown = self.shutdown.clone();
+        tokio::spawn(async move {
+            crate::worker::lifecycle::release_on(
+                client,
+                &config.namespace,
+                &config.identity,
+                config.api_key.as_deref(),
+                config.organization_id.as_deref(),
+                leftover,
+                crate::worker::lifecycle::Persist::Retried {
+                    retry: &retry,
+                    shutdown,
+                },
+            )
+            .await;
+        });
     }
 
     /// Restrict each poll to the runs `scope` names while it names any.
@@ -1030,7 +1086,9 @@ impl WorkflowExecutionPoller {
                 verify,
                 refused: None,
             },
-            crate::worker::lifecycle::SHUTDOWN_NOTICE_TIMEOUT,
+            crate::worker::lifecycle::Persist::Once(
+                crate::worker::lifecycle::SHUTDOWN_NOTICE_TIMEOUT,
+            ),
         )
         .await;
     }
@@ -1194,27 +1252,18 @@ impl WorkflowExecutionPoller {
             None => Ok(Joined::whole(&mut response)),
         };
         let Ok(joined) = joined else {
-            crate::worker::lifecycle::release_on(
-                self.client.clone(),
-                &self.config.namespace,
-                &self.config.identity,
-                self.config.api_key.as_deref(),
-                self.config.organization_id.as_deref(),
-                crate::worker::lifecycle::Leftover {
-                    token: crate::worker::poll::completion::activation_token(
-                        response.stream_entry_id.clone().into_bytes(),
-                        Some(response.stream_entry_id.as_str()).filter(|t| !t.is_empty()),
-                    ),
-                    workflow_id: response.workflow_id,
-                    run_id: response.execution_id,
-                    retried: false,
-                    history_missing: true,
-                    verify: false,
-                    refused: None,
-                },
-                crate::worker::lifecycle::SHUTDOWN_NOTICE_TIMEOUT,
-            )
-            .await;
+            self.release_retried(crate::worker::lifecycle::Leftover {
+                token: crate::worker::poll::completion::activation_token(
+                    response.stream_entry_id.clone().into_bytes(),
+                    Some(response.stream_entry_id.as_str()).filter(|t| !t.is_empty()),
+                ),
+                workflow_id: response.workflow_id,
+                run_id: response.execution_id,
+                retried: false,
+                history_missing: true,
+                verify: false,
+                refused: None,
+            });
             return None;
         };
         crate::worker::record::activation_with(&response, &joined.journal);
@@ -1268,6 +1317,7 @@ impl WorkflowExecutionPoller {
         };
         let client = self.client.clone();
         let config = Arc::clone(&self.config);
+        let retry = self.report_retry.get();
         let mut shutdown = self.shutdown.clone();
         tokio::spawn(async move {
             tokio::select! {
@@ -1286,7 +1336,10 @@ impl WorkflowExecutionPoller {
                 config.api_key.as_deref(),
                 config.organization_id.as_deref(),
                 leftover,
-                crate::worker::lifecycle::SHUTDOWN_NOTICE_TIMEOUT,
+                crate::worker::lifecycle::Persist::Retried {
+                    retry: &retry,
+                    shutdown,
+                },
             )
             .await;
         });

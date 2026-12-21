@@ -174,7 +174,7 @@ impl CompletionRetryConfig {
     /// The wait before attempt `attempt + 1`: doubling from the initial
     /// backoff up to the cap, then jittered down by up to half, so workers
     /// that failed together do not all come back at the same instant.
-    fn backoff(&self, attempt: u32) -> Duration {
+    pub(crate) fn backoff(&self, attempt: u32) -> Duration {
         let doubled = self
             .initial_backoff
             .saturating_mul(1u32 << attempt.saturating_sub(1).min(16));
@@ -269,6 +269,12 @@ enum Next {
     Retry,
     /// Sending it again cannot change the answer.
     Drop,
+}
+
+/// Whether a report that failed with `code` is sent again: the answer table
+/// every report, hand-backs included, is retried by.
+pub(crate) fn retried_after(code: Code) -> bool {
+    next_after(code) == Next::Retry
 }
 
 fn next_after(code: Code) -> Next {
@@ -796,18 +802,11 @@ impl Completer {
                 crate::worker::record::failure(&request);
                 self.fail(&workflow_id, &run_id, request).await;
             }
-            // Once, not retried: a release that does not land leaves the
-            // activation to its claim timeout, which is where it was anyway.
-            // Bounded by the grace, since it is mostly sent during shutdown.
-            Report::Release(leftover) => {
-                crate::worker::lifecycle::release(
-                    &self.caller,
-                    &self.channel_manager,
-                    leftover,
-                    self.retry.shutdown_grace,
-                )
-                .await;
-            }
+            // Retried as a completion is: a release that does not land
+            // leaves the run idle until the engine's claim timeout. During
+            // shutdown the retrying ends with the grace, as a completion's
+            // does.
+            Report::Release(leftover) => self.release(leftover).await,
             // Held here rather than released at once: the engine offers a
             // released activation to the next poll straight away, and the
             // same code would fail it the same way, as fast as it could poll.
@@ -819,13 +818,7 @@ impl Completer {
                     _ = tokio::time::sleep(after) => {}
                     _ = shutdown.wait_for(|stopping| *stopping) => {}
                 }
-                crate::worker::lifecycle::release(
-                    &self.caller,
-                    &self.channel_manager,
-                    leftover,
-                    self.retry.shutdown_grace,
-                )
-                .await;
+                self.release(leftover).await;
             }
             Report::Verdict {
                 workflow_id,
@@ -844,6 +837,47 @@ impl Completer {
                 };
                 self.record_verdict(&workflow_id, &run_id, request).await;
             }
+        }
+    }
+
+    /// Hand an activation back, retrying it as a completion: the same
+    /// answer table and budget, and the same token on every attempt, so a
+    /// release that lands after the activation went to another worker takes
+    /// nothing from that one. Never an error.
+    async fn release(&self, leftover: crate::worker::lifecycle::Leftover) {
+        let Some(request) = crate::worker::lifecycle::release_request(
+            &self.caller.namespace,
+            &self.caller.identity,
+            &leftover,
+        ) else {
+            return;
+        };
+        let max = self.max_message_bytes();
+        let subject = Subject {
+            method: "/orcher.v1.ExecutionService/ReleaseWorkflowExecution",
+            what: "hand-back",
+            ids: Ids::Workflow {
+                workflow_id: &leftover.workflow_id,
+                run_id: &leftover.run_id,
+            },
+        };
+        let delivery = self
+            .deliver(subject, request, move |channel, request| async move {
+                sized!(ExecutionServiceClient::new(channel), max)
+                    .release_workflow_execution(request)
+                    .await
+            })
+            .await;
+        match delivery {
+            Delivery::Delivered(_) => crate::worker::lifecycle::released(&leftover),
+            Delivery::Declined(code) => crate::worker::lifecycle::release_refused(
+                &leftover,
+                &Status::new(code, "the engine refused it"),
+            ),
+            Delivery::Abandoned => crate::worker::lifecycle::not_released(
+                &leftover,
+                "every attempt the retry budget allowed failed",
+            ),
         }
     }
 
