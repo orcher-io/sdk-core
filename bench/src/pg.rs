@@ -107,6 +107,9 @@ pub struct Percentiles {
     pub count: u64,
     pub p50_ms: f64,
     pub p99_ms: f64,
+    /// Absent from results written before it was measured.
+    #[serde(default)]
+    pub p999_ms: f64,
     pub max_ms: f64,
 }
 
@@ -122,27 +125,72 @@ impl Percentiles {
             count: samples.len() as u64,
             p50_ms: at(0.5),
             p99_ms: at(0.99),
+            p999_ms: at(0.999),
             max_ms: samples[samples.len() - 1],
         }
     }
 }
 
 /// A connection to the bench's Postgres.
+///
+/// An engine that shards its runs over several databases has every one
+/// given: latencies are read from all of them together, and the statement
+/// and table statistics from the first.
 pub struct Pg {
     client: Client,
+    /// Every database, the first included.
+    shards: Vec<Client>,
 }
 
 impl Pg {
-    pub async fn connect(url: &str) -> Result<Self, String> {
-        let (client, connection) = tokio_postgres::connect(url, NoTls)
+    /// Connects to every database in `urls`; the first is the one whose
+    /// statistics are read.
+    pub async fn connect_all(urls: &[String]) -> Result<Self, String> {
+        let mut shards = Vec::new();
+        for url in urls {
+            let (client, connection) = tokio_postgres::connect(url, NoTls)
+                .await
+                .map_err(|e| format!("could not connect to the bench database: {e}"))?;
+            tokio::spawn(connection);
+            client
+                .batch_execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+                .await
+                .map_err(|e| format!("pg_stat_statements is not available: {e}"))?;
+            shards.push(client);
+        }
+        let first = urls.first().ok_or("no database given")?;
+        let (client, connection) = tokio_postgres::connect(first, NoTls)
             .await
             .map_err(|e| format!("could not connect to the bench database: {e}"))?;
         tokio::spawn(connection);
-        client
-            .batch_execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
-            .await
-            .map_err(|e| format!("pg_stat_statements is not available: {e}"))?;
-        Ok(Self { client })
+        Ok(Self { client, shards })
+    }
+
+    /// The distribution of what `sql`, run on every database with
+    /// `params`, returns as its one float8 column of milliseconds.
+    async fn sampled(
+        &self,
+        sql: &str,
+        params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    ) -> Result<Percentiles, String> {
+        let mut samples = Vec::new();
+        for shard in &self.shards {
+            let rows = shard.query(sql, params).await.map_err(|e| e.to_string())?;
+            samples.extend(rows.iter().filter_map(|row| row.get::<_, Option<f64>>(0)));
+        }
+        Ok(Percentiles::of(samples))
+    }
+
+    /// From each run of `task_queue` being submitted to its first
+    /// activation, from the engine's rows on every database.
+    pub async fn first_activations(&self, task_queue: &str) -> Result<Percentiles, String> {
+        self.sampled(
+            "SELECT (EXTRACT(EPOCH FROM (started_at - submitted_at)) * 1000)::float8 \
+             FROM workflow_executions WHERE task_queue = $1 AND started_at IS NOT NULL",
+            &[&task_queue],
+        )
+        .await
+        .map_err(|e| format!("could not read first-activation waits: {e}"))
     }
 
     /// Forgets every statistic, so what is read next is only what follows.
@@ -151,36 +199,26 @@ impl Pg {
         // transaction ends, at most a second or so later: let the engine's
         // last statements land before forgetting them.
         tokio::time::sleep(Duration::from_millis(1500)).await;
-        self.client
-            .batch_execute("SELECT pg_stat_statements_reset(); SELECT pg_stat_reset();")
-            .await
-            .map_err(|e| format!("could not reset the statistics: {e}"))
+        for shard in &self.shards {
+            shard
+                .batch_execute("SELECT pg_stat_statements_reset(); SELECT pg_stat_reset();")
+                .await
+                .map_err(|e| format!("could not reset the statistics: {e}"))?;
+        }
+        Ok(())
     }
 
     /// How long the tasks of `task_queue` waited from being scheduled to being
     /// started, from the engine's own timestamps: what a worker sees as
     /// queueing delay.
     pub async fn schedule_to_start(&self, task_queue: &str) -> Result<Percentiles, String> {
-        let row = self
-            .client
-            .query_one(
-                "SELECT COUNT(*)::bigint, \
-                        COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms), 0)::float8, \
-                        COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY ms), 0)::float8, \
-                        COALESCE(MAX(ms), 0)::float8 \
-                 FROM (SELECT EXTRACT(EPOCH FROM (started_at - scheduled_at)) * 1000 AS ms \
-                       FROM task_executions \
-                       WHERE task_queue = $1 AND started_at IS NOT NULL) t",
-                &[&task_queue],
-            )
-            .await
-            .map_err(|e| format!("could not read schedule-to-start times: {e}"))?;
-        Ok(Percentiles {
-            count: row.get::<_, i64>(0).max(0) as u64,
-            p50_ms: row.get(1),
-            p99_ms: row.get(2),
-            max_ms: row.get(3),
-        })
+        self.sampled(
+            "SELECT (EXTRACT(EPOCH FROM (started_at - scheduled_at)) * 1000)::float8 \
+             FROM task_executions WHERE task_queue = $1 AND started_at IS NOT NULL",
+            &[&task_queue],
+        )
+        .await
+        .map_err(|e| format!("could not read schedule-to-start times: {e}"))
     }
 
     /// For the runs of `fairness_key` on `task_queue`: how long their tasks
@@ -197,6 +235,7 @@ impl Pg {
             p50_ms: row.get(1),
             p99_ms: row.get(2),
             max_ms: row.get(3),
+            ..Default::default()
         };
         let summary = "SELECT COUNT(*)::bigint, \
                 COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms), 0)::float8, \
@@ -252,6 +291,7 @@ impl Pg {
                 p50_ms: row.get(1),
                 p99_ms: row.get(2),
                 max_ms: row.get(3),
+                ..Default::default()
             })
         };
         let whole = read(format!(
@@ -302,6 +342,7 @@ impl Pg {
             p50_ms: row.get(1),
             p99_ms: row.get(2),
             max_ms: row.get(3),
+            ..Default::default()
         })
     }
 

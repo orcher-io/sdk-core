@@ -211,6 +211,25 @@ pub fn derive(result: &ScenarioResult) -> BTreeMap<String, f64> {
             "schedule_to_start_p99_ms".into(),
             t.schedule_to_start.p99_ms,
         );
+        // Measured from when p99.9 and first activations were: a count of
+        // 0 is a result from before.
+        if t.end_to_end.count > 0 {
+            d.insert("end_to_end_p999_ms".into(), t.end_to_end.p999_ms);
+        }
+        if t.schedule_to_start.count > 0 && t.schedule_to_start.p999_ms > 0.0 {
+            d.insert(
+                "schedule_to_start_p999_ms".into(),
+                t.schedule_to_start.p999_ms,
+            );
+        }
+        if t.first_activation.count > 0 {
+            d.insert("first_activation_p50_ms".into(), t.first_activation.p50_ms);
+            d.insert("first_activation_p99_ms".into(), t.first_activation.p99_ms);
+            d.insert(
+                "first_activation_p999_ms".into(),
+                t.first_activation.p999_ms,
+            );
+        }
     }
     if let Some(f) = &result.fairness {
         d.insert("busy_p50_ms".into(), f.busy.p50_ms);
@@ -340,8 +359,13 @@ pub fn summary(results: &Results) -> String {
                 ("scaling_efficiency", "scaling efficiency"),
                 ("end_to_end_p50_ms", "end-to-end p50 ms"),
                 ("end_to_end_p99_ms", "end-to-end p99 ms"),
+                ("end_to_end_p999_ms", "end-to-end p99.9 ms"),
+                ("first_activation_p50_ms", "first activation p50 ms"),
+                ("first_activation_p99_ms", "first activation p99 ms"),
+                ("first_activation_p999_ms", "first activation p99.9 ms"),
                 ("schedule_to_start_p50_ms", "schedule-to-start p50 ms"),
                 ("schedule_to_start_p99_ms", "schedule-to-start p99 ms"),
+                ("schedule_to_start_p999_ms", "schedule-to-start p99.9 ms"),
                 ("pg_blocks_per_activation", "PG blocks/activation"),
             ],
         ));
