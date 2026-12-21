@@ -158,6 +158,15 @@ impl WorkerService for Engine {
 
 #[tonic::async_trait]
 impl ExecutionService for Engine {
+    async fn append_run_stream(
+        &self,
+        _: tonic::Request<orcher_proto::orcher::v1::AppendRunStreamRequest>,
+    ) -> std::result::Result<
+        tonic::Response<orcher_proto::orcher::v1::AppendRunStreamResponse>,
+        tonic::Status,
+    > {
+        Err(tonic::Status::unimplemented("not scripted"))
+    }
     async fn checkpoint_workflow_execution(
         &self,
         request: Request<orcher_proto::orcher::v1::CheckpointWorkflowExecutionRequest>,

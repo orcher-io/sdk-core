@@ -72,6 +72,8 @@ struct Script {
     verdicts: Vec<orcher_proto::orcher::v1::RecordReplayVerdictRequest>,
     /// The instance id each poll carried.
     poll_instance_ids: Vec<String>,
+    /// Whether each poll said its worker renews its claims.
+    poll_renews_claims: Vec<bool>,
     /// The failures the failure reports carried, in order.
     failures: Vec<Failure>,
     /// The worker protocol version each completion and failure report
@@ -147,6 +149,15 @@ impl Drop for Abandoned {
 
 #[tonic::async_trait]
 impl ExecutionService for Engine {
+    async fn append_run_stream(
+        &self,
+        _: tonic::Request<orcher_proto::orcher::v1::AppendRunStreamRequest>,
+    ) -> std::result::Result<
+        tonic::Response<orcher_proto::orcher::v1::AppendRunStreamResponse>,
+        tonic::Status,
+    > {
+        Err(tonic::Status::unimplemented("not scripted"))
+    }
     async fn checkpoint_workflow_execution(
         &self,
         request: Request<orcher_proto::orcher::v1::CheckpointWorkflowExecutionRequest>,
@@ -213,9 +224,9 @@ impl ExecutionService for Engine {
         let gate = {
             let mut script = self.0.lock().unwrap();
             script.polls_started += 1;
-            script
-                .poll_instance_ids
-                .push(request.into_inner().worker_instance_id);
+            let request = request.into_inner();
+            script.poll_renews_claims.push(request.renews_claims);
+            script.poll_instance_ids.push(request.worker_instance_id);
             script.poll_gate.clone()
         };
         if let Some(gate) = gate {
@@ -1771,6 +1782,13 @@ async fn shutdown_tells_the_engine_and_an_idle_driver_stops_at_once() {
         "a poll did not name the process: {:?}",
         script.poll_instance_ids
     );
+    // The driver renews every activation it holds, so each poll says so,
+    // and the engine may give its claims a short term.
+    assert!(
+        script.poll_renews_claims.iter().all(|renews| *renews),
+        "a poll did not say the worker renews its claims: {:?}",
+        script.poll_renews_claims
+    );
     assert!(script.handed_out.is_empty());
 }
 
@@ -2738,6 +2756,15 @@ mod size_limits {
 
     #[tonic::async_trait]
     impl ExecutionService for SizeEngine {
+        async fn append_run_stream(
+            &self,
+            _: tonic::Request<orcher_proto::orcher::v1::AppendRunStreamRequest>,
+        ) -> std::result::Result<
+            tonic::Response<orcher_proto::orcher::v1::AppendRunStreamResponse>,
+            tonic::Status,
+        > {
+            Err(tonic::Status::unimplemented("not scripted"))
+        }
         async fn checkpoint_workflow_execution(
             &self,
             _: Request<orcher_proto::orcher::v1::CheckpointWorkflowExecutionRequest>,
