@@ -231,3 +231,84 @@ async fn a_tasks_rate_limit_crosses_both_ways() {
     assert_eq!(wait.expect("the refusal's wait").seconds, 20);
     host.shutdown().await;
 }
+
+/// What a task reports it used of a model reaches the engine with its
+/// outcome, failed or not; a task that reports nothing sends none.
+#[tokio::test]
+async fn a_tasks_model_usage_reaches_the_engine() {
+    use orcher_proto::host::v1::TaskUsage;
+    use orcher_proto::kernel::v1::Failure;
+
+    let engine = Engine::default();
+    for (step, token) in [
+        ("ask_0", "token-1"),
+        ("ask_1", "token-2"),
+        ("ask_2", "token-3"),
+    ] {
+        engine.script().tasks.push_back(task(step, token));
+    }
+    let host = worker(&engine).await;
+    let encoded = host.encoded();
+    let usage = TaskUsage {
+        input_tokens: 1_000,
+        output_tokens: 250,
+        finish_reason: "stop".into(),
+        cost_micro_usd: 4_100,
+        ..Default::default()
+    };
+
+    let mut outcomes = vec![
+        Some(task_outcome::Result::Value(Payload {
+            data: b"{}".to_vec(),
+            ..Default::default()
+        })),
+        Some(task_outcome::Result::Failure(Failure {
+            message: "the reply did not parse".into(),
+            ..Default::default()
+        })),
+        Some(task_outcome::Result::Value(Payload {
+            data: b"{}".to_vec(),
+            ..Default::default()
+        })),
+    ]
+    .into_iter();
+    for reported in [Some(usage.clone()), Some(usage.clone()), None] {
+        let bytes = encoded.next_task().await.expect("a task");
+        let assignment = TaskAssignment::decode(bytes.as_slice()).expect("a TaskAssignment");
+        let outcome = TaskOutcome {
+            token: assignment.token,
+            result: outcomes.next().unwrap(),
+            usage: reported,
+            ..Default::default()
+        };
+        encoded
+            .complete_task(&outcome.encode_to_vec())
+            .await
+            .unwrap();
+    }
+
+    eventually("every outcome reached the engine", || {
+        let script = engine.script();
+        script.completed.len() == 2 && script.failed.len() == 1
+    })
+    .await;
+    {
+        let script = engine.script();
+        let sent = script.completed[0].usage.clone().expect("the usage");
+        assert_eq!(
+            (
+                sent.input_tokens,
+                sent.output_tokens,
+                sent.finish_reason.as_str(),
+                sent.cost_micro_usd
+            ),
+            (1_000, 250, "stop", 4_100)
+        );
+        assert_eq!(
+            script.failed[0].usage.as_ref().map(|u| u.output_tokens),
+            Some(250)
+        );
+        assert!(script.completed[1].usage.is_none());
+    }
+    host.shutdown().await;
+}

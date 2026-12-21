@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use crate::proto::host::v1::{task_outcome, HeartbeatAnswer, TaskAssignment, TaskOutcome};
 use crate::proto::kernel::v1::{Payload, RunRef};
 use crate::proto::prost_types;
-use crate::worker::drivers::task::RateLimitReport;
+use crate::worker::drivers::task::{RateLimitReport, TaskUsage};
 use crate::worker::poll::polling::TaskExecutionTask;
 use crate::worker::{CancellationToken, TaskHeartbeat, TaskWork, TaskWorkResult};
 use crate::{Error, Result, TaskFailure};
@@ -138,6 +138,15 @@ impl Tasks {
             task.reported.cancel();
         }
         let mut rate_limit = RateLimitReport::used(outcome.rate_limit_used_cost);
+        let usage = outcome
+            .usage
+            .map(|usage| TaskUsage {
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                finish_reason: usage.finish_reason,
+                cost_micro_usd: usage.cost_micro_usd,
+            })
+            .unwrap_or_default();
         if result.is_err() {
             if let Some(wait) = outcome
                 .rate_limited_for
@@ -148,7 +157,11 @@ impl Tasks {
             }
         }
         self.results
-            .send(TaskWorkResult::new(outcome.token, result).with_rate_limit(rate_limit))
+            .send(
+                TaskWorkResult::new(outcome.token, result)
+                    .with_rate_limit(rate_limit)
+                    .with_usage(usage),
+            )
             .await
             .map_err(|_| Error::WorkerError("the task driver has stopped".to_string()))
     }

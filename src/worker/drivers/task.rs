@@ -269,6 +269,10 @@ pub struct TaskWorkResult {
     /// used, and a provider's refusal. Empty for a task that counts against
     /// none.
     pub rate_limit: RateLimitReport,
+
+    /// What the attempt reported it used of a model: tokens, why it stopped,
+    /// what it cost. Empty when it reported nothing.
+    pub usage: TaskUsage,
 }
 
 impl TaskWorkResult {
@@ -279,6 +283,7 @@ impl TaskWorkResult {
             task_token,
             result,
             rate_limit: RateLimitReport::default(),
+            usage: TaskUsage::default(),
         }
     }
 
@@ -286,6 +291,55 @@ impl TaskWorkResult {
     pub fn with_rate_limit(mut self, rate_limit: RateLimitReport) -> Self {
         self.rate_limit = rate_limit;
         self
+    }
+
+    /// Report what the attempt used of a model.
+    pub fn with_usage(mut self, usage: TaskUsage) -> Self {
+        self.usage = usage;
+        self
+    }
+}
+
+/// What a task attempt reports it used, sent to the engine with its outcome.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AttemptUse {
+    /// What it did against its provider rate limit.
+    pub rate_limit: RateLimitReport,
+    /// What it used of a model.
+    pub usage: TaskUsage,
+}
+
+/// What a task attempt reported it used of a model, recorded with its
+/// outcome in the run's history. A field left 0 or empty is not known.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TaskUsage {
+    /// Tokens sent to the model (the prompt).
+    pub input_tokens: u64,
+    /// Tokens the model produced (the reply).
+    pub output_tokens: u64,
+    /// Why the model stopped, as the provider names it, such as `stop`,
+    /// `length` or `tool_calls`. The engine refuses one over 128 bytes.
+    pub finish_reason: String,
+    /// What the attempt cost, in millionths of a US dollar.
+    pub cost_micro_usd: u64,
+}
+
+impl TaskUsage {
+    /// Nothing reported.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// As the engine takes it: unset when nothing was reported.
+    pub(crate) fn to_proto(&self) -> Option<orcher_proto::orcher::v1::TaskUsage> {
+        (!self.is_empty()).then(|| orcher_proto::orcher::v1::TaskUsage {
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            finish_reason: self.finish_reason.clone(),
+            cost_micro_usd: self.cost_micro_usd,
+            ..Default::default()
+        })
     }
 }
 
@@ -1059,13 +1113,16 @@ fn task_report(
     // this driver, so its ids are not known here.
     let task = handed.remove(&result.task_token).unwrap_or_default();
     let token = result.task_token;
-    let rate_limit = result.rate_limit;
+    let used = AttemptUse {
+        rate_limit: result.rate_limit,
+        usage: result.usage,
+    };
     match result.result {
         Ok(output) => (
             TaskReport::Complete {
                 token,
                 result: output,
-                rate_limit,
+                used,
                 task,
             },
             true,
@@ -1092,7 +1149,7 @@ fn task_report(
                     message: e.to_string(),
                     failure_type,
                     non_retryable,
-                    rate_limit,
+                    used,
                     task,
                 },
                 false,
