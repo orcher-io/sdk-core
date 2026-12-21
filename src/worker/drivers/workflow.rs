@@ -553,8 +553,9 @@ pub struct WorkflowDriver {
     /// Shared worker counters, when the language SDK provided them. The
     /// heartbeat reports what these say this worker is running.
     metrics: Option<Arc<SharedWorkerMetrics>>,
-    /// How hard to try to deliver each completion and failure report.
-    completion_retry: CompletionRetryConfig,
+    /// How hard to try to deliver each completion, failure report and
+    /// hand-back, shared with the pollers, which hand back too.
+    completion_retry: crate::worker::poll::polling::SharedRetry,
     /// The activations this driver may have claimed, shared with its pollers.
     credits: Arc<Credits>,
     /// Renews the claim of each activation the pollers bring until its
@@ -599,6 +600,7 @@ impl WorkflowDriver {
         let (shutdown_sender, shutdown) = tokio::sync::watch::channel(false);
 
         let poller_count = config.poller_count.max(1);
+        let report_retry = crate::worker::poll::polling::SharedRetry::default();
         // One scaler for all of them: an idle driver holds one poll, a busy
         // one up to `poller_count`.
         let scaler =
@@ -654,7 +656,8 @@ impl WorkflowDriver {
             .await?
             .with_scaler(std::sync::Arc::clone(&scaler), poller_idx)
             .with_credits(Arc::clone(&credits))
-            .with_renewals(renewals.clone());
+            .with_renewals(renewals.clone())
+            .with_report_retry(report_retry.clone());
 
             let poller_id = poller_idx;
             tokio::spawn(async move {
@@ -686,7 +689,7 @@ impl WorkflowDriver {
             result_receiver,
             eager_task_injector: None,
             metrics: None,
-            completion_retry: CompletionRetryConfig::default(),
+            completion_retry: report_retry,
             credits,
             renewals,
         };
@@ -719,8 +722,8 @@ impl WorkflowDriver {
     ///
     /// The default keeps trying for up to thirty seconds; see
     /// [`CompletionRetryConfig`].
-    pub fn with_completion_retry(mut self, retry: CompletionRetryConfig) -> Self {
-        self.completion_retry = retry;
+    pub fn with_completion_retry(self, retry: CompletionRetryConfig) -> Self {
+        self.completion_retry.set(retry);
         self
     }
 
@@ -741,7 +744,7 @@ impl WorkflowDriver {
         Completer {
             caller: Arc::new(Caller::from(&*self.config)),
             channel_manager: Arc::clone(&self.channel_manager),
-            retry: self.completion_retry.clone(),
+            retry: self.completion_retry.get(),
             shutdown: self.shutdown.clone(),
             eager_task_injector: self.eager_task_injector.clone().map(|injector| EagerTasks {
                 sender: injector.sender,
@@ -775,7 +778,7 @@ impl WorkflowDriver {
         );
 
         let slots = SlotBudget::for_reports(
-            self.completion_retry.max_in_flight,
+            self.completion_retry.get().max_in_flight,
             self.config.max_concurrent_executions,
         );
         // Each report is sent from its own task. Sent inline, one completion
@@ -890,12 +893,12 @@ impl WorkflowDriver {
                     if *self.shutdown.borrow_and_update() {
                         tracing::info!(
                             outstanding,
-                            grace_ms = self.completion_retry.shutdown_grace.as_millis() as u64,
+                            grace_ms = self.completion_retry.get().shutdown_grace.as_millis() as u64,
                             "Workflow driver shutdown requested; handing over activations \
                              already polled and waiting for results"
                         );
                         draining = Some(
-                            tokio::time::Instant::now() + self.completion_retry.shutdown_grace,
+                            tokio::time::Instant::now() + self.completion_retry.get().shutdown_grace,
                         );
                         announce_shutdown(
                             &mut in_flight,
@@ -1025,8 +1028,9 @@ impl WorkflowDriver {
         }
         // One grace covers the whole shutdown, draining included, so `run`
         // returns within one grace of being asked to stop, not two.
-        let stop_by = draining
-            .unwrap_or_else(|| tokio::time::Instant::now() + self.completion_retry.shutdown_grace);
+        let stop_by = draining.unwrap_or_else(|| {
+            tokio::time::Instant::now() + self.completion_retry.get().shutdown_grace
+        });
         in_flight.finish(stop_by).await;
         self.renewals.stop_all();
 
