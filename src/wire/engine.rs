@@ -537,6 +537,7 @@ impl From<proto::PollWorkflowExecutionResponse> for WorkflowExecutionTask {
             // Set by the poller, which knows whether it joined the journal.
             journal_extended: false,
             verify_token: Some(poll_response.verify_token).filter(|token| !token.is_empty()),
+            candidate_from: Some(poll_response.candidate_from).filter(|from| !from.is_empty()),
         }
     }
 }

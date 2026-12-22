@@ -704,6 +704,7 @@ mod tests {
             history_lineage: String::new(),
             journal_extended: false,
             verify_token: None,
+            candidate_from: None,
         }
     }
 

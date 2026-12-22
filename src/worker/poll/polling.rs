@@ -180,6 +180,14 @@ pub struct PollerConfig {
     /// check. Default: `false`.
     pub verify_activations: bool,
 
+    /// Ask for candidate activations on every workflow poll: runs bound to
+    /// an older release of the queue, offered to this release, the queue's
+    /// current one, to move to. The worker takes a run whose history its
+    /// code replays and refuses one it does not, which then stays with its
+    /// own release. Sent only with a [`version_id`](Self::version_id).
+    /// Default: `true`.
+    pub candidate_activations: bool,
+
     /// Whether to tell the engine that this poller's tasks are heartbeated automatically.
     ///
     /// When set, each task poll tells the engine that the tasks it brings back
@@ -226,6 +234,7 @@ impl std::fmt::Debug for PollerConfig {
             version_id,
             supported_step_ids,
             verify_activations,
+            candidate_activations,
             auto_heartbeat,
             max_message_bytes,
             history_cache_bytes,
@@ -245,6 +254,7 @@ impl std::fmt::Debug for PollerConfig {
             .field("version_id", version_id)
             .field("supported_step_ids", supported_step_ids)
             .field("verify_activations", verify_activations)
+            .field("candidate_activations", candidate_activations)
             .field("auto_heartbeat", auto_heartbeat)
             .field("max_message_bytes", max_message_bytes)
             .field("history_cache_bytes", history_cache_bytes)
@@ -270,6 +280,7 @@ impl Default for PollerConfig {
             version_id: None,
             supported_step_ids: Vec::new(),
             verify_activations: false,
+            candidate_activations: true,
             tls_config: None,
             connect_timeout: crate::client::connection::DEFAULT_CONNECT_TIMEOUT,
             auto_heartbeat: false,
@@ -359,6 +370,13 @@ pub struct WorkflowExecutionTask {
     /// holds no claim, and it is never released; see
     /// `docs/workflow-versioning.md`. `None`: an ordinary activation.
     pub verify_token: Option<String>,
+
+    /// Set for a candidate activation: the release the run is bound to,
+    /// which it moves from to this worker's if the activation is applied.
+    /// The journal is whole. The code must replay it: an activation it does
+    /// not replay is refused at once, and the run stays with that release.
+    /// `None`: the run is this worker's release's already, or unbound.
+    pub candidate_from: Option<String>,
 }
 
 /// A task execution polled from the server, waiting to be processed.
@@ -552,6 +570,10 @@ impl WorkflowExecutionPoller {
             // A release check hands a release's workers verify activations;
             // a worker that declares none checks none.
             verify_activations: config.verify_activations
+                && config.version_id.as_deref().is_some_and(|v| !v.is_empty()),
+            // Runs move to the queue's current release only through workers
+            // that name a release; one that names none moves nothing.
+            candidate_activations: config.candidate_activations
                 && config.version_id.as_deref().is_some_and(|v| !v.is_empty()),
             ..Default::default()
         };
@@ -2713,6 +2735,7 @@ mod tests {
             version_id: None,
             supported_step_ids: vec![],
             verify_activations: false,
+            candidate_activations: true,
             api_key: None,
             tls_config: None,
             connect_timeout: crate::client::connection::DEFAULT_CONNECT_TIMEOUT,
@@ -2728,6 +2751,47 @@ mod tests {
         assert_eq!(config.poll_timeout_seconds, 30);
         assert_eq!(config.max_concurrent_polls, 10);
         assert_eq!(config.organization_id, Some("org-123".to_string()));
+    }
+
+    /// A workflow poller asks for candidate activations only when it names
+    /// a release: runs move to a release, never to a worker that names none.
+    #[tokio::test]
+    async fn candidate_activations_are_asked_for_with_a_release() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    if let Ok(mut connection) = h2::server::handshake(socket).await {
+                        while connection.accept().await.is_some() {}
+                    }
+                });
+            }
+        });
+        let asks = |version_id: Option<&str>, candidate_activations: bool| {
+            let config = PollerConfig {
+                version_id: version_id.map(str::to_string),
+                candidate_activations,
+                ..PollerConfig::default()
+            };
+            async move {
+                let (shutdown, _) = tokio::sync::watch::channel(false);
+                let (sender, _receiver) = mpsc::channel(1);
+                WorkflowExecutionPoller::new(config, format!("http://{addr}"), shutdown, sender)
+                    .await
+                    .unwrap()
+                    .poll_request_template
+                    .candidate_activations
+            }
+        };
+        assert!(asks(Some("v2"), true).await);
+        assert!(!asks(Some("v2"), false).await);
+        assert!(!asks(None, true).await);
+        assert!(!asks(Some(""), true).await);
+        assert!(
+            PollerConfig::default().candidate_activations,
+            "on by default"
+        );
     }
 
     #[test]

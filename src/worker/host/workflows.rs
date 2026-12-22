@@ -979,6 +979,7 @@ mod tests {
             history_lineage: String::new(),
             journal_extended: false,
             verify_token: None,
+            candidate_from: None,
         };
         work_tx
             .send(WorkflowWork {
@@ -1083,6 +1084,7 @@ mod tests {
                 history_lineage: String::new(),
                 journal_extended: extended,
                 verify_token: None,
+                candidate_from: None,
             },
             stream_entry_id: None,
             step_results: None,
