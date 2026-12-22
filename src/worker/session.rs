@@ -1,0 +1,593 @@
+//! The worker stream: one `WorkerSession.Open` stream per worker process,
+//! on which the engine pushes work against the credits the worker grants.
+//!
+//! A host on [`Transport::Stream`] opens one session for its workflow and
+//! task drivers. Each driver's first poller then takes its work from the
+//! session instead of polling: it grants the engine as many credits as it
+//! holds from the driver's budget, and the engine pushes no more items than
+//! that. The credits a poller holds and the credit the engine has are kept
+//! equal, so the worker never holds more work than its budget allows, on
+//! either transport. The rest of the driver (opening payloads, claims,
+//! renewals, completions) is the same for both.
+//!
+//! What the worker sends back (completions, failures, heartbeats, releases)
+//! still goes as the unary calls a polling worker makes: the engine hands
+//! a session's outcomes to the same handlers, so both are accepted alike.
+//! Actor operations are still polled.
+//!
+//! The worker falls back to polling for the life of the process when the
+//! engine does not serve sessions (`UNIMPLEMENTED`), or when the stream
+//! keeps failing: [`FAILURES_BEFORE_POLLING`] opens in a row that fail, or
+//! end within [`SHORT_LIVED`]. A stream that ends otherwise is opened again
+//! as a new session; the engine releases what the old one held after its
+//! resume window, and items pushed on the old one that have not been taken
+//! yet are dropped, since their claims go with it.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tokio::sync::{mpsc, watch};
+
+use crate::observability::WireMetrics;
+use crate::transport::TlsConfig;
+use crate::wire::session::{
+    self as wire, Activation, Hello, Inbound, Kind, Opened, Outbound, Refused, Task, TaskPoll,
+    WorkflowPoll,
+};
+use crate::worker::governor::Credit;
+use crate::worker::metrics::WorkerMetrics;
+
+/// How a worker receives its work from the engine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Transport {
+    /// Each driver long-polls the engine for work. The default.
+    #[default]
+    Poll,
+    /// One stream per worker process (`WorkerSession.Open`), on which the
+    /// engine pushes work against the credits the worker grants. Falls back
+    /// to polling when the engine does not serve it, or the stream keeps
+    /// failing.
+    Stream,
+}
+
+/// How many opens in a row may fail before the worker polls instead.
+pub(crate) const FAILURES_BEFORE_POLLING: u32 = 3;
+
+/// A stream that ends sooner than this after it opened counts as a failed
+/// open.
+pub(crate) const SHORT_LIVED: Duration = Duration::from_secs(10);
+
+/// How often to ping when the engine names no keepalive interval.
+const DEFAULT_KEEPALIVE: Duration = Duration::from_secs(30);
+
+/// Where the session connects, and with which credentials.
+#[derive(Clone)]
+pub(crate) struct Connect {
+    pub(crate) server_url: String,
+    pub(crate) tls: Option<TlsConfig>,
+    pub(crate) connect_timeout: Duration,
+    pub(crate) api_key: Option<String>,
+    pub(crate) organization_id: Option<String>,
+    pub(crate) max_message_bytes: usize,
+    pub(crate) wire: Arc<WireMetrics>,
+}
+
+/// Which open stream an item came on, and whether one is open now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Link {
+    /// Counts the streams opened; 0 before the first.
+    pub(crate) generation: u64,
+    /// Whether a stream is open now.
+    pub(crate) up: bool,
+}
+
+/// Items of one kind, pushed by the engine, with the stream they came on.
+struct Route<T> {
+    sender: mpsc::UnboundedSender<(u64, T)>,
+    receiver: Mutex<Option<mpsc::UnboundedReceiver<(u64, T)>>>,
+}
+
+impl<T> Route<T> {
+    fn new() -> Self {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        Self {
+            sender,
+            receiver: Mutex::new(Some(receiver)),
+        }
+    }
+
+    fn take(&self) -> Option<mpsc::UnboundedReceiver<(u64, T)>> {
+        self.receiver
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+    }
+}
+
+/// What the drivers' pollers declare of themselves, for the hello.
+#[derive(Default)]
+struct Declared {
+    workflows: Option<WorkflowPoll>,
+    tasks: Option<TaskPoll>,
+}
+
+/// One worker process's session with the engine.
+pub(crate) struct Session {
+    /// Where messages for the open stream go; `None` while none is open.
+    out: Mutex<Option<mpsc::UnboundedSender<Outbound>>>,
+    link: watch::Sender<Link>,
+    fallen_back: watch::Sender<bool>,
+    stopping: watch::Sender<bool>,
+    activations: Route<Activation>,
+    tasks: Route<Task>,
+    declared: Mutex<Declared>,
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("link", &*self.link.borrow())
+            .field("fallen_back", &*self.fallen_back.borrow())
+            .finish()
+    }
+}
+
+impl Session {
+    /// A session not yet open: the drivers take their sources from it, and
+    /// [`start`](Self::start) opens it once they have.
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self {
+            out: Mutex::new(None),
+            link: watch::Sender::new(Link::default()),
+            fallen_back: watch::Sender::new(false),
+            stopping: watch::Sender::new(false),
+            activations: Route::new(),
+            tasks: Route::new(),
+            declared: Mutex::new(Declared::default()),
+        })
+    }
+
+    /// Whether the worker polls instead, for good.
+    pub(crate) fn has_fallen_back(&self) -> bool {
+        *self.fallen_back.borrow()
+    }
+
+    /// Resolves once the worker polls instead.
+    pub(crate) async fn fell_back(&self) {
+        let mut fallen_back = self.fallen_back.subscribe();
+        // The sender lives as long as `self`.
+        let _ = fallen_back.wait_for(|fallen| *fallen).await;
+    }
+
+    fn fall_back(&self) {
+        *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.link.send_modify(|link| link.up = false);
+        self.fallen_back.send_replace(true);
+    }
+
+    /// Send `message` on the open stream. False when none is open.
+    fn send(&self, message: Outbound) -> bool {
+        let out = self.out.lock().unwrap_or_else(|e| e.into_inner());
+        out.as_ref().is_some_and(|out| out.send(message).is_ok())
+    }
+
+    /// The source the workflow driver's first poller takes activations
+    /// from; `request` is the poll it would otherwise make, which says what
+    /// it does with them. `None` if taken already.
+    pub(crate) fn activations(
+        self: &Arc<Self>,
+        request: &WorkflowPoll,
+        shutdown: watch::Receiver<bool>,
+    ) -> Option<StreamSource<Activation>> {
+        let inbox = self.activations.take()?;
+        self.declared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .workflows = Some(request.clone());
+        Some(StreamSource::new(
+            Arc::clone(self),
+            Kind::Activation,
+            wire::workflow_queue(request).to_string(),
+            inbox,
+            shutdown,
+        ))
+    }
+
+    /// The source the task driver's first poller takes tasks from; see
+    /// [`activations`](Self::activations).
+    pub(crate) fn tasks(
+        self: &Arc<Self>,
+        request: &TaskPoll,
+        shutdown: watch::Receiver<bool>,
+    ) -> Option<StreamSource<Task>> {
+        let inbox = self.tasks.take()?;
+        self.declared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .tasks = Some(request.clone());
+        Some(StreamSource::new(
+            Arc::clone(self),
+            Kind::Task,
+            wire::task_queue(request).to_string(),
+            inbox,
+            shutdown,
+        ))
+    }
+
+    /// The hello for `base` (who the worker is and what it runs), with what
+    /// the drivers' polls would say of what they do with their work.
+    pub(crate) fn hello(&self, base: Hello) -> Hello {
+        let declared = self.declared.lock().unwrap_or_else(|e| e.into_inner());
+        wire::hello(base, declared.workflows.as_ref(), declared.tasks.as_ref())
+    }
+
+    /// Open the session and keep it open until [`close`](Self::close), or
+    /// until the worker falls back to polling. `load` is reported every
+    /// `load_every`.
+    pub(crate) fn start(
+        self: &Arc<Self>,
+        connect: Connect,
+        hello: Hello,
+        load: Option<(Arc<WorkerMetrics>, Duration)>,
+    ) -> tokio::task::JoinHandle<()> {
+        let session = Arc::clone(self);
+        tokio::spawn(async move { session.run(connect, hello, load).await })
+    }
+
+    /// Tell the engine the worker is shutting down, and end the stream.
+    /// Call once the drivers have stopped.
+    pub(crate) fn close(&self) {
+        self.stopping.send_replace(true);
+        self.send(Outbound::Drain {
+            reason: "shutdown".to_string(),
+        });
+        *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.link.send_modify(|link| link.up = false);
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        connect: Connect,
+        hello: Hello,
+        load: Option<(Arc<WorkerMetrics>, Duration)>,
+    ) {
+        let mut stopping = self.stopping.subscribe();
+        let mut failures = 0u32;
+        loop {
+            if *stopping.borrow() {
+                return;
+            }
+            let opened = tokio::select! {
+                opened = wire::open(&connect, &hello) => opened,
+                _ = stopping.wait_for(|stop| *stop) => return,
+            };
+            match opened {
+                Ok(Opened {
+                    out,
+                    inbound,
+                    session_id,
+                    keepalive,
+                }) => {
+                    let generation = self.link.borrow().generation + 1;
+                    *self.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
+                    self.link.send_replace(Link {
+                        generation,
+                        up: true,
+                    });
+                    tracing::info!(
+                        %session_id,
+                        "Worker session open: the engine pushes work on it"
+                    );
+                    let opened_at = Instant::now();
+                    self.serve(inbound, keepalive, generation, load.as_ref())
+                        .await;
+                    *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    self.link.send_modify(|link| link.up = false);
+                    if *stopping.borrow() {
+                        return;
+                    }
+                    if opened_at.elapsed() < SHORT_LIVED {
+                        failures += 1;
+                    } else {
+                        failures = 0;
+                    }
+                }
+                Err(Refused::Unimplemented) => {
+                    tracing::info!(
+                        "The engine does not serve worker sessions; the worker polls for its work"
+                    );
+                    self.fall_back();
+                    return;
+                }
+                Err(Refused::Failed(error)) => {
+                    tracing::warn!(%error, "The worker session could not be opened");
+                    failures += 1;
+                }
+            }
+            if failures >= FAILURES_BEFORE_POLLING {
+                tracing::warn!(
+                    failures,
+                    "The worker session keeps failing; the worker polls for its work instead"
+                );
+                self.fall_back();
+                return;
+            }
+            let backoff = Duration::from_millis(500 << failures.min(4));
+            tokio::select! {
+                _ = tokio::time::sleep(backoff) => {}
+                _ = stopping.wait_for(|stop| *stop) => return,
+            }
+        }
+    }
+
+    /// Route what arrives on an open stream until it ends, pinging and
+    /// reporting load meanwhile.
+    async fn serve(
+        &self,
+        mut inbound: wire::Incoming,
+        keepalive: Option<Duration>,
+        generation: u64,
+        load: Option<&(Arc<WorkerMetrics>, Duration)>,
+    ) {
+        let keepalive = keepalive.unwrap_or(DEFAULT_KEEPALIVE);
+        let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + keepalive, keepalive);
+        let load_every = load.map_or(Duration::from_secs(3600), |(_, every)| *every);
+        let mut report = tokio::time::interval(load_every.max(Duration::from_secs(1)));
+        let mut nonce = 0u64;
+        loop {
+            tokio::select! {
+                message = inbound.next() => match message {
+                    Ok(Some(message)) => {
+                        if !self.route(message, generation) {
+                            return;
+                        }
+                    }
+                    Ok(None) => {
+                        tracing::info!("The engine ended the worker session");
+                        return;
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "The worker session failed");
+                        return;
+                    }
+                },
+                _ = ping.tick() => {
+                    nonce += 1;
+                    self.send(Outbound::Ping { nonce });
+                }
+                _ = report.tick(), if load.is_some() => {
+                    if let Some((metrics, _)) = load {
+                        self.send(Outbound::Load(metrics.snapshot()));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Hand `message` to whoever takes it. False when the stream is to end.
+    fn route(&self, message: Inbound, generation: u64) -> bool {
+        match message {
+            Inbound::Activation(activation) => {
+                let _ = self.activations.sender.send((generation, *activation));
+            }
+            Inbound::Task(task) => {
+                let _ = self.tasks.sender.send((generation, *task));
+            }
+            Inbound::ActorOperation(operation_id) => {
+                // Never granted credit for: actor operations are polled.
+                tracing::warn!(
+                    %operation_id,
+                    "The engine pushed an actor operation this worker did not ask for"
+                );
+            }
+            Inbound::Drain => {
+                // The engine is shutting down, or moving the session: end
+                // this stream and open another.
+                tracing::info!("The engine asked the worker session to move; reopening it");
+                return false;
+            }
+            // Cancellations still reach a task on its next heartbeat;
+            // evictions and wake-ups are for what the worker does not take
+            // on the stream yet.
+            Inbound::Other => {}
+        }
+        true
+    }
+}
+
+/// What a workflow source asks the engine to restrict its pushes to, as a
+/// poll's `only_held_runs` does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Scope {
+    /// Push only runs this worker holds.
+    pub(crate) held_runs_only: bool,
+    /// With `held_runs_only`: also a run whose journal has at most this
+    /// many entries.
+    pub(crate) or_journal_up_to: u32,
+    /// The runs held.
+    pub(crate) runs: Vec<String>,
+}
+
+/// A driver's work, pushed on the session: what its first poller takes
+/// instead of polling.
+///
+/// It holds the credits the poller hands it, and grants the engine exactly
+/// as many: each item the engine pushes uses one, which [`next`](Self::next)
+/// hands back paired with the item.
+pub(crate) struct StreamSource<T> {
+    session: Arc<Session>,
+    kind: Kind,
+    task_queue: String,
+    inbox: mpsc::UnboundedReceiver<(u64, T)>,
+    link: watch::Receiver<Link>,
+    shutdown: watch::Receiver<bool>,
+    /// The credits held for items not yet pushed.
+    stash: Vec<Credit>,
+    /// The credit the engine has from this source on the open stream.
+    granted: u32,
+    /// The stream `granted` was granted on.
+    generation: u64,
+    /// What the engine was last told to restrict pushes to on that stream.
+    told: Scope,
+}
+
+impl<T> std::fmt::Debug for StreamSource<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamSource")
+            .field("kind", &self.kind)
+            .field("task_queue", &self.task_queue)
+            .field("stashed", &self.stash.len())
+            .field("granted", &self.granted)
+            .finish()
+    }
+}
+
+impl<T> StreamSource<T> {
+    fn new(
+        session: Arc<Session>,
+        kind: Kind,
+        task_queue: String,
+        inbox: mpsc::UnboundedReceiver<(u64, T)>,
+        shutdown: watch::Receiver<bool>,
+    ) -> Self {
+        let link = session.link.subscribe();
+        Self {
+            session,
+            kind,
+            task_queue,
+            inbox,
+            link,
+            shutdown,
+            stash: Vec::new(),
+            granted: 0,
+            generation: 0,
+            told: Scope::default(),
+        }
+    }
+
+    /// The credits held for items not yet pushed.
+    pub(crate) fn stashed(&self) -> usize {
+        self.stash.len()
+    }
+
+    /// The items pushed within `wait`, each with the credit it used, after
+    /// granting the engine the credits in `in_hand` too. Returns at once
+    /// with what has arrived; empty when nothing did, or the stream or the
+    /// worker stopped meanwhile. `scope` restricts what the engine pushes,
+    /// for workflow activations.
+    pub(crate) async fn next(
+        &mut self,
+        in_hand: Vec<Credit>,
+        wait: Duration,
+        scope: Scope,
+    ) -> Vec<(T, Option<Credit>)> {
+        self.stash.extend(in_hand);
+        let link = *self.link.borrow_and_update();
+        if link.generation != self.generation {
+            // A new stream: the engine has no credit from this source on it.
+            self.generation = link.generation;
+            self.granted = 0;
+            self.told = Scope::default();
+        }
+        if link.up {
+            self.tell(scope);
+        }
+        if *self.shutdown.borrow() {
+            return Vec::new();
+        }
+
+        let first = tokio::select! {
+            biased;
+            item = self.inbox.recv() => item,
+            _ = tokio::time::sleep(wait) => None,
+            _ = self.link.changed() => None,
+            _ = self.shutdown.changed() => None,
+        };
+        let mut pushed = Vec::new();
+        for (generation, item) in first
+            .into_iter()
+            .chain(std::iter::from_fn(|| self.inbox.try_recv().ok()))
+        {
+            if generation != self.generation {
+                // Pushed on a stream that has since ended: its claim went
+                // with that stream, and the engine gives the item to
+                // whoever has credit once the claim is released.
+                tracing::debug!(
+                    task_queue = %self.task_queue,
+                    "Dropping an item pushed on a worker session that ended"
+                );
+                continue;
+            }
+            self.granted = self.granted.saturating_sub(1);
+            pushed.push((item, self.stash.pop()));
+        }
+        pushed
+    }
+
+    /// Bring the engine's credit and restriction up to what this source
+    /// holds and wants.
+    fn tell(&mut self, scope: Scope) {
+        let scope = if self.kind == Kind::Activation {
+            scope
+        } else {
+            Scope::default()
+        };
+        if scope.runs != self.told.runs {
+            let held = Outbound::Held {
+                runs: scope.runs.clone(),
+            };
+            if !self.session.send(held) {
+                return;
+            }
+            self.told.runs = scope.runs.clone();
+        }
+        let holding = u32::try_from(self.stash.len()).unwrap_or(u32::MAX);
+        let grant = holding.saturating_sub(self.granted);
+        let restricted = (scope.held_runs_only, scope.or_journal_up_to)
+            != (self.told.held_runs_only, self.told.or_journal_up_to);
+        if grant == 0 && !restricted {
+            return;
+        }
+        let sent = self.session.send(Outbound::Credit {
+            kind: self.kind,
+            task_queue: self.task_queue.clone(),
+            grant,
+            withdraw: 0,
+            held_runs_only: scope.held_runs_only,
+            or_journal_up_to: if scope.held_runs_only {
+                scope.or_journal_up_to
+            } else {
+                0
+            },
+        });
+        if sent {
+            self.granted += grant;
+            self.told.held_runs_only = scope.held_runs_only;
+            self.told.or_journal_up_to = scope.or_journal_up_to;
+        }
+    }
+}
+
+impl<T> Drop for StreamSource<T> {
+    /// Take back the credit not used, so the engine pushes nothing more
+    /// for the credits this source gives back to the budget as it goes.
+    fn drop(&mut self) {
+        let link = *self.link.borrow();
+        if self.granted == 0 || !link.up || link.generation != self.generation {
+            return;
+        }
+        self.session.send(Outbound::Credit {
+            kind: self.kind,
+            task_queue: self.task_queue.clone(),
+            grant: 0,
+            withdraw: self.granted,
+            held_runs_only: self.told.held_runs_only,
+            or_journal_up_to: self.told.or_journal_up_to,
+        });
+    }
+}
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;

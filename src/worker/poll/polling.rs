@@ -57,6 +57,22 @@ fn batch_size(batch_polls: bool, credits: &Credits, last_poll_worked: bool) -> u
     }
 }
 
+/// What one round of taking work from the worker session came to.
+enum Round<T> {
+    /// Work arrived, each item with the credit it used.
+    Items(Vec<T>, Vec<Option<Credit>>),
+    /// Nothing arrived: take another round.
+    Nothing,
+    /// The driver stopped taking work.
+    Stop,
+}
+
+/// How long one round of taking work from the worker session waits for it:
+/// the poll's own wait.
+fn stream_wait(poll_timeout_seconds: i64) -> Duration {
+    Duration::from_secs(poll_timeout_seconds.max(1) as u64)
+}
+
 /// How long an activation whose payloads this worker cannot open is held
 /// before it is handed back. Handed back at once, it would be offered to the
 /// next poll straight away and refused the same way, as fast as the worker
@@ -497,6 +513,18 @@ pub struct WorkflowExecutionPoller {
 
     /// End of the current cool-off; when set, the poller sleeps until then and reconnects.
     cooloff_until: Option<std::time::Instant>,
+
+    /// The worker session, on [`Transport::Stream`](crate::worker::session::Transport):
+    /// while it serves, the first poller takes the activations it pushes and
+    /// the others wait. `None` once the worker polls.
+    session: Option<Arc<crate::worker::session::Session>>,
+
+    /// What the session pushes, for the first poller.
+    stream: Option<
+        crate::worker::session::StreamSource<
+            orcher_proto::orcher::v1::PollWorkflowExecutionResponse,
+        >,
+    >,
 }
 
 impl WorkflowExecutionPoller {
@@ -607,6 +635,8 @@ impl WorkflowExecutionPoller {
             last_poll_worked: false,
             consecutive_timeouts: 0,
             cooloff_until: None,
+            session: None,
+            stream: None,
         };
 
         Ok(poller)
@@ -624,6 +654,18 @@ impl WorkflowExecutionPoller {
     /// poll brings. Without credits it polls whatever the driver has in hand.
     pub(crate) fn with_credits(mut self, credits: Arc<Credits>) -> Self {
         self.credits = Some(credits);
+        self
+    }
+
+    /// Take activations from the worker `session` while it serves: the
+    /// first poller takes what it pushes, and the others wait until the
+    /// worker polls instead. Call after [`with_renewals`](Self::with_renewals),
+    /// so the session says what this poller's polls would.
+    pub(crate) fn with_session(mut self, session: Arc<crate::worker::session::Session>) -> Self {
+        if self.index == 0 && self.credits.is_some() {
+            self.stream = session.activations(&self.poll_request_template, self.shutdown.clone());
+        }
+        self.session = Some(session);
         self
     }
 
@@ -799,6 +841,28 @@ impl WorkflowExecutionPoller {
                 self.consecutive_timeouts = 0;
             }
 
+            // On the worker stream, the first poller takes what the session
+            // pushes and the others wait, until the worker polls instead.
+            if let Some(session) = self.session.clone() {
+                if session.has_fallen_back() {
+                    self.stream = None;
+                    self.session = None;
+                } else if self.stream.is_none() {
+                    let driver_gone = self.task_sender.clone();
+                    let shutdown = &mut self.shutdown;
+                    tokio::select! {
+                        _ = session.fell_back() => {}
+                        _ = driver_gone.closed() => {}
+                        _ = async {
+                            if shutdown.wait_for(|stop| *stop).await.is_err() {
+                                std::future::pending::<()>().await;
+                            }
+                        } => {}
+                    }
+                    continue;
+                }
+            }
+
             // While the driver's polls bring no work for this poller to
             // share, it waits; a poll that brings work lets it in again.
             if let Some(scaler) = self.scaler.clone() {
@@ -808,44 +872,55 @@ impl WorkflowExecutionPoller {
                 }
             }
 
-            // Only with room for what the poll brings: with every credit
-            // spent on work not yet reported, it waits. Of an engine that
-            // hands out several items to a poll, it asks for as many as it
-            // has credits free.
-            let mut in_hand: Vec<Credit> = Vec::new();
-            if let Some(credits) = self.credits.clone() {
-                match self.wait_for_credit(&credits).await {
-                    Some(credit) => in_hand.push(credit),
-                    // Told to stop: the check above ends the loop.
-                    None => continue,
+            let (result, in_hand) = if let Some(mut stream) = self.stream.take() {
+                let round = self.take_pushed(&mut stream).await;
+                self.stream = Some(stream);
+                match round {
+                    Round::Items(tasks, credits) => (Ok(tasks), credits),
+                    Round::Nothing => continue,
+                    Round::Stop => break,
                 }
-                let batch = batch_size(self.batch_polls, &credits, self.last_poll_worked);
-                while in_hand.len() < batch {
-                    match credits.try_acquire_extra() {
+            } else {
+                // Only with room for what the poll brings: with every credit
+                // spent on work not yet reported, it waits. Of an engine that
+                // hands out several items to a poll, it asks for as many as it
+                // has credits free.
+                let mut in_hand: Vec<Credit> = Vec::new();
+                if let Some(credits) = self.credits.clone() {
+                    match self.wait_for_credit(&credits).await {
                         Some(credit) => in_hand.push(credit),
-                        None => break,
+                        // Told to stop: the check above ends the loop.
+                        None => continue,
+                    }
+                    let batch = batch_size(self.batch_polls, &credits, self.last_poll_worked);
+                    while in_hand.len() < batch {
+                        match credits.try_acquire_extra() {
+                            Some(credit) => in_hand.push(credit),
+                            None => break,
+                        }
                     }
                 }
-            }
-            let max_items = in_hand.len().max(1);
+                let max_items = in_hand.len().max(1);
 
-            // Poll for work; this waits up to `poll_timeout_seconds`.
-            //
-            // Abandoned only when the driver has stopped taking activations:
-            // its grace is over, or it is gone. Whatever the poll brought
-            // could not be handed over then anyway. A poll that has already
-            // answered wins over that, so an activation that has arrived is
-            // always offered to the driver.
-            let result = tokio::select! {
-                biased;
-                result = self.poll_inner(max_items) => result,
-                _ = driver_gone.closed() => {
-                    tracing::info!(
-                        task_queue = %self.config.task_queue,
-                        "Workflow driver stopped taking activations; abandoning the poll in flight"
-                    );
-                    break;
-                }
+                // Poll for work; this waits up to `poll_timeout_seconds`.
+                //
+                // Abandoned only when the driver has stopped taking activations:
+                // its grace is over, or it is gone. Whatever the poll brought
+                // could not be handed over then anyway. A poll that has already
+                // answered wins over that, so an activation that has arrived is
+                // always offered to the driver.
+                let result = tokio::select! {
+                    biased;
+                    result = self.poll_inner(max_items) => result,
+                    _ = driver_gone.closed() => {
+                        tracing::info!(
+                            task_queue = %self.config.task_queue,
+                            "Workflow driver stopped taking activations; abandoning the poll in flight"
+                        );
+                        break;
+                    }
+                };
+                (result, in_hand.into_iter().map(Some).collect::<Vec<_>>())
             };
 
             match result {
@@ -877,7 +952,9 @@ impl WorkflowExecutionPoller {
                             task.task_token.clone(),
                             task.stream_entry_id.as_deref(),
                         );
-                        if let (Some(credits), Some(credit)) = (&self.credits, in_hand.next()) {
+                        if let (Some(credits), Some(credit)) =
+                            (&self.credits, in_hand.next().flatten())
+                        {
                             credits.spend(
                                 credit,
                                 token.clone(),
@@ -1123,6 +1200,68 @@ impl WorkflowExecutionPoller {
             ),
         )
         .await;
+    }
+
+    /// One round of taking activations from the worker session: hand it
+    /// the credits for what it may push, and take what it pushes within a
+    /// poll's wait, as a poll would bring them.
+    async fn take_pushed(
+        &mut self,
+        stream: &mut crate::worker::session::StreamSource<
+            orcher_proto::orcher::v1::PollWorkflowExecutionResponse,
+        >,
+    ) -> Round<Polled> {
+        let Some(credits) = self.credits.clone() else {
+            return Round::Nothing;
+        };
+        let mut in_hand = Vec::new();
+        if stream.stashed() == 0 {
+            match self.wait_for_credit(&credits).await {
+                Some(credit) => in_hand.push(credit),
+                None => return Round::Nothing,
+            }
+        }
+        let batch = batch_size(true, &credits, self.last_poll_worked);
+        while stream.stashed() + in_hand.len() < batch {
+            match credits.try_acquire_extra() {
+                Some(credit) => in_hand.push(credit),
+                None => break,
+            }
+        }
+        let most = stream_wait(self.config.poll_timeout_seconds);
+        let (wait, scope) = match self.scope.as_ref().and_then(|scope| scope.now()) {
+            Some(held) => (
+                held.left.min(most),
+                crate::worker::session::Scope {
+                    held_runs_only: true,
+                    or_journal_up_to: held.up_to,
+                    runs: held.runs,
+                },
+            ),
+            None => (most, crate::worker::session::Scope::default()),
+        };
+        let driver_gone = self.task_sender.clone();
+        let pushed = tokio::select! {
+            biased;
+            pushed = stream.next(in_hand, wait, scope) => pushed,
+            _ = driver_gone.closed() => return Round::Stop,
+        };
+        let mut polled = Vec::new();
+        let mut used = Vec::new();
+        for (response, credit) in pushed {
+            if response.workflow_id.is_empty() {
+                continue;
+            }
+            if let Some(activation) = self.accept(response).await {
+                polled.push(activation);
+                used.push(credit);
+            }
+        }
+        if polled.is_empty() {
+            Round::Nothing
+        } else {
+            Round::Items(polled, used)
+        }
     }
 
     /// Polls once for a workflow execution step.
@@ -1425,6 +1564,14 @@ pub struct TaskExecutionPoller {
 
     /// This poller's number among its driver's pollers, from 0.
     index: usize,
+
+    /// See the workflow poller's.
+    session: Option<Arc<crate::worker::session::Session>>,
+
+    /// What the session pushes, for the first poller.
+    stream: Option<
+        crate::worker::session::StreamSource<orcher_proto::orcher::v1::PollTaskExecutionResponse>,
+    >,
 }
 
 impl TaskExecutionPoller {
@@ -1508,6 +1655,8 @@ impl TaskExecutionPoller {
             batch_polls: true,
             last_poll_worked: false,
             index: 0,
+            session: None,
+            stream: None,
         };
 
         Ok(poller)
@@ -1525,6 +1674,16 @@ impl TaskExecutionPoller {
     /// brings. Without credits it polls whatever the driver has in hand.
     pub(crate) fn with_credits(mut self, credits: Arc<Credits>) -> Self {
         self.credits = Some(credits);
+        self
+    }
+
+    /// Take tasks from the worker `session` while it serves; see the
+    /// workflow poller's.
+    pub(crate) fn with_session(mut self, session: Arc<crate::worker::session::Session>) -> Self {
+        if self.index == 0 && self.credits.is_some() {
+            self.stream = session.tasks(&self.poll_request_template, self.shutdown.clone());
+        }
+        self.session = Some(session);
         self
     }
 
@@ -1610,6 +1769,28 @@ impl TaskExecutionPoller {
                 }
             }
 
+            // On the worker stream, the first poller takes what the session
+            // pushes and the others wait, until the worker polls instead.
+            if let Some(session) = self.session.clone() {
+                if session.has_fallen_back() {
+                    self.stream = None;
+                    self.session = None;
+                } else if self.stream.is_none() {
+                    let driver_gone = self.task_sender.clone();
+                    let shutdown = &mut self.shutdown;
+                    tokio::select! {
+                        _ = session.fell_back() => {}
+                        _ = driver_gone.closed() => {}
+                        _ = async {
+                            if shutdown.wait_for(|stop| *stop).await.is_err() {
+                                std::future::pending::<()>().await;
+                            }
+                        } => {}
+                    }
+                    continue;
+                }
+            }
+
             // While the driver's polls bring no work for this poller to
             // share, it waits; a poll that brings work lets it in again.
             if let Some(scaler) = self.scaler.clone() {
@@ -1619,43 +1800,54 @@ impl TaskExecutionPoller {
                 }
             }
 
-            // Only with room for what the poll brings: with every credit
-            // spent on work not yet reported, it waits. Of an engine that
-            // hands out several items to a poll, it asks for as many as it
-            // has credits free.
-            let mut in_hand: Vec<Credit> = Vec::new();
-            if let Some(credits) = self.credits.clone() {
-                match self.wait_for_credit(&credits).await {
-                    Some(credit) => in_hand.push(credit),
-                    // Told to stop: the check above ends the loop.
-                    None => continue,
+            let (result, in_hand) = if let Some(mut stream) = self.stream.take() {
+                let round = self.take_pushed(&mut stream).await;
+                self.stream = Some(stream);
+                match round {
+                    Round::Items(tasks, credits) => (Ok(tasks), credits),
+                    Round::Nothing => continue,
+                    Round::Stop => break,
                 }
-                let batch = batch_size(self.batch_polls, &credits, self.last_poll_worked);
-                while in_hand.len() < batch {
-                    match credits.try_acquire_extra() {
+            } else {
+                // Only with room for what the poll brings: with every credit
+                // spent on work not yet reported, it waits. Of an engine that
+                // hands out several items to a poll, it asks for as many as it
+                // has credits free.
+                let mut in_hand: Vec<Credit> = Vec::new();
+                if let Some(credits) = self.credits.clone() {
+                    match self.wait_for_credit(&credits).await {
                         Some(credit) => in_hand.push(credit),
-                        None => break,
+                        // Told to stop: the check above ends the loop.
+                        None => continue,
+                    }
+                    let batch = batch_size(self.batch_polls, &credits, self.last_poll_worked);
+                    while in_hand.len() < batch {
+                        match credits.try_acquire_extra() {
+                            Some(credit) => in_hand.push(credit),
+                            None => break,
+                        }
                     }
                 }
-            }
-            let max_items = in_hand.len().max(1);
+                let max_items = in_hand.len().max(1);
 
-            // Poll for work; this waits up to `poll_timeout_seconds`.
-            //
-            // Abandoned only when the driver has stopped taking tasks: its
-            // grace is over, or it is gone. A poll that has already answered
-            // wins over that, so a task that has arrived is always offered
-            // to the driver.
-            let result = tokio::select! {
-                biased;
-                result = self.poll_inner(max_items) => result,
-                _ = driver_gone.closed() => {
-                    tracing::info!(
-                        task_queue = %self.config.task_queue,
-                        "Task driver stopped taking tasks; abandoning the poll in flight"
-                    );
-                    break;
-                }
+                // Poll for work; this waits up to `poll_timeout_seconds`.
+                //
+                // Abandoned only when the driver has stopped taking tasks: its
+                // grace is over, or it is gone. A poll that has already answered
+                // wins over that, so a task that has arrived is always offered
+                // to the driver.
+                let result = tokio::select! {
+                    biased;
+                    result = self.poll_inner(max_items) => result,
+                    _ = driver_gone.closed() => {
+                        tracing::info!(
+                            task_queue = %self.config.task_queue,
+                            "Task driver stopped taking tasks; abandoning the poll in flight"
+                        );
+                        break;
+                    }
+                };
+                (result, in_hand.into_iter().map(Some).collect::<Vec<_>>())
             };
 
             match result {
@@ -1684,7 +1876,9 @@ impl TaskExecutionPoller {
                             "Received task execution task"
                         );
                         let token = task.task_token.clone();
-                        if let (Some(credits), Some(credit)) = (&self.credits, in_hand.next()) {
+                        if let (Some(credits), Some(credit)) =
+                            (&self.credits, in_hand.next().flatten())
+                        {
                             credits.spend(credit, token.clone(), task.start_to_close_timeout);
                         }
                         if let Err(mpsc::error::SendError(task)) = self.task_sender.send(task).await
@@ -1852,6 +2046,56 @@ impl TaskExecutionPoller {
                     std::future::pending::<()>().await;
                 }
             } => {}
+        }
+    }
+
+    /// One round of taking tasks from the worker session; see the workflow
+    /// poller's.
+    async fn take_pushed(
+        &mut self,
+        stream: &mut crate::worker::session::StreamSource<
+            orcher_proto::orcher::v1::PollTaskExecutionResponse,
+        >,
+    ) -> Round<TaskExecutionTask> {
+        let Some(credits) = self.credits.clone() else {
+            return Round::Nothing;
+        };
+        let mut in_hand = Vec::new();
+        if stream.stashed() == 0 {
+            match self.wait_for_credit(&credits).await {
+                Some(credit) => in_hand.push(credit),
+                None => return Round::Nothing,
+            }
+        }
+        let batch = batch_size(true, &credits, self.last_poll_worked);
+        while stream.stashed() + in_hand.len() < batch {
+            match credits.try_acquire_extra() {
+                Some(credit) => in_hand.push(credit),
+                None => break,
+            }
+        }
+        let wait = stream_wait(self.config.poll_timeout_seconds);
+        let driver_gone = self.task_sender.clone();
+        let pushed = tokio::select! {
+            biased;
+            pushed = stream.next(in_hand, wait, Default::default()) => pushed,
+            _ = driver_gone.closed() => return Round::Stop,
+        };
+        let mut tasks = Vec::new();
+        let mut used = Vec::new();
+        for (task, credit) in pushed {
+            if task.task_id.is_empty() {
+                continue;
+            }
+            if let Some(task) = self.accept(task).await {
+                tasks.push(task);
+                used.push(credit);
+            }
+        }
+        if tasks.is_empty() {
+            Round::Nothing
+        } else {
+            Round::Items(tasks, used)
         }
     }
 

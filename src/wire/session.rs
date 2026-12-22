@@ -1,0 +1,353 @@
+//! The worker session's messages (`WorkerSession.Open`): what the worker
+//! sends on the stream as `orcher.v1` messages, and what the engine sends
+//! as what the session hands on.
+//!
+//! The work pushed (activations and tasks) is handed on as the messages a
+//! poll answers with, since the pollers take it as they take a poll's
+//! answer.
+
+use std::time::Duration;
+
+use futures::StreamExt;
+use orcher_proto::orcher::v1 as proto;
+use proto::{engine_message, worker_message};
+use tokio::sync::mpsc;
+
+use crate::error::Error;
+use crate::worker::drivers::registration::WorkerRegistrationConfig;
+use crate::worker::metrics::WorkerMetricsSnapshot;
+use crate::worker::session::Connect;
+
+/// A workflow activation pushed: as a workflow poll answers.
+pub(crate) type Activation = proto::PollWorkflowExecutionResponse;
+/// A task pushed: as a task poll answers.
+pub(crate) type Task = proto::PollTaskExecutionResponse;
+/// The poll the workflow driver would make: what it says of itself.
+pub(crate) type WorkflowPoll = proto::PollWorkflowExecutionRequest;
+/// The poll the task driver would make.
+pub(crate) type TaskPoll = proto::PollTaskExecutionRequest;
+/// The session's first message.
+pub(crate) type Hello = proto::SessionHello;
+
+/// The session protocol version this worker speaks.
+const SESSION_VERSION: u32 = 1;
+
+/// How long the engine has to accept the hello.
+const ACCEPT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The kinds of work a session is granted credit for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Activation,
+    Task,
+}
+
+/// What the worker sends on an open stream.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Outbound {
+    /// Credit for `kind` on `task_queue`: `withdraw` taken back first, then
+    /// `grant` added. The restriction replaces the one before.
+    Credit {
+        kind: Kind,
+        task_queue: String,
+        grant: u32,
+        withdraw: u32,
+        held_runs_only: bool,
+        or_journal_up_to: u32,
+    },
+    /// The runs the worker holds live now, replacing the ones before.
+    Held {
+        runs: Vec<String>,
+    },
+    Ping {
+        nonce: u64,
+    },
+    Load(WorkerMetricsSnapshot),
+    /// The worker is shutting down.
+    Drain {
+        reason: String,
+    },
+}
+
+impl Outbound {
+    fn encode(self) -> proto::WorkerMessage {
+        use worker_message::Message;
+        let message = match self {
+            Outbound::Credit {
+                kind,
+                task_queue,
+                grant,
+                withdraw,
+                held_runs_only,
+                or_journal_up_to,
+            } => Message::Credits(proto::GrantCredits {
+                credits: vec![proto::Credit {
+                    kind: match kind {
+                        Kind::Activation => proto::WorkKind::WorkflowActivation,
+                        Kind::Task => proto::WorkKind::Task,
+                    } as i32,
+                    task_queue,
+                    grant,
+                    withdraw,
+                    held_runs_only,
+                    or_journal_up_to,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            Outbound::Held { runs } => Message::Held(proto::HeldWork {
+                runs_held: runs,
+                replace: true,
+                ..Default::default()
+            }),
+            Outbound::Ping { nonce } => Message::Ping(proto::Ping {
+                nonce,
+                ..Default::default()
+            }),
+            Outbound::Load(load) => Message::Load(proto::WorkerLoadMetrics {
+                workflows_in_progress: u32::try_from(load.workflows_in_progress)
+                    .unwrap_or(u32::MAX),
+                workflows_completed: load.workflows_completed,
+                workflows_failed: load.workflows_failed,
+                tasks_in_progress: u32::try_from(load.tasks_in_progress).unwrap_or(u32::MAX),
+                tasks_completed: load.tasks_completed,
+                tasks_failed: load.tasks_failed,
+                ..Default::default()
+            }),
+            Outbound::Drain { reason } => Message::Drain(proto::Drain {
+                reason,
+                ..Default::default()
+            }),
+        };
+        proto::WorkerMessage {
+            request_id: 0,
+            message: Some(message),
+            ..Default::default()
+        }
+    }
+}
+
+/// What the engine sends on an open stream, as far as the session acts on
+/// it.
+#[derive(Debug)]
+pub(crate) enum Inbound {
+    Activation(Box<Activation>),
+    Task(Box<Task>),
+    /// An actor operation, by its id: never asked for, since actor
+    /// operations are polled.
+    ActorOperation(String),
+    /// The engine is shutting down or moving the session.
+    Drain,
+    /// Anything the session does not act on yet: cancellations (a task
+    /// still learns of its own on its next heartbeat), evictions, wake-ups,
+    /// replies and pongs.
+    Other,
+}
+
+impl Inbound {
+    fn decode(message: proto::EngineMessage) -> Self {
+        use engine_message::Message;
+        match message.message {
+            Some(Message::Activation(activation)) => Inbound::Activation(Box::new(activation)),
+            Some(Message::Task(task)) => Inbound::Task(Box::new(task)),
+            Some(Message::ActorOperation(operation)) => {
+                Inbound::ActorOperation(operation.operation_id)
+            }
+            Some(Message::Drain(_)) => Inbound::Drain,
+            _ => Inbound::Other,
+        }
+    }
+}
+
+/// What the worker says of itself: what it would register as on the
+/// polling transport, as the session's hello.
+pub(crate) fn base_hello(
+    registration: &WorkerRegistrationConfig,
+    worker_instance_id: &str,
+) -> Hello {
+    Hello {
+        namespace: registration.namespace.clone(),
+        identity: registration.identity.clone(),
+        worker_instance_id: worker_instance_id.to_string(),
+        version_id: registration.version_id.clone().unwrap_or_default(),
+        capabilities: Some(proto::WorkerCapabilities {
+            workflow_types: registration.workflow_types.clone(),
+            task_types: registration.task_types.clone(),
+            max_concurrent_workflows: registration.max_concurrent_workflows,
+            max_concurrent_tasks: registration.max_concurrent_tasks,
+            protocol_version: registration.protocol_version,
+            ..Default::default()
+        }),
+        metadata: registration.metadata.clone(),
+        ..Default::default()
+    }
+}
+
+/// `base`, with what the drivers' polls would say of what they do with
+/// their work.
+pub(crate) fn hello(
+    mut base: Hello,
+    workflows: Option<&WorkflowPoll>,
+    tasks: Option<&TaskPoll>,
+) -> Hello {
+    base.session_version = SESSION_VERSION;
+    if let Some(poll) = workflows {
+        base.supported_step_ids = poll.supported_step_ids.clone();
+        base.history_cached = poll.history_cached;
+        base.verify_activations = poll.verify_activations;
+        base.renews_claims = poll.renews_claims;
+        base.candidate_activations = poll.candidate_activations;
+    }
+    if let Some(poll) = tasks {
+        base.task_capabilities = poll.task_capabilities;
+    }
+    base
+}
+
+/// The task queue a driver's poll names.
+pub(crate) fn workflow_queue(poll: &WorkflowPoll) -> &str {
+    &poll.task_queue
+}
+
+/// The task queue a driver's poll names.
+pub(crate) fn task_queue(poll: &TaskPoll) -> &str {
+    &poll.task_queue
+}
+
+/// An open stream, with the engine's answer to its hello.
+pub(crate) struct Opened {
+    pub(crate) out: mpsc::UnboundedSender<Outbound>,
+    pub(crate) inbound: Incoming,
+    pub(crate) session_id: String,
+    /// How often the engine wants to hear from an idle worker, if it says.
+    pub(crate) keepalive: Option<Duration>,
+}
+
+/// What arrives on an open stream.
+pub(crate) struct Incoming(tonic::Streaming<proto::EngineMessage>);
+
+impl Incoming {
+    /// The next message; `None` once the engine ends the stream.
+    pub(crate) async fn next(&mut self) -> Result<Option<Inbound>, Error> {
+        self.0
+            .message()
+            .await
+            .map(|message| message.map(Inbound::decode))
+            .map_err(crate::wire::status::error)
+    }
+}
+
+/// Why a session did not open.
+#[derive(Debug)]
+pub(crate) enum Refused {
+    /// The engine does not serve sessions.
+    Unimplemented,
+    /// Anything else: worth trying again.
+    Failed(Error),
+}
+
+/// Open a session, and wait for the engine to accept `hello`.
+pub(crate) async fn open(connect: &Connect, hello: &Hello) -> Result<Opened, Refused> {
+    let channel = crate::transport::channel::connect_channel(
+        &connect.server_url,
+        connect.tls.as_ref(),
+        connect.connect_timeout,
+        &connect.wire,
+    )
+    .await
+    .map_err(Refused::Failed)?;
+    let mut client = crate::transport::limits::sized!(
+        proto::worker_session_client::WorkerSessionClient::new(channel),
+        connect.max_message_bytes
+    );
+    let (out, outbound) = mpsc::unbounded_channel::<Outbound>();
+    let first = proto::WorkerMessage {
+        request_id: 0,
+        message: Some(worker_message::Message::Hello(hello.clone())),
+        ..Default::default()
+    };
+    let outbound = futures::stream::once(async move { first }).chain(futures::stream::unfold(
+        outbound,
+        |mut outbound| async move {
+            outbound
+                .recv()
+                .await
+                .map(|message| (message.encode(), outbound))
+        },
+    ));
+    let mut request = crate::transport::credentialed_request(
+        outbound,
+        connect.api_key.as_deref(),
+        connect.organization_id.as_deref(),
+    );
+    crate::transport::limits::state_receive_limit(&mut request, connect.max_message_bytes);
+    let refused = |status: tonic::Status| {
+        if status.code() == tonic::Code::Unimplemented {
+            Refused::Unimplemented
+        } else {
+            Refused::Failed(crate::wire::status::error(status))
+        }
+    };
+    let mut inbound = tokio::time::timeout(ACCEPT_TIMEOUT, client.open(request))
+        .await
+        .map_err(|_| Refused::Failed(Error::timeout("open the worker session")))?
+        .map_err(refused)?
+        .into_inner();
+    let first = tokio::time::timeout(ACCEPT_TIMEOUT, inbound.message())
+        .await
+        .map_err(|_| Refused::Failed(Error::timeout("the worker session's hello")))?
+        .map_err(refused)?;
+    match first.and_then(|message| message.message) {
+        Some(engine_message::Message::Accepted(accepted)) => Ok(Opened {
+            out,
+            inbound: Incoming(inbound),
+            session_id: accepted.session_id,
+            keepalive: accepted
+                .keepalive_interval
+                .and_then(|interval| Duration::try_from(interval).ok())
+                .filter(|interval| !interval.is_zero()),
+        }),
+        other => Err(Refused::Failed(Error::Internal(format!(
+            "the engine answered the worker session's hello with {other:?}"
+        )))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_credit_is_sent_as_one_grant() {
+        let message = Outbound::Credit {
+            kind: Kind::Activation,
+            task_queue: "q".to_string(),
+            grant: 3,
+            withdraw: 1,
+            held_runs_only: true,
+            or_journal_up_to: 7,
+        }
+        .encode();
+        let Some(worker_message::Message::Credits(credits)) = message.message else {
+            panic!("not a credit message");
+        };
+        let credit = &credits.credits[0];
+        assert_eq!(credit.kind, proto::WorkKind::WorkflowActivation as i32);
+        assert_eq!((credit.grant, credit.withdraw), (3, 1));
+        assert!(credit.held_runs_only);
+        assert_eq!(credit.or_journal_up_to, 7);
+    }
+
+    #[test]
+    fn held_runs_replace_the_ones_before() {
+        let message = Outbound::Held {
+            runs: vec!["run-1".to_string()],
+        }
+        .encode();
+        let Some(worker_message::Message::Held(held)) = message.message else {
+            panic!("not a held message");
+        };
+        assert!(held.replace);
+        assert_eq!(held.runs_held, ["run-1"]);
+    }
+}

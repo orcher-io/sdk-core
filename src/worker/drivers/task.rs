@@ -153,6 +153,10 @@ pub struct TaskDriverConfig {
     /// driver's pollers claim no new work. `None` (the default): load never
     /// holds the driver back.
     pub(crate) pressure: Option<crate::worker::governor::PressureGate>,
+    /// The worker session, on the stream transport: the driver's first
+    /// poller takes the work it pushes while it serves. `None` (the
+    /// default): the driver polls.
+    pub(crate) session: Option<std::sync::Arc<crate::worker::session::Session>>,
     /// Where this driver's calls to the engine are recorded: the worker's
     /// wire measurements, shared with its other drivers. A driver has
     /// measurements of its own unless given these.
@@ -183,6 +187,7 @@ impl std::fmt::Debug for TaskDriverConfig {
             payload_seal,
             budget_share,
             pressure,
+            session,
             wire: _,
         } = self;
         f.debug_struct("TaskDriverConfig")
@@ -205,6 +210,7 @@ impl std::fmt::Debug for TaskDriverConfig {
             .field("payload_seal", payload_seal)
             .field("budget_share", budget_share)
             .field("pressure", pressure)
+            .field("session", session)
             .finish()
     }
 }
@@ -231,6 +237,7 @@ impl Default for TaskDriverConfig {
             payload_seal: None,
             budget_share: None,
             pressure: None,
+            session: None,
             wire: crate::observability::WireMetrics::new(),
         }
     }
@@ -601,6 +608,10 @@ impl TaskDriver {
             .await?
             .with_scaler(std::sync::Arc::clone(&scaler), poller_idx)
             .with_credits(Arc::clone(&credits));
+            let poller = match &config.session {
+                Some(session) => poller.with_session(Arc::clone(session)),
+                None => poller,
+            };
 
             let poller_id = poller_idx;
             tokio::spawn(async move {

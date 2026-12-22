@@ -66,7 +66,16 @@ def with_probe_fields(source: str) -> str:
         m = word.match(source, i)
         if m and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
             token = m.group(0)
-            if token in ("message", "enum", "oneof", "service", "rpc", "extend"):
+            # Only a block's first word names its kind: in `oneof message {`
+            # the block is a oneof, whatever its name.
+            if pending is None and token in (
+                "message",
+                "enum",
+                "oneof",
+                "service",
+                "rpc",
+                "extend",
+            ):
                 pending = token
             out.append(token)
             i = m.end()
