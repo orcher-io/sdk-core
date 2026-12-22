@@ -29,6 +29,54 @@ impl Host {
 }
 
 impl EncodedHost {
+    /// Starts a worker from an encoded `orcher.host.v1.HostOptions`, which
+    /// says both how it runs and what it runs; see [`Host::start`]. Options
+    /// left unset take [`HostConfig`](crate::HostConfig)'s defaults.
+    pub async fn start(options: &[u8]) -> Result<Self> {
+        let (config, registrations) = crate::wire::options::host_options(options)?;
+        Ok(Host::start(config, registrations).await?.encoded())
+    }
+
+    /// Reads one value of an actor's state: an encoded
+    /// `orcher.host.v1.GetState`, answered with an encoded `StateEntry`.
+    pub async fn get_actor_state(&self, call: &[u8]) -> Result<Vec<u8>> {
+        let (scope, state_key) = crate::wire::options::get_state(call)?;
+        let value = self.host.get_actor_state(&scope, &state_key).await?;
+        Ok(crate::wire::options::state_entry(value))
+    }
+
+    /// Writes one value of an actor's state: an encoded
+    /// `orcher.host.v1.SetState`, answered with an encoded `StateWritten`.
+    pub async fn set_actor_state(&self, call: &[u8]) -> Result<Vec<u8>> {
+        let call = crate::wire::options::set_state(call)?;
+        let version = self
+            .host
+            .set_actor_state(
+                &call.scope,
+                &call.state_key,
+                call.value,
+                call.expected_version.as_deref(),
+            )
+            .await?;
+        Ok(crate::wire::options::state_written(version))
+    }
+
+    /// Deletes one value of an actor's state: an encoded
+    /// `orcher.host.v1.DeleteState`, answered with an encoded `StateDeleted`.
+    pub async fn delete_actor_state(&self, call: &[u8]) -> Result<Vec<u8>> {
+        let (scope, state_key) = crate::wire::options::delete_state(call)?;
+        let deleted = self.host.delete_actor_state(&scope, &state_key).await?;
+        Ok(crate::wire::options::state_deleted(deleted))
+    }
+
+    /// Lists the keys of an actor's state: an encoded
+    /// `orcher.host.v1.ListStateKeys`, answered with an encoded `StateKeys`.
+    pub async fn actor_state_keys(&self, call: &[u8]) -> Result<Vec<u8>> {
+        let (scope, prefix) = crate::wire::options::list_state_keys(call)?;
+        let keys = self.host.actor_state_keys(&scope, &prefix).await?;
+        Ok(crate::wire::options::state_keys(keys))
+    }
+
     /// The next workflow activation to run, once there is one: an encoded
     /// `orcher.kernel.v1.RunActivation`, the run's history resolved into the
     /// outcomes its code observes. `None` once the worker has stopped and

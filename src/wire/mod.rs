@@ -12,6 +12,7 @@ pub(crate) mod client_protocol;
 pub(crate) mod engine;
 pub(crate) mod history;
 pub(crate) mod host;
+pub(crate) mod options;
 pub(crate) mod seal;
 pub(crate) mod session;
 pub(crate) mod status;

@@ -202,6 +202,14 @@ impl Connection {
         Ok(Self::over(channel, options))
     }
 
+    /// Like [`lazy`](Self::lazy), from an encoded
+    /// `orcher.host.v1.ConnectOptions`: how a language SDK that loads core as
+    /// a library connects. Options left unset take [`ConnectOptions`]'
+    /// defaults.
+    pub fn lazy_encoded(options: &[u8]) -> Result<Self> {
+        Self::lazy(crate::wire::options::connect_options(options)?)
+    }
+
     /// A connection that is made on its first call, so an engine that is not
     /// up yet does not fail it.
     ///
