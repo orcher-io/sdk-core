@@ -33,7 +33,8 @@ use std::time::Duration;
 
 use crate::observability::{WireMetrics, WireMetricsSnapshot};
 use crate::proto::host::v1::{
-    ActorOperation, ActorResult, HeartbeatAnswer, TaskAssignment, TaskOutcome,
+    stream_append, ActorOperation, ActorResult, HeartbeatAnswer, StreamAppend, StreamAppended,
+    TaskAssignment, TaskOutcome,
 };
 use crate::proto::kernel::v1::{Payload, RunActivation, RunActivationResult};
 use crate::worker::drivers::registration::DEREGISTER_TIMEOUT;
@@ -116,6 +117,9 @@ struct Inner {
     tasks: Option<tasks::Tasks>,
     workflows: Option<workflows::Workflows>,
     actors: Option<actors::Actors>,
+    /// Writes the chunks tasks and actor operations append to their streams;
+    /// `None` for a worker that runs neither.
+    streams: Option<StreamWriter>,
     stops: Mutex<Stops>,
     /// Whether the worker claims new work, by how loaded it is; `None` with
     /// no [`PressureLimits`](crate::PressureLimits) set.
@@ -380,6 +384,12 @@ impl Host {
         });
         stops.registration = Some((stop, running));
 
+        let streams = if needed.tasks || needed.actors {
+            Some(StreamWriter::connect(&config, &wire).await?)
+        } else {
+            None
+        };
+
         tracing::info!(
             identity = %config.identity,
             workflows = needed.workflows,
@@ -395,6 +405,7 @@ impl Host {
                 tasks,
                 workflows,
                 actors,
+                streams,
                 stops: Mutex::new(stops),
                 pressure,
             }),
@@ -514,6 +525,65 @@ impl Host {
             Some(tasks) => tasks.complete(outcome).await,
             None => Err(Error::Configuration("the worker runs no tasks".to_string())),
         }
+    }
+
+    /// Appends chunks to the streams of a running task's workflow run, or of
+    /// a running actor operation's actor instance, and answers with their
+    /// offsets.
+    ///
+    /// The host numbers the chunks for the engine and resends a write that
+    /// did not get through, so the language sends each chunk once and none
+    /// is stored twice.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Protocol`] for a writer the host does not hold (its
+    /// outcome was already reported, or the worker stopped), for a shared
+    /// actor operation, and for an append that names no writer; the engine's
+    /// error once resending gives up.
+    pub(crate) async fn append_stream(&self, append: StreamAppend) -> Result<StreamAppended> {
+        let streams = self
+            .inner
+            .streams
+            .as_ref()
+            .ok_or_else(|| Error::Configuration("the worker runs no tasks or actors".into()))?;
+        let names = append.chunks.iter().map(|chunk| chunk.stream.as_str());
+        let not_held = || {
+            Error::Protocol(
+                "no running task with this token is held: its outcome was already reported, \
+                 or the worker stopped"
+                    .to_string(),
+            )
+        };
+        let (writer, sequences, cancel_requested) = match append.writer {
+            Some(stream_append::Writer::TaskToken(token)) => {
+                let tasks = self.inner.tasks.as_ref().ok_or_else(not_held)?;
+                let (sequences, cancelled) =
+                    tasks.stream_sequences(&token, names).ok_or_else(not_held)?;
+                (StreamOwner::Task(token), sequences, cancelled)
+            }
+            Some(stream_append::Writer::ActorOperation(operation)) => {
+                let (attempt, sequences) = self
+                    .actors()?
+                    .stream_sequences(&operation.operation_id, names)?;
+                (
+                    StreamOwner::Actor {
+                        service_id: self.inner.config.identity.clone(),
+                        operation_id: operation.operation_id,
+                        attempt,
+                    },
+                    sequences,
+                    false,
+                )
+            }
+            None => return Err(Error::Protocol("the append names no writer".to_string())),
+        };
+        let offsets = streams.append(writer, append.chunks, sequences).await?;
+        Ok(StreamAppended {
+            offsets: offsets.offsets,
+            cancel_requested: cancel_requested || offsets.cancel_requested,
+            ..Default::default()
+        })
     }
 
     /// The next actor operation to run, once there is one. `None` once the
@@ -687,4 +757,146 @@ impl Host {
             }
         }
     }
+}
+
+/// Who appends to a stream.
+enum StreamOwner {
+    /// A task attempt, by its token: its run's streams.
+    Task(Vec<u8>),
+    /// An actor operation: its actor instance's streams.
+    Actor {
+        service_id: String,
+        operation_id: String,
+        attempt: i32,
+    },
+}
+
+/// What an append got from the engine.
+struct Appended {
+    offsets: Vec<u64>,
+    cancel_requested: bool,
+}
+
+/// Sends the chunks tasks and actor operations append to their streams, on
+/// the worker's connection and with its credentials and codec.
+struct StreamWriter {
+    client: orcher_proto::orcher::v1::execution_service_client::ExecutionServiceClient<
+        crate::transport::instrument::WireChannel,
+    >,
+    namespace: String,
+    identity: String,
+    api_key: Option<String>,
+    organization_id: Option<String>,
+    seal: Option<crate::payload::PayloadSeal>,
+}
+
+impl StreamWriter {
+    /// How often a write that did not get through is sent again, and the
+    /// wait before the first resend, doubled each time.
+    const RESENDS: u32 = 4;
+    const FIRST_RESEND: Duration = Duration::from_millis(100);
+
+    async fn connect(config: &HostConfig, wire: &Arc<WireMetrics>) -> Result<Self> {
+        let channel = crate::transport::channel::connect_channel(
+            &config.connection.url,
+            config.connection.tls.as_ref(),
+            config.connection.connect_timeout,
+            wire,
+        )
+        .await?;
+        let max = config.connection.max_message_bytes;
+        Ok(Self {
+            client:
+                orcher_proto::orcher::v1::execution_service_client::ExecutionServiceClient::new(
+                    channel,
+                )
+                .max_decoding_message_size(max)
+                .max_encoding_message_size(max),
+            namespace: config.connection.namespace.clone(),
+            identity: config.identity.clone(),
+            api_key: config.connection.api_key.clone(),
+            organization_id: config.connection.organization_id.clone(),
+            seal: config.connection.payload_seal.clone(),
+        })
+    }
+
+    async fn append(
+        &self,
+        owner: StreamOwner,
+        chunks: Vec<crate::proto::host::v1::StreamChunk>,
+        sequences: Vec<u64>,
+    ) -> Result<Appended> {
+        use orcher_proto::orcher::v1 as engine;
+        let mut appends = Vec::with_capacity(chunks.len());
+        for (chunk, sequence) in chunks.into_iter().zip(sequences) {
+            let data = chunk.data.unwrap_or_default();
+            let mut bytes = data.data;
+            crate::payload::seal::seal(self.seal.as_ref(), &mut bytes)?;
+            appends.push(engine::RunStreamAppend {
+                stream: chunk.stream,
+                sequence,
+                data: Some(engine::Payload {
+                    data: bytes,
+                    metadata: data.metadata,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        }
+        let mut request = engine::AppendRunStreamRequest {
+            namespace: self.namespace.clone(),
+            identity: self.identity.clone(),
+            appends,
+            ..Default::default()
+        };
+        match owner {
+            StreamOwner::Task(token) => request.task_token = token,
+            StreamOwner::Actor {
+                service_id,
+                operation_id,
+                attempt,
+            } => {
+                request.actor = Some(engine::ActorWriter {
+                    service_id,
+                    operation_id,
+                    attempt,
+                    ..Default::default()
+                })
+            }
+        }
+        let mut wait = Self::FIRST_RESEND;
+        let mut resends = 0;
+        loop {
+            let call = crate::transport::credentialed_request(
+                request.clone(),
+                self.api_key.as_deref(),
+                self.organization_id.as_deref(),
+            );
+            match self.client.clone().append_run_stream(call).await {
+                Ok(response) => {
+                    let response = response.into_inner();
+                    return Ok(Appended {
+                        offsets: response.offsets,
+                        cancel_requested: response.cancel_requested,
+                    });
+                }
+                // The same chunks with the same numbers: the engine stores
+                // each once, however often it is sent.
+                Err(status) if resends < Self::RESENDS && resendable(status.code()) => {
+                    resends += 1;
+                    tokio::time::sleep(wait).await;
+                    wait *= 2;
+                }
+                Err(status) => return Err(crate::wire::status::error(status)),
+            }
+        }
+    }
+}
+
+/// Whether a write that failed this way may get through if sent again.
+fn resendable(code: tonic::Code) -> bool {
+    matches!(
+        code,
+        tonic::Code::Unavailable | tonic::Code::DeadlineExceeded | tonic::Code::Aborted
+    )
 }

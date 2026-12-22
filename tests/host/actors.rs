@@ -406,3 +406,69 @@ async fn the_handlers_are_registered_again_when_the_actor_service_asks() {
     assert_eq!(registrations[1].handlers, registrations[0].handlers);
     host.shutdown().await;
 }
+
+/// An exclusive operation's chunks reach the engine as its actor's, naming
+/// the worker, the operation and its attempt; a shared one may not write.
+#[tokio::test]
+async fn an_exclusive_operation_writes_to_its_actors_streams() {
+    use orcher_proto::host::v1::{
+        stream_append::Writer, ActorOperationRef, StreamAppend, StreamAppended, StreamChunk,
+    };
+    use orcher_proto::prost::Message;
+
+    let engine = Engine::default();
+    let mut exclusive = operation("op-1", OperationMode::Exclusive);
+    exclusive.attempt = 2;
+    engine.script().actor_operations = vec![exclusive, operation("op-2", OperationMode::Shared)];
+    let host = actor_worker(&engine).await;
+    let encoded = host.encoded();
+    let mut held = Vec::new();
+    for _ in 0..2 {
+        let bytes = encoded.next_actor_operation().await.expect("an operation");
+        held.push(orcher_proto::host::v1::ActorOperation::decode(bytes.as_slice()).unwrap());
+    }
+    let write = |operation: &orcher_proto::host::v1::ActorOperation| StreamAppend {
+        writer: Some(Writer::ActorOperation(ActorOperationRef {
+            operation_id: operation.operation_id.clone(),
+            execution_id: operation.execution_id.clone(),
+            ..Default::default()
+        })),
+        chunks: vec![StreamChunk {
+            stream: "tokens".into(),
+            data: Some(Payload {
+                data: b"Hi".to_vec(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let by_id = |id: &str| held.iter().find(|o| o.operation_id == id).unwrap().clone();
+
+    let bytes = encoded
+        .append_stream(&write(&by_id("op-1")).encode_to_vec())
+        .await
+        .unwrap();
+    assert_eq!(
+        StreamAppended::decode(bytes.as_slice()).unwrap().offsets,
+        [0]
+    );
+    let call = engine.script().append_calls[0].clone();
+    let writer = call.actor.expect("an actor writer");
+    assert_eq!(
+        (
+            writer.service_id.as_str(),
+            writer.operation_id.as_str(),
+            writer.attempt
+        ),
+        (host.config().identity.as_str(), "op-1", 2)
+    );
+    assert!(call.task_token.is_empty());
+
+    let refused = encoded
+        .append_stream(&write(&by_id("op-2")).encode_to_vec())
+        .await;
+    assert!(matches!(refused, Err(orcher_sdk_core::Error::Protocol(_))));
+    assert_eq!(engine.script().append_calls.len(), 1);
+    host.shutdown().await;
+}

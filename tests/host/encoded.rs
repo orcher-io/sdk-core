@@ -356,3 +356,137 @@ async fn a_cost_in_micro_usd_reaches_the_engine_in_usd() {
     assert_eq!((sent.cost_micros, sent.currency.as_str()), (4_100, "USD"));
     host.shutdown().await;
 }
+
+fn chunk(stream: &str, text: &str) -> orcher_proto::host::v1::StreamChunk {
+    orcher_proto::host::v1::StreamChunk {
+        stream: stream.into(),
+        data: Some(Payload {
+            data: text.as_bytes().to_vec(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+async fn append(
+    encoded: &orcher_sdk_core::EncodedHost,
+    writer: orcher_proto::host::v1::stream_append::Writer,
+    chunks: Vec<orcher_proto::host::v1::StreamChunk>,
+) -> orcher_sdk_core::Result<orcher_proto::host::v1::StreamAppended> {
+    let append = orcher_proto::host::v1::StreamAppend {
+        writer: Some(writer),
+        chunks,
+        ..Default::default()
+    };
+    let bytes = encoded.append_stream(&append.encode_to_vec()).await?;
+    Ok(orcher_proto::host::v1::StreamAppended::decode(bytes.as_slice()).unwrap())
+}
+
+/// A running task's chunks reach the engine under its token, numbered from 1
+/// per stream across its writes, and come back with their offsets.
+#[tokio::test]
+async fn a_tasks_stream_chunks_reach_the_engine_numbered() {
+    use orcher_proto::host::v1::stream_append::Writer;
+
+    let engine = Engine::default();
+    engine.script().tasks.push_back(task("ask_0", "token-1"));
+    let host = worker(&engine).await;
+    let encoded = host.encoded();
+    let bytes = encoded.next_task().await.expect("a task");
+    let token = TaskAssignment::decode(bytes.as_slice()).unwrap().token;
+
+    let first = append(
+        &encoded,
+        Writer::TaskToken(token.clone()),
+        vec![
+            chunk("tokens", "Hel"),
+            chunk("", "step 1"),
+            chunk("tokens", "lo"),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.offsets, [0, 0, 1]);
+    let second = append(
+        &encoded,
+        Writer::TaskToken(token.clone()),
+        vec![chunk("tokens", "!")],
+    )
+    .await
+    .unwrap();
+    assert_eq!(second.offsets, [2]);
+
+    let calls = engine.script().append_calls.clone();
+    assert_eq!(calls[0].task_token, token);
+    let numbered: Vec<_> = calls
+        .iter()
+        .flat_map(|call| call.appends.iter().map(|a| (a.stream.clone(), a.sequence)))
+        .collect();
+    assert_eq!(
+        numbered,
+        [
+            ("tokens".to_string(), 1),
+            (String::new(), 1),
+            ("tokens".to_string(), 2),
+            ("tokens".to_string(), 3)
+        ]
+    );
+    host.shutdown().await;
+}
+
+/// A write the engine could not take is sent again with the same numbers,
+/// and stored once.
+#[tokio::test]
+async fn a_write_that_did_not_get_through_is_resent_and_stored_once() {
+    use orcher_proto::host::v1::stream_append::Writer;
+
+    let engine = Engine::default();
+    engine.script().tasks.push_back(task("ask_0", "token-1"));
+    engine
+        .script()
+        .refuse_appends
+        .extend([tonic::Code::Unavailable, tonic::Code::Unavailable]);
+    let host = worker(&engine).await;
+    let encoded = host.encoded();
+    let bytes = encoded.next_task().await.expect("a task");
+    let token = TaskAssignment::decode(bytes.as_slice()).unwrap().token;
+
+    let appended = append(
+        &encoded,
+        Writer::TaskToken(token),
+        vec![chunk("tokens", "Hi")],
+    )
+    .await
+    .unwrap();
+    assert_eq!(appended.offsets, [0]);
+    {
+        let script = engine.script();
+        assert_eq!(script.append_calls.len(), 3);
+        assert!(script
+            .append_calls
+            .iter()
+            .all(|call| call.appends[0].sequence == 1));
+        assert_eq!(script.streams["tokens"].len(), 1);
+    }
+    host.shutdown().await;
+}
+
+/// A task whose outcome was reported, or that the host never handed out,
+/// may not write.
+#[tokio::test]
+async fn a_task_the_host_does_not_hold_may_not_write() {
+    use orcher_proto::host::v1::stream_append::Writer;
+
+    let engine = Engine::default();
+    let host = worker(&engine).await;
+    let encoded = host.encoded();
+    let refused = append(
+        &encoded,
+        Writer::TaskToken(b"unknown".to_vec()),
+        vec![chunk("tokens", "x")],
+    )
+    .await;
+    assert!(matches!(refused, Err(orcher_sdk_core::Error::Protocol(_))));
+    assert!(engine.script().append_calls.is_empty());
+    host.shutdown().await;
+}

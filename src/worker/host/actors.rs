@@ -8,7 +8,7 @@
 //! service asks for the handlers again, the host registers them again and
 //! the driver's heartbeats name the new registration.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use crate::proto::host::v1::{actor_result, ActorMode, ActorOperation, ActorResult};
@@ -334,11 +334,22 @@ pub(crate) fn follow_re_registration(
 }
 
 /// The host's side of the actor driver.
+/// An actor operation the language holds.
+struct Held {
+    /// Which attempt at the operation this is, from 1.
+    attempt: i32,
+    /// Whether it runs alone on its actor; only such an operation may write
+    /// to the actor's streams.
+    exclusive: bool,
+    /// Numbers the chunks it writes to its streams.
+    sequences: crate::worker::host::tasks::StreamSequences,
+}
+
 pub(crate) struct Actors {
     work: tokio::sync::Mutex<mpsc::Receiver<ActorWork>>,
     results: mpsc::Sender<ActorWorkResult>,
     /// The operations the language holds, by operation id.
-    held: Mutex<HashSet<String>>,
+    held: Mutex<HashMap<String, Held>>,
     pub(crate) service: ActorService,
 }
 
@@ -351,7 +362,7 @@ impl Actors {
         Self {
             work: tokio::sync::Mutex::new(work),
             results,
-            held: Mutex::new(HashSet::new()),
+            held: Mutex::new(HashMap::new()),
             service,
         }
     }
@@ -360,8 +371,15 @@ impl Actors {
     /// stopped.
     pub(crate) async fn next(&self) -> Option<ActorOperation> {
         let operation = self.work.lock().await.recv().await?.operation;
-        self.held_operations()
-            .insert(operation.operation_id.clone());
+        self.held_operations().insert(
+            operation.operation_id.clone(),
+            Held {
+                attempt: operation.attempt,
+                exclusive: engine::OperationMode::try_from(operation.mode)
+                    != Ok(engine::OperationMode::Shared),
+                sequences: Default::default(),
+            },
+        );
         Some(ActorOperation {
             operation_id: operation.operation_id,
             execution_id: operation.execution_id,
@@ -402,7 +420,11 @@ impl Actors {
                 ))
             }
         };
-        if !self.held_operations().remove(&result.operation_id) {
+        if self
+            .held_operations()
+            .remove(&result.operation_id)
+            .is_none()
+        {
             return Err(Error::Protocol(
                 "no actor operation with this id is held: it was already answered, or the \
                  worker stopped"
@@ -437,7 +459,35 @@ impl Actors {
         }
     }
 
-    fn held_operations(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    /// Numbers the chunks operation `operation_id` writes to `streams`,
+    /// and gives its attempt.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Protocol`] for an operation the host does not hold, and for
+    /// a shared one, which may not write.
+    pub(crate) fn stream_sequences<'a>(
+        &self,
+        operation_id: &str,
+        streams: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(i32, Vec<u64>)> {
+        let mut held = self.held_operations();
+        let operation = held.get_mut(operation_id).ok_or_else(|| {
+            Error::Protocol(
+                "no actor operation with this id is held: it was already answered, or the \
+                 worker stopped"
+                    .to_string(),
+            )
+        })?;
+        if !operation.exclusive {
+            return Err(Error::Protocol(
+                "a shared actor operation may not write to its actor's streams".to_string(),
+            ));
+        }
+        Ok((operation.attempt.max(1), operation.sequences.take(streams)))
+    }
+
+    fn held_operations(&self) -> std::sync::MutexGuard<'_, HashMap<String, Held>> {
         self.held
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
