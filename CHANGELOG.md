@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.27.1](https://github.com/orcher-io/sdk-core/compare/v0.27.0...v0.27.1) (2026-12-22)
+
+
+### Features
+
+* let a running task or actor operation write to its streams ([#243](https://github.com/orcher-io/sdk-core/issues/243)) ([54ee656](https://github.com/orcher-io/sdk-core/commit/54ee65662a947d30dcfb075aa9dc60370f043cf9))
+* move to orcher-proto 0.32: task usage with its currency, and stream reads ([#242](https://github.com/orcher-io/sdk-core/issues/242)) ([27e81dd](https://github.com/orcher-io/sdk-core/commit/27e81dd355fedfd7de9e1de0da0c7bfa9b0565c0))
+
 ## [0.27.0](https://github.com/orcher-io/sdk-core/compare/v0.26.0...v0.27.0) (2026-12-21)
 
 
