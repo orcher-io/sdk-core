@@ -2925,7 +2925,7 @@ mod size_limits {
 
     fn task_result(bytes: usize) -> TaskReport {
         TaskReport::Complete {
-            rate_limit: Default::default(),
+            used: Default::default(),
             token: b"task-token".to_vec(),
             result: vec![b'x'; bytes],
             task: TaskIds {

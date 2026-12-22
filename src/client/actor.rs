@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use crate::error::{Error, Result};
 use orcher_proto::orcher::v1::{
     actor_service_client::ActorServiceClient, ExecutionStatus, InvokeOperationRequest,
+    ReadActorStreamRequest,
 };
 
 /// Low-level gRPC client for actor operations.
@@ -77,6 +78,50 @@ impl ActorClient {
             0,
         )
         .await
+    }
+
+    /// Reads a stream an actor instance's operations write, from
+    /// `opts.offset`. With `operation_id`, only the chunks that operation
+    /// wrote, and `closed` once it has finished.
+    ///
+    /// The actor protocol has no per-call timeout of its own, so the read
+    /// waits as long as `opts.wait` says, plus the transport's limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns the engine's error, or a codec error when a chunk cannot be
+    /// opened.
+    pub async fn read_actor_stream(
+        &self,
+        actor_name: impl Into<String>,
+        key: impl Into<String>,
+        operation_id: Option<String>,
+        opts: crate::client::StreamReadOpts,
+    ) -> Result<crate::client::StreamRead> {
+        let request = ReadActorStreamRequest {
+            actor_name: actor_name.into(),
+            key: key.into(),
+            stream: opts.stream,
+            offset: opts.offset,
+            max_chunks: opts.max_chunks,
+            wait: crate::wire::stream::wait(opts.wait),
+            operation_id: operation_id.unwrap_or_default(),
+            ..Default::default()
+        };
+        let read = self
+            .client
+            .clone()
+            .read_actor_stream(request)
+            .await
+            .map_err(crate::wire::status::error)?
+            .into_inner();
+        Ok(crate::client::StreamRead {
+            chunks: crate::wire::stream::chunks(self.seal.as_ref(), read.chunks)?,
+            next_offset: read.next_offset,
+            closed: read.operation_closed,
+            first_available_offset: read.first_available_offset,
+            ..Default::default()
+        })
     }
 
     /// As [`ActorClient::invoke_operation`], at a dispatch priority: among

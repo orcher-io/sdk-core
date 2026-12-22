@@ -313,3 +313,28 @@ pub(crate) fn namespace(n: Namespace) -> proto::Namespace {
         ..Default::default()
     }
 }
+
+/// A stream read as the client protocol answers it.
+pub(crate) fn stream_chunks(read: crate::client::StreamRead) -> proto::StreamChunks {
+    proto::StreamChunks {
+        chunks: read
+            .chunks
+            .into_iter()
+            .map(|chunk| proto::StreamChunkRead {
+                offset: chunk.offset,
+                data: chunk.data,
+                attempt: chunk.attempt,
+                task_id: chunk.task_id,
+                operation_id: chunk.operation_id,
+                written_at: chunk.written_at.map(timestamp),
+                ..Default::default()
+            })
+            .collect(),
+        next_offset: read.next_offset,
+        closed: read.closed,
+        run_id: read.run_id,
+        successor_run_id: read.successor_run_id,
+        first_available_offset: read.first_available_offset,
+        ..Default::default()
+    }
+}

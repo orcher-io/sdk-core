@@ -185,6 +185,35 @@ impl ProtocolClient {
                 )
                 .await
                 .map(Answer::Value),
+            Call::ReadStream(read) => {
+                let opts = crate::client::StreamReadOpts {
+                    stream: read.stream,
+                    offset: read.offset,
+                    max_chunks: read.max_chunks,
+                    wait: read.wait.map(wire::duration).unwrap_or_default(),
+                };
+                let read = match read.owner {
+                    Some(proto::read_stream::Owner::Workflow(workflow)) => {
+                        let (workflow_id, run_id) = wire::workflow(Some(workflow))?;
+                        workflows.read_run_stream(workflow_id, run_id, opts).await?
+                    }
+                    Some(proto::read_stream::Owner::Actor(actor)) => {
+                        if actor.actor_name.is_empty() || actor.key.is_empty() {
+                            return Err(Error::invalid_payload("the read names no actor instance"));
+                        }
+                        self.actors
+                            .read_actor_stream(
+                                actor.actor_name,
+                                actor.key,
+                                (!actor.operation_id.is_empty()).then_some(actor.operation_id),
+                                opts,
+                            )
+                            .await?
+                    }
+                    None => return Err(Error::invalid_payload("the read names no stream owner")),
+                };
+                Ok(Answer::StreamChunks(wire::stream_chunks(read)))
+            }
             Call::CreateNamespace(create) => self
                 .namespaces
                 .create_namespace_with_options(
