@@ -138,7 +138,7 @@ impl WorkflowService for Engine {
         &self,
         _: Request<GetWorkflowResultRequest>,
     ) -> Result<Response<GetWorkflowResultResponse>, Status> {
-        Err(Status::unimplemented("fake engine"))
+        Err(Status::not_found("no such workflow"))
     }
 
     async fn update_workflow(
@@ -349,6 +349,27 @@ async fn refusals_and_malformed_calls_are_typed_errors() {
 
     let nameless = error(call(&client, on(Call::GetStatus(client::GetStatus::default()))).await);
     assert_eq!(nameless.code, client::ErrorCode::InvalidArgument as i32);
+}
+
+/// Waiting for the result of a workflow the engine does not know is a
+/// missing workflow, with the code every SDK reads for it.
+#[tokio::test]
+async fn waiting_on_a_missing_workflow_is_workflow_not_found() {
+    let client = protocol_client(Engine::default()).await;
+    let missing = error(
+        call(
+            &client,
+            on(Call::WaitForResult(client::WaitForResult {
+                workflow: Some(client::WorkflowRef {
+                    workflow_id: "order-7".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })),
+        )
+        .await,
+    );
+    assert_eq!(missing.code, client::ErrorCode::WorkflowNotFound as i32);
 }
 
 /// A run stream read reaches the engine with where to start and how long to

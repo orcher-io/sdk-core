@@ -396,7 +396,13 @@ impl WorkflowClient {
             let inner = match self.client.clone().get_workflow_result(request).await {
                 Ok(r) => r.into_inner(),
                 Err(status) => {
-                    let err = crate::wire::status::error(status);
+                    // NOT_FOUND names this workflow (or its run): a missing
+                    // workflow, as every other call about one reports it.
+                    let err = if status.code() == tonic::Code::NotFound {
+                        crate::wire::status::for_workflow(status, &workflow_id)
+                    } else {
+                        crate::wire::status::error(status)
+                    };
                     // `is_normal_timeout` covers the server's DeadlineExceeded, a
                     // transport or proxy DeadlineExceeded, and Cancelled("Timeout
                     // expired"). The short sleep stops a server that returns
