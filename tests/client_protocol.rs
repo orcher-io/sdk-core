@@ -50,7 +50,7 @@ impl WorkflowService for Engine {
         };
         Ok(Response::new(ReadRunStreamResponse {
             chunks: vec![
-                chunk(request.offset, "Hel"),
+                chunk(request.offset, "Good"),
                 chunk(request.offset + 1, "lo"),
             ],
             next_offset: request.offset + 2,
@@ -385,7 +385,7 @@ async fn a_run_stream_read_crosses_both_ways() {
         .iter()
         .map(|chunk| String::from_utf8_lossy(&chunk.data).into_owned())
         .collect();
-    assert_eq!(text, ["Hel", "lo"]);
+    assert_eq!(text, ["Good", "lo"]);
     assert_eq!(
         (
             read.chunks[0].offset,
