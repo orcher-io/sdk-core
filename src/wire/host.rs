@@ -26,6 +26,11 @@ pub(crate) fn task_outcome(bytes: &[u8]) -> Result<TaskOutcome> {
     decode(bytes, "TaskOutcome")
 }
 
+/// An encoded `orcher.host.v1.StreamAppend`.
+pub(crate) fn stream_append(bytes: &[u8]) -> Result<crate::proto::host::v1::StreamAppend> {
+    decode(bytes, "StreamAppend")
+}
+
 /// An encoded `orcher.host.v1.TaskHeartbeat`.
 pub(crate) fn task_heartbeat(bytes: &[u8]) -> Result<TaskHeartbeat> {
     decode(bytes, "TaskHeartbeat")

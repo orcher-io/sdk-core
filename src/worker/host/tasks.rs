@@ -28,6 +28,28 @@ struct Running {
     heartbeat: TaskHeartbeat,
     /// Cancelled when the task's outcome is reported.
     reported: CancellationToken,
+    /// Numbers the chunks it writes to its streams.
+    sequences: StreamSequences,
+}
+
+/// Numbers the chunks one task attempt or actor operation writes, per
+/// stream, from 1: the engine recognizes a chunk sent again by its number,
+/// so a write the host resends is not stored twice.
+#[derive(Default)]
+pub(crate) struct StreamSequences(HashMap<String, u64>);
+
+impl StreamSequences {
+    /// The next numbers, one for each chunk written to `streams`, in order.
+    pub(crate) fn take<'a>(&mut self, streams: impl IntoIterator<Item = &'a str>) -> Vec<u64> {
+        streams
+            .into_iter()
+            .map(|stream| {
+                let next = self.0.entry(stream.to_string()).or_insert(0);
+                *next += 1;
+                *next
+            })
+            .collect()
+    }
 }
 
 /// The host's side of the task driver.
@@ -76,6 +98,7 @@ impl Tasks {
             Running {
                 heartbeat: work.heartbeat,
                 reported: CancellationToken::new(),
+                sequences: StreamSequences::default(),
             },
         );
         Some(assignment)
@@ -94,6 +117,18 @@ impl Tasks {
             cancel_requested: task.heartbeat.is_cancelled(),
             ..Default::default()
         }
+    }
+
+    /// Numbers the chunks the task writes to `streams`, and says whether it
+    /// has been asked to cancel; `None` for a task the host does not hold.
+    pub(crate) fn stream_sequences<'a>(
+        &self,
+        token: &[u8],
+        streams: impl IntoIterator<Item = &'a str>,
+    ) -> Option<(Vec<u64>, bool)> {
+        let mut running = self.running_tasks();
+        let task = running.get_mut(token)?;
+        Some((task.sequences.take(streams), task.heartbeat.is_cancelled()))
     }
 
     /// Waits until the task is asked to cancel (`true`) or its outcome is
