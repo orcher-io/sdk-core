@@ -271,3 +271,90 @@ async fn completing_an_unknown_session_succeeds() {
     assert_eq!(opened(&engine, "complete-1").await, serde_json::json!({}));
     host.shutdown().await;
 }
+
+/// A session task scheduled by the given workflow run.
+fn from_run(
+    workflow_id: &str,
+    run_id: &str,
+    task: PollTaskExecutionResponse,
+) -> PollTaskExecutionResponse {
+    PollTaskExecutionResponse {
+        workflow_id: workflow_id.into(),
+        execution_id: run_id.into(),
+        ..task
+    }
+}
+
+/// Two workflows' sessions are kept apart even when they share an id, as
+/// every workflow's first session does: one completing leaves the other open
+/// and its queue polled.
+#[tokio::test]
+async fn workflows_sessions_with_the_same_id_are_kept_apart() {
+    let engine = Engine::default();
+    engine.script().tasks.push_back(from_run(
+        "order-1",
+        "run-1",
+        create("create-1", "session_0", 30_000, 600_000),
+    ));
+    engine.script().tasks.push_back(from_run(
+        "order-2",
+        "run-2",
+        create("create-2", "session_0", 30_000, 600_000),
+    ));
+    let host = session_worker(&engine, 2).await;
+    opened(&engine, "create-1").await;
+    opened(&engine, "create-2").await;
+
+    engine.script().tasks.push_back(from_run(
+        "order-1",
+        "run-1",
+        complete("complete-1", "session_0"),
+    ));
+    opened(&engine, "complete-1").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        session_queue_polled(&engine).await,
+        "one workflow's completion ended the other workflow's session"
+    );
+
+    engine.script().tasks.push_back(from_run(
+        "order-2",
+        "run-2",
+        complete("complete-2", "session_0"),
+    ));
+    opened(&engine, "complete-2").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        !session_queue_polled(&engine).await,
+        "the session queue was still polled after both sessions ended"
+    );
+    host.shutdown().await;
+}
+
+/// A session belongs to its workflow, not to one run of it: a reset run,
+/// whose tasks carry another run id, completes the session its earlier run
+/// opened.
+#[tokio::test]
+async fn a_later_run_of_the_workflow_completes_its_session() {
+    let engine = Engine::default();
+    engine.script().tasks.push_back(from_run(
+        "order-1",
+        "run-1",
+        create("create-1", "session_0", 30_000, 600_000),
+    ));
+    let host = session_worker(&engine, 1).await;
+    opened(&engine, "create-1").await;
+
+    engine.script().tasks.push_back(from_run(
+        "order-1",
+        "run-1-reset",
+        complete("complete-1", "session_0"),
+    ));
+    opened(&engine, "complete-1").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        !session_queue_polled(&engine).await,
+        "the later run's completion left the session open"
+    );
+    host.shutdown().await;
+}
