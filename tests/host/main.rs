@@ -8,5 +8,6 @@ mod drain;
 mod encoded;
 mod lifecycle;
 mod sessions;
+mod stream;
 mod tasks;
 mod workflows;

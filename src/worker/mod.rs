@@ -13,6 +13,7 @@ mod lifecycle;
 pub(crate) mod metrics;
 pub(crate) mod poll;
 pub mod record;
+pub(crate) mod session;
 
 // The work a poll brings, as the kernel takes it to resolve an activation.
 pub(crate) use poll::{TaskExecutionTask, WorkflowExecutionTask};

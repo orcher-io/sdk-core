@@ -46,6 +46,7 @@ use crate::worker::{
 use crate::{Error, Result};
 use tokio::task::JoinHandle;
 
+pub use crate::worker::session::Transport;
 pub use actors::{ActorHandler, StateScope, StateValue};
 pub use config::{HostConfig, WorkBudget};
 pub use encoded::EncodedHost;
@@ -140,6 +141,8 @@ struct Stops {
     registration: Option<(ShutdownHandle, JoinHandle<()>)>,
     /// Registers the actor handlers again when the actor service asks.
     re_registration: Option<JoinHandle<()>>,
+    /// The worker session, on the stream transport, and what keeps it open.
+    session: Option<(Arc<crate::worker::session::Session>, JoinHandle<()>)>,
 }
 
 impl std::fmt::Debug for Host {
@@ -243,6 +246,12 @@ impl Host {
             gate.watch();
         }
 
+        // On the stream transport, one session for the workflow and task
+        // drivers: their first pollers take what it pushes. Opened once they
+        // have said what they do with their work.
+        let session = (config.transport == Transport::Stream && (needed.workflows || needed.tasks))
+            .then(crate::worker::session::Session::new);
+
         let mut eager_tasks = None;
         let tasks = if needed.tasks {
             let (driver, work, results, queue_changes) = TaskDriver::new({
@@ -250,6 +259,7 @@ impl Host {
                 driver_config.wire = Arc::clone(&wire);
                 driver_config.budget_share = shares.as_ref().map(|shares| shares.task.clone());
                 driver_config.pressure = pressure.clone();
+                driver_config.session = session.clone();
                 driver_config
             })
             .await?;
@@ -289,6 +299,7 @@ impl Host {
                 driver_config.wire = Arc::clone(&wire);
                 driver_config.budget_share = shares.as_ref().map(|shares| shares.workflow.clone());
                 driver_config.pressure = pressure.clone();
+                driver_config.session = session.clone();
                 driver_config
             })
             .await?;
@@ -369,20 +380,44 @@ impl Host {
             None
         };
 
-        let mut registration = WorkerRegistrationDriver::new({
+        let registration_config = {
             let mut driver_config = config.registration(&registrations);
             driver_config.wire = Arc::clone(&wire);
             driver_config
-        })
-        .await?
-        .with_metrics(load);
-        let stop = registration.shutdown_handle();
-        let running = tokio::spawn(async move {
-            if let Err(error) = registration.run().await {
-                tracing::warn!(%error, "Worker registration ended with an error");
+        };
+        match &session {
+            // The session is the worker's registration, and reports its load.
+            // Registered the polling way only once the worker polls instead.
+            Some(session) => {
+                let hello = session.hello(crate::wire::session::base_hello(
+                    &registration_config,
+                    crate::worker::lifecycle::worker_instance_id(),
+                ));
+                let running = session.start(
+                    stream_connect(&config, &wire),
+                    hello,
+                    Some((Arc::clone(&load), config.heartbeat_interval)),
+                );
+                stops.session = Some((Arc::clone(session), running));
+                stops.registration = Some(register_on_fallback(
+                    Arc::clone(session),
+                    registration_config,
+                    load,
+                ));
             }
-        });
-        stops.registration = Some((stop, running));
+            None => {
+                let mut registration = WorkerRegistrationDriver::new(registration_config)
+                    .await?
+                    .with_metrics(load);
+                let stop = registration.shutdown_handle();
+                let running = tokio::spawn(async move {
+                    if let Err(error) = registration.run().await {
+                        tracing::warn!(%error, "Worker registration ended with an error");
+                    }
+                });
+                stops.registration = Some((stop, running));
+            }
+        }
 
         let streams = if needed.tasks || needed.actors {
             Some(StreamWriter::connect(&config, &wire).await?)
@@ -742,6 +777,18 @@ impl Host {
         if let Some(re_registration) = stops.re_registration {
             re_registration.abort();
         }
+        if let Some((session, running)) = stops.session {
+            // The drivers have stopped, and their sources taken back their
+            // credit: the engine deregisters the worker as the stream ends.
+            session.close();
+            let abort = running.abort_handle();
+            if tokio::time::timeout(Duration::from_secs(1), running)
+                .await
+                .is_err()
+            {
+                abort.abort();
+            }
+        }
         if let Some((stop, running)) = stops.registration {
             stop.shutdown();
             // Deregistration is bounded by the driver; this bounds the wait
@@ -757,6 +804,51 @@ impl Host {
             }
         }
     }
+}
+
+/// Where the worker's session connects, as its other connections do.
+fn stream_connect(config: &HostConfig, wire: &Arc<WireMetrics>) -> crate::worker::session::Connect {
+    crate::worker::session::Connect {
+        server_url: config.connection.url.clone(),
+        tls: config.connection.tls.clone(),
+        connect_timeout: config.connection.connect_timeout,
+        api_key: config.connection.api_key.clone(),
+        organization_id: config.connection.organization_id.clone(),
+        max_message_bytes: config.connection.max_message_bytes,
+        wire: Arc::clone(wire),
+    }
+}
+
+/// Register the worker the polling way once `session` falls back to
+/// polling, and keep it registered until the returned handle stops it.
+fn register_on_fallback(
+    session: Arc<crate::worker::session::Session>,
+    config: crate::worker::drivers::registration::WorkerRegistrationConfig,
+    load: Arc<crate::worker::metrics::WorkerMetrics>,
+) -> (ShutdownHandle, JoinHandle<()>) {
+    let (stop, mut stopped) = tokio::sync::watch::channel(false);
+    let running = tokio::spawn(async move {
+        tokio::select! {
+            _ = session.fell_back() => {}
+            _ = stopped.wait_for(|stop| *stop) => return,
+        }
+        let mut registration = match WorkerRegistrationDriver::new(config).await {
+            Ok(registration) => registration.with_metrics(load),
+            Err(error) => {
+                tracing::warn!(%error, "The worker could not be registered after falling back to polling");
+                return;
+            }
+        };
+        let handle = registration.shutdown_handle();
+        tokio::spawn(async move {
+            let _ = stopped.wait_for(|stop| *stop).await;
+            handle.shutdown();
+        });
+        if let Err(error) = registration.run().await {
+            tracing::warn!(%error, "Worker registration ended with an error");
+        }
+    });
+    (ShutdownHandle::from_sender(stop), running)
 }
 
 /// Who appends to a stream.

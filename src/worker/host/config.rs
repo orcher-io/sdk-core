@@ -180,6 +180,11 @@ pub struct HostConfig {
     /// ([`Host::report_pressure`](crate::Host::report_pressure)). None is set
     /// by default, and then load never holds the worker back.
     pub pressure_limits: crate::PressureLimits,
+    /// How the worker receives its workflow activations and tasks: polling
+    /// (the default), or one stream on which the engine pushes them
+    /// ([`Transport::Stream`](crate::Transport::Stream)). Actor operations
+    /// are polled either way.
+    pub transport: crate::Transport,
     /// How many runs the language SDK keeps suspended between activations
     /// ("live runs", `docs/workflow-cache.md`). A run it holds is sent a
     /// continuation, carrying only its new outcomes, when nothing of the run
@@ -258,6 +263,7 @@ impl HostConfig {
             supported_step_ids: Vec::new(),
             work_budget: None,
             pressure_limits: crate::PressureLimits::new(),
+            transport: crate::Transport::Poll,
             max_live_runs: 0,
             kernel_holds_live_runs: false,
             live_run_idle_after: DEFAULT_LIVE_RUN_IDLE_AFTER,
@@ -403,6 +409,15 @@ impl HostConfig {
     /// and claiming resumes once every signal is back under 80% of its limit.
     pub fn with_pressure_limits(mut self, limits: crate::PressureLimits) -> Self {
         self.pressure_limits = limits;
+        self
+    }
+
+    /// Receives workflow activations and tasks by `transport`; see
+    /// [`transport`](Self::transport). On [`Transport::Stream`](crate::Transport::Stream)
+    /// the worker polls instead when the engine does not serve the stream,
+    /// or the stream keeps failing.
+    pub fn with_transport(mut self, transport: crate::Transport) -> Self {
+        self.transport = transport;
         self
     }
 

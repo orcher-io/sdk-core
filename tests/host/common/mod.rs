@@ -76,6 +76,18 @@ pub struct Script {
     pub refuse_appends: VecDeque<tonic::Code>,
     /// The chunks stored, by stream: each one's number and content.
     pub streams: HashMap<String, Vec<(u64, Vec<u8>)>>,
+    /// Serve worker sessions; otherwise the engine does not know them.
+    pub serves_sessions: bool,
+    /// The hello each session opened with.
+    pub hellos: Vec<SessionHello>,
+    /// Every credit message sessions sent, in order.
+    pub session_credits: Vec<Credit>,
+    /// Tasks to push on a session, against its task credit.
+    pub pushed_tasks: VecDeque<PollTaskExecutionResponse>,
+    /// Activations to push on a session, against its workflow credit.
+    pub pushed_activations: VecDeque<PollWorkflowExecutionResponse>,
+    /// The sessions that drained, by the reason they gave.
+    pub session_drains: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -97,7 +109,12 @@ impl Engine {
             Server::builder()
                 .add_service(WorkerServiceServer::new(engine.clone()))
                 .add_service(ActorServiceServer::new(engine.clone()))
-                .add_service(ExecutionServiceServer::new(engine))
+                .add_service(ExecutionServiceServer::new(engine.clone()))
+                .add_service(
+                    orcher_proto::orcher::v1::worker_session_server::WorkerSessionServer::new(
+                        engine,
+                    ),
+                )
                 .serve_with_incoming(TcpListenerStream::new(listener))
                 .await
                 .unwrap();
@@ -647,5 +664,91 @@ impl ActorService for Engine {
             re_register,
             ..Default::default()
         }))
+    }
+}
+
+#[tonic::async_trait]
+impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
+    /// Pushes the scripted work as the session's credit allows: one item
+    /// per credit, of the kind and queue granted.
+    async fn open(
+        &self,
+        request: Request<tonic::Streaming<WorkerMessage>>,
+    ) -> Result<Response<tonic::codegen::BoxStream<EngineMessage>>, Status> {
+        if !self.script().serves_sessions {
+            return Err(Status::unimplemented("sessions are not served"));
+        }
+        let mut inbound = request.into_inner();
+        let (out, outbound) = tokio::sync::mpsc::unbounded_channel();
+        let engine = self.clone();
+        tokio::spawn(async move {
+            let mut credit: HashMap<i32, u32> = HashMap::new();
+            let mut tick = tokio::time::interval(Duration::from_millis(10));
+            loop {
+                tokio::select! {
+                    message = inbound.message() => {
+                        let Ok(Some(message)) = message else { return };
+                        match message.message {
+                            Some(worker_message::Message::Hello(hello)) => {
+                                engine.script().hellos.push(hello);
+                                let accepted = EngineMessage {
+                                    message: Some(engine_message::Message::Accepted(
+                                        SessionAccepted {
+                                            session_id: "session-1".to_string(),
+                                            session_version: 1,
+                                            ..Default::default()
+                                        },
+                                    )),
+                                    ..Default::default()
+                                };
+                                if out.send(Ok(accepted)).is_err() {
+                                    return;
+                                }
+                            }
+                            Some(worker_message::Message::Credits(credits)) => {
+                                for grant in credits.credits {
+                                    let left = credit.entry(grant.kind).or_default();
+                                    *left = left.saturating_sub(grant.withdraw) + grant.grant;
+                                    engine.script().session_credits.push(grant);
+                                }
+                            }
+                            Some(worker_message::Message::Drain(drain)) => {
+                                engine.script().session_drains.push(drain.reason);
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ = tick.tick() => {}
+                }
+                let mut script = engine.script();
+                let tasks = credit.entry(WorkKind::Task as i32).or_default();
+                while *tasks > 0 {
+                    let Some(task) = script.pushed_tasks.pop_front() else {
+                        break;
+                    };
+                    *tasks -= 1;
+                    let _ = out.send(Ok(EngineMessage {
+                        message: Some(engine_message::Message::Task(task)),
+                        ..Default::default()
+                    }));
+                }
+                let activations = credit
+                    .entry(WorkKind::WorkflowActivation as i32)
+                    .or_default();
+                while *activations > 0 {
+                    let Some(activation) = script.pushed_activations.pop_front() else {
+                        break;
+                    };
+                    *activations -= 1;
+                    let _ = out.send(Ok(EngineMessage {
+                        message: Some(engine_message::Message::Activation(activation)),
+                        ..Default::default()
+                    }));
+                }
+            }
+        });
+        Ok(Response::new(Box::pin(
+            tokio_stream::wrappers::UnboundedReceiverStream::new(outbound),
+        )))
     }
 }
