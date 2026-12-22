@@ -900,7 +900,7 @@ mod tests {
     /// cancelled, timed out or terminated, each with its own code; any other
     /// failure is the child's own.
     #[test]
-    fn a_failed_childs_failure_type_says_how_it_ended() {
+    fn a_failed_child_failure_type_says_how_it_ended() {
         use orcher_proto::orcher::v1::{ChildWorkflowExecutionFailedEventAttributes, Failure};
         let ending = |failure_type: &str| {
             let journal = vec![
