@@ -70,6 +70,12 @@ pub struct Script {
     pub renews_claims: bool,
     /// The checkpoints that arrived, when it renews claims.
     pub checkpoints: Vec<ActivationCheckpoint>,
+    /// Every stream append that arrived, refused or not.
+    pub append_calls: Vec<orcher_proto::orcher::v1::AppendRunStreamRequest>,
+    /// Appends to refuse, one per call, with these codes.
+    pub refuse_appends: VecDeque<tonic::Code>,
+    /// The chunks stored, by stream: each one's number and content.
+    pub streams: HashMap<String, Vec<(u64, Vec<u8>)>>,
 }
 
 #[derive(Clone, Default)]
@@ -160,12 +166,41 @@ impl WorkerService for Engine {
 impl ExecutionService for Engine {
     async fn append_run_stream(
         &self,
-        _: tonic::Request<orcher_proto::orcher::v1::AppendRunStreamRequest>,
+        request: tonic::Request<orcher_proto::orcher::v1::AppendRunStreamRequest>,
     ) -> std::result::Result<
         tonic::Response<orcher_proto::orcher::v1::AppendRunStreamResponse>,
         tonic::Status,
     > {
-        Err(tonic::Status::unimplemented("not scripted"))
+        let request = request.into_inner();
+        let mut script = self.script();
+        script.append_calls.push(request.clone());
+        if let Some(code) = script.refuse_appends.pop_front() {
+            return Err(tonic::Status::new(code, "refused by the script"));
+        }
+        // Each stream's chunks in order; a chunk whose number the stream
+        // already holds gets its first offset back.
+        let mut offsets = Vec::new();
+        for append in request.appends {
+            let stored = script.streams.entry(append.stream.clone()).or_default();
+            let offset = match stored
+                .iter()
+                .position(|(sequence, _)| *sequence == append.sequence)
+            {
+                Some(at) => at,
+                None => {
+                    stored.push((append.sequence, append.data.unwrap_or_default().data));
+                    stored.len() - 1
+                }
+            };
+            offsets.push(offset as u64);
+        }
+        Ok(tonic::Response::new(
+            orcher_proto::orcher::v1::AppendRunStreamResponse {
+                offsets,
+                cancel_requested: script.cancel_requested,
+                ..Default::default()
+            },
+        ))
     }
     async fn checkpoint_workflow_execution(
         &self,

@@ -148,6 +148,24 @@ impl EncodedHost {
         self.host.complete_task(outcome).await
     }
 
+    /// Appends chunks to a stream, an encoded `orcher.host.v1.StreamAppend`
+    /// from a running task or an exclusive actor operation, and answers with
+    /// an encoded `orcher.host.v1.StreamAppended`: each chunk's offset, and
+    /// whether the task has been asked to cancel. Send each chunk once: the
+    /// host numbers the chunks and resends a write that did not get through,
+    /// so none is stored twice.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Protocol`](crate::Error::Protocol) for bytes that are not a
+    /// `StreamAppend`, for a writer the host does not hold, and for a shared
+    /// actor operation; the engine's error once resending gives up.
+    pub async fn append_stream(&self, append: &[u8]) -> Result<Vec<u8>> {
+        let append = wire::stream_append(append)?;
+        let appended = self.host.append_stream(append).await?;
+        Ok(wire::encode(&appended))
+    }
+
     /// The next actor operation to run, once there is one: an encoded
     /// `orcher.host.v1.ActorOperation`. `None` once the worker has stopped,
     /// and at once for a worker that runs no actors.
