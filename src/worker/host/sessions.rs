@@ -70,6 +70,16 @@ struct SessionInfo<'a> {
     state: &'static str,
 }
 
+/// Names an open session: the workflow that opened it, and the session id
+/// that workflow gave it.
+///
+/// The SDKs number a workflow's sessions from zero, so the id alone is
+/// shared by every workflow's first session. The workflow id, not the run
+/// id, is kept with it: a reset or retried run's tasks carry another run id
+/// but still speak for the same workflow, so its completion ends the session
+/// its earlier run opened, and its creation takes over from it.
+type SessionKey = (String, String);
+
 /// The sessions one worker hosts.
 pub(crate) struct Sessions {
     /// Names this worker's session queue, `{task_queue}__session__{id}`;
@@ -78,8 +88,9 @@ pub(crate) struct Sessions {
     resource_id: String,
     max_sessions: usize,
     slots: Arc<Semaphore>,
-    /// Each open session, by id: which opening it was, and what ends it.
-    open: Mutex<HashMap<String, (u64, CancellationToken)>>,
+    /// Each open session, by the workflow that opened it and its id: which
+    /// opening it was, and what ends it.
+    open: Mutex<HashMap<SessionKey, (u64, CancellationToken)>>,
     openings: AtomicU64,
     queue_changes: mpsc::UnboundedSender<SessionQueueChange>,
     results: mpsc::Sender<TaskWorkResult>,
@@ -115,9 +126,11 @@ impl Sessions {
         tokio::spawn(async move {
             let task = &work.task;
             let result = if task.task_type == SESSION_CREATE_TASK {
-                sessions.create(&task.input, &task.task_queue).await
+                sessions
+                    .create(&task.execution.workflow_id, &task.input, &task.task_queue)
+                    .await
             } else {
-                sessions.complete(&task.input)
+                sessions.complete(&task.execution.workflow_id, &task.input)
             };
             let _ = sessions
                 .results
@@ -133,6 +146,7 @@ impl Sessions {
 
     async fn create(
         self: &Arc<Self>,
+        workflow_id: &str,
         input: &[u8],
         task_queue: &str,
     ) -> Result<Vec<u8>, TaskFailure> {
@@ -154,9 +168,10 @@ impl Sessions {
         let session_queue = format!("{task_queue}__session__{}", self.resource_id);
         let end = CancellationToken::new();
         let opening = self.openings.fetch_add(1, Ordering::Relaxed);
+        let key: SessionKey = (workflow_id.to_string(), request.session_id.clone());
         let replaced = self
             .open_sessions()
-            .insert(request.session_id.clone(), (opening, end.clone()));
+            .insert(key.clone(), (opening, end.clone()));
         if let Some((_, replaced)) = replaced {
             // A retried creation of a session already open here: the retry
             // takes over, and the earlier one ends.
@@ -167,6 +182,7 @@ impl Sessions {
             .send(SessionQueueChange::Add(session_queue.clone()));
         tracing::info!(
             session_id = %request.session_id,
+            %workflow_id,
             %session_queue,
             "Session opened"
         );
@@ -184,11 +200,8 @@ impl Sessions {
             };
             if timed_out {
                 let mut open = sessions.open_sessions();
-                if open
-                    .get(&session_id)
-                    .is_some_and(|(open, _)| *open == opening)
-                {
-                    open.remove(&session_id);
+                if open.get(&key).is_some_and(|(open, _)| *open == opening) {
+                    open.remove(&key);
                 }
                 tracing::info!(%session_id, "Session closed: past its execution timeout");
             }
@@ -209,9 +222,10 @@ impl Sessions {
 
     /// Ends a session. Ending one this worker does not hold (already ended,
     /// or a retried completion) succeeds.
-    fn complete(&self, input: &[u8]) -> Result<Vec<u8>, TaskFailure> {
+    fn complete(&self, workflow_id: &str, input: &[u8]) -> Result<Vec<u8>, TaskFailure> {
         let request: CompleteSession = decode(input)?;
-        match self.open_sessions().remove(&request.session_id) {
+        let key: SessionKey = (workflow_id.to_string(), request.session_id.clone());
+        match self.open_sessions().remove(&key) {
             Some((_, end)) => {
                 end.cancel();
                 tracing::info!(session_id = %request.session_id, "Session completed");
@@ -237,7 +251,7 @@ impl Sessions {
 
     fn open_sessions(
         &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<String, (u64, CancellationToken)>> {
+    ) -> std::sync::MutexGuard<'_, HashMap<SessionKey, (u64, CancellationToken)>> {
         self.open
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
