@@ -125,6 +125,38 @@ async fn an_answer_reaches_the_engine_as_commands() {
     host.shutdown().await;
 }
 
+/// Code that has nothing new to issue, as a run held between activations
+/// waking on a task it is not waiting for, answers with no commands: the
+/// run is suspended, as it was, and never failed.
+#[tokio::test]
+async fn an_answer_with_nothing_new_suspends_the_run() {
+    let engine = Engine::default();
+    engine.script().activations.push_back(activation("act-1"));
+    let host = workflow_worker(&engine).await;
+    let run = host.typed().next_activation().await.unwrap();
+
+    host.typed()
+        .complete_activation(RunActivationResult {
+            activation_id: run.activation_id,
+            outcome: Some(run_activation_result::Outcome::Commands(Commands {
+                commands: vec![call(0, true, "charge_0", "charge")],
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    eventually("the completion", || {
+        !engine.script().workflow_completions.is_empty()
+    })
+    .await;
+    let completion = engine.script().workflow_completions[0].clone();
+    assert!(completion.commands.is_empty(), "{:?}", completion.commands);
+    assert!(engine.script().workflow_failures.is_empty());
+    host.shutdown().await;
+}
+
 /// Code that no longer issues the recorded step is held, not applied: the
 /// kernel's determinism check sees the satisfied calls the language sent.
 #[tokio::test]
