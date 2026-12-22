@@ -83,22 +83,25 @@ When a release becomes current, each open run on an older release moves at its n
 **Upgrade on activation**
 
 1. A run bound to release A gets work (a task completes, a timer fires, an event arrives). Release B is current, and the queue’s move policy is `checked`.
-2. If the run has a stored Moves verdict for B at its current history length, the engine hands the activation to a B worker straight away.
-3. Otherwise the engine hands it to a B worker as a **candidate activation**. The kernel replays the history first. If the replay is clean, it sends the new commands as usual, and the engine rebinds the run to B atomically with the completion.
-4. If the replay diverges, the kernel sends nothing and reports the violation as “incompatible with candidate”. The engine stores a Pinned verdict, rebinds nothing, and hands the same activation to an A worker at once. That run is never tried on B again. Only a newer release gets a new attempt.
+2. Unless a release check already found the run diverges on B, the engine hands the activation to a B worker as a **candidate activation**: `candidate_from` names A, and the activation carries the whole history. Workers ask for candidates with `candidate_activations` on their polls, which sdk-core sends by default whenever a worker declares a release.
+3. The worker replays the history and checks every command against it. If the replay is clean, it sends the new commands as usual, and the engine rebinds the run to B atomically with the completion.
+4. If the replay diverges, or the code fails the run, the worker refuses the activation at once, with no pause, naming where it diverges. The engine pins the run to A, rebinds nothing, and hands the same activation to an A worker straight away. That run is never offered to B again. Only a newer release gets a new attempt.
+
+A workers stop taking a moving run only while a B worker that answers candidates has polled in the last 30 seconds. With none polling, for example while B rolls out, A serves its runs as before, so a promotion never stalls a run.
 
 ```mermaid
 flowchart LR
-    W["Run on release A gets work"] --> V{"Verdict for B<br/>at this length?"}
-    V -- yes --> B["Runs on release B"]
+    W["Run on release A gets work"] --> V{"Pinned to A?"}
+    V -- yes --> P["An A worker runs it"]
     V -- no --> C["Candidate activation:<br/>B replays the history"]
     C --> K{"Replay clean?"}
     K -- yes --> R["Rebind to B with the completion"]
-    R -- later activations --> B
-    K -- no --> P["Store Pinned verdict;<br/>an A worker runs it"]
+    R -- later activations --> B["Runs on release B"]
+    K -- no --> Q["Pin to A"]
+    Q --> P
 ```
 
-A run is checked once per release: a stored verdict skips the replay, and a Pinned run goes straight back to its own release.
+A run is tried once per release: a pinned run goes straight back to its own release, whether a candidate activation or a release check found it diverges.
 
 Sleeping runs need nothing: they move whenever they next wake. Old workers retire when drainage for their release reaches zero, which the existing endpoint already reports.
 
@@ -110,7 +113,7 @@ The policy is set per queue, with an override per workflow type. It is engine co
 | --- | --- | --- |
 | `checked` (default) | Upgrade on activation, as above | Almost always |
 | `pinned` | Runs finish on the release that started them | Regulated flows where a run must finish on the code it started on, even if new code replays |
-| `manual` | Only `orcher release move` moves runs, with the same check | Operators who want to move runs in waves |
+| `manual` | Only `orcher release move` moves runs: those the last finished check found replay, if their history has not grown since | Operators who want to move runs in waves |
 
 **Replay proves the past, not the future**
 
@@ -260,7 +263,8 @@ or wrap the new call in ctx.patched("<id>") so the run takes the old path.
 | `orcher release check <release> --queue <q>` | Which open runs move, which stay pinned, and why |
 | `orcher release promote <release> --queue <q>` | Makes it current and prints the move plan from the last check |
 | `orcher release status --queue <q>` | Open runs per release, and when each old release can be retired |
-| `orcher release move <release> --runs <filter>` | Manual move under the `manual` policy, with the same check |
+| `orcher release move <release> --queue <q>` | Manual move under the `manual` policy: the runs the last check found replay |
+| `orcher release policy --queue <q> [--type <t>] [checked\|pinned\|manual]` | Shows or sets the move policy of a queue or a workflow type |
 | `orcher patches --type <workflow>` | Open runs per patch branch, and which patches are safe to delete |
 | `orcher history export --open --queue <q>` | Journals for the offline test helper |
 

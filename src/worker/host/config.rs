@@ -221,6 +221,15 @@ pub struct HostConfig {
     /// releases and reports whether its code can take them over. `false`
     /// (the default): it is sent no verify activations.
     pub verify_activations: bool,
+    /// With a [`version_id`](Self::version_id), the worker takes runs that
+    /// move to its release when it is the queue's current one: runs bound
+    /// to an older release are offered to it at their next activation, with
+    /// their whole history. It keeps a run its code replays and refuses one
+    /// it does not, which then stays with its own release for good. The
+    /// queue's move policy decides which runs are offered; nothing in the
+    /// language SDK changes. `true` (the default); `false` takes no run
+    /// another release started. See `docs/workflow-versioning.md`.
+    pub candidate_activations: bool,
 }
 
 impl HostConfig {
@@ -254,6 +263,7 @@ impl HostConfig {
             live_run_idle_after: DEFAULT_LIVE_RUN_IDLE_AFTER,
             live_run_turn: DEFAULT_LIVE_RUN_TURN,
             verify_activations: false,
+            candidate_activations: true,
         }
     }
 
@@ -424,6 +434,7 @@ impl HostConfig {
             protocol_version: self.protocol_version,
             supported_step_ids: self.supported_step_ids.clone(),
             verify_activations: self.verify_activations,
+            candidate_activations: self.candidate_activations,
             max_message_bytes: self.connection.max_message_bytes,
             payload_seal: self.connection.payload_seal.clone(),
             ..WorkflowDriverConfig::default()

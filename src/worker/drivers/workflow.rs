@@ -122,6 +122,11 @@ pub struct WorkflowDriverConfig {
     /// [`HostConfig::verify_activations`](crate::HostConfig::verify_activations).
     /// Default: `false`.
     pub verify_activations: bool,
+    /// The driver asks for candidate activations on its polls when it
+    /// declares a [`version_id`](Self::version_id); see
+    /// [`HostConfig::candidate_activations`](crate::HostConfig::candidate_activations).
+    /// Default: `true`.
+    pub candidate_activations: bool,
     /// How much of the journals of the runs it activates this worker process
     /// keeps between activations, in encoded bytes, so the engine can send
     /// only a run's new entries; the least recently used run is dropped
@@ -176,6 +181,7 @@ impl std::fmt::Debug for WorkflowDriverConfig {
             protocol_version,
             supported_step_ids,
             verify_activations,
+            candidate_activations,
             history_cache_bytes,
             payload_seal,
             budget_share,
@@ -203,6 +209,7 @@ impl std::fmt::Debug for WorkflowDriverConfig {
             .field("protocol_version", protocol_version)
             .field("supported_step_ids", supported_step_ids)
             .field("verify_activations", verify_activations)
+            .field("candidate_activations", candidate_activations)
             .field("history_cache_bytes", history_cache_bytes)
             .field("payload_seal", payload_seal)
             .field("budget_share", budget_share)
@@ -234,6 +241,7 @@ impl Default for WorkflowDriverConfig {
             protocol_version: crate::WORKER_PROTOCOL_VERSION,
             supported_step_ids: Vec::new(),
             verify_activations: false,
+            candidate_activations: true,
             history_cache_bytes: crate::wire::history::DEFAULT_HISTORY_CACHE_BYTES,
             payload_seal: None,
             budget_share: None,
@@ -363,6 +371,9 @@ fn leftover(task: WorkflowExecutionTask) -> Leftover {
 /// An activation handed to the language SDK, as its result is checked.
 struct Recorded {
     workflow_type: String,
+    /// For a candidate activation, the release the run is bound to: any
+    /// answer but one that replays the history refuses the activation.
+    candidate_from: Option<String>,
     /// The steps its journal recorded, when commands are verified.
     steps: Option<JournalSteps>,
     /// How many entries its journal has.
@@ -645,6 +656,7 @@ impl WorkflowDriver {
                 version_id: config.version_id.clone(),
                 supported_step_ids: config.supported_step_ids.clone(),
                 verify_activations: config.verify_activations,
+                candidate_activations: config.candidate_activations,
                 auto_heartbeat: false,
                 tls_config: config.tls_config.clone(),
                 connect_timeout: config.connect_timeout,
@@ -1117,16 +1129,32 @@ impl WorkflowDriver {
         };
         let token = activation_token(task.task_token.clone(), stream_entry_id.as_deref());
         let verify_token = task.verify_token.clone();
+        let candidate_from = task.candidate_from.clone();
         // A verify activation's journal that cannot be replayed is its
-        // verdict: nothing is reported to the run.
-        let unreplayable = |message: String| match &verify_token {
-            Some(verify) => Report::Verdict {
+        // verdict: nothing is reported to the run. A candidate's is refused:
+        // the run stays with the release that recorded it.
+        let unreplayable = |message: String| match (&verify_token, &candidate_from) {
+            (Some(verify), _) => Report::Verdict {
                 workflow_id: workflow_id.clone(),
                 run_id: run_id.clone(),
                 token: verify.clone(),
                 verdict: failed_verdict(message),
             },
-            None => Report::Fail {
+            (None, Some(from)) => self.refuse_candidate(
+                Leftover {
+                    workflow_id: workflow_id.clone(),
+                    run_id: run_id.clone(),
+                    token: token.clone(),
+                    retried: false,
+                    history_missing: false,
+                    verify: false,
+                    refused: None,
+                },
+                &workflow_type,
+                from,
+                reported_divergence("replay", message),
+            ),
+            (None, None) => Report::Fail {
                 workflow_id: workflow_id.clone(),
                 run_id: run_id.clone(),
                 token: token.clone(),
@@ -1198,17 +1226,21 @@ impl WorkflowDriver {
                 key.clone(),
                 Recorded {
                     workflow_type: workflow_type.clone(),
+                    candidate_from: candidate_from.clone(),
                     // A verify activation's answer is always checked: the
-                    // check is its verdict.
-                    steps: (self.replay_config.verify_commands || verify_token.is_some()).then(
-                        || match indexed.and_then(|indexed| indexed.steps) {
-                            Some(mut steps) => {
-                                steps.extend(&task.journal[read_from..]);
-                                steps
-                            }
-                            None => JournalSteps::from_journal(&task.journal),
-                        },
-                    ),
+                    // check is its verdict. So is a candidate's: the run
+                    // moves only if its code takes every step the history
+                    // recorded.
+                    steps: (self.replay_config.verify_commands
+                        || verify_token.is_some()
+                        || candidate_from.is_some())
+                    .then(|| match indexed.and_then(|indexed| indexed.steps) {
+                        Some(mut steps) => {
+                            steps.extend(&task.journal[read_from..]);
+                            steps
+                        }
+                        None => JournalSteps::from_journal(&task.journal),
+                    }),
                     entries: task.journal.len(),
                 },
             );
@@ -1290,11 +1322,37 @@ impl WorkflowDriver {
         // again, and failing the run would end it for good, though a deploy
         // of the code that recorded it could carry it on. So the activation
         // is not applied: it is handed back to be tried again, later.
+        let candidate_from = recorded.as_ref().and_then(|r| r.candidate_from.clone());
+        let workflow_type = recorded
+            .as_ref()
+            .map(|r| r.workflow_type.clone())
+            .unwrap_or_else(|| "unknown".to_string());
+        // A candidate this code does not replay is refused at once: the run
+        // goes straight back to its own release, which is never this
+        // worker's to wait for.
+        let refuse = |divergence: ReplayDiverged| {
+            candidate_from.as_ref().map(|from| {
+                self.refuse_candidate(
+                    Leftover {
+                        workflow_id: workflow_id.clone(),
+                        run_id: run_id.clone(),
+                        token: token.clone(),
+                        retried: false,
+                        history_missing: false,
+                        verify: false,
+                        refused: None,
+                    },
+                    &workflow_type,
+                    from,
+                    divergence,
+                )
+            })
+        };
         let non_deterministic = |found: String, divergence: ReplayDiverged| {
-            let workflow_type = recorded
-                .as_ref()
-                .map(|r| r.workflow_type.as_str())
-                .unwrap_or("unknown");
+            if let Some(refused) = refuse(divergence.clone()) {
+                return refused;
+            }
+            let workflow_type = workflow_type.as_str();
             self.retry_non_deterministic(
                 Leftover {
                     workflow_id: workflow_id.clone(),
@@ -1343,6 +1401,11 @@ impl WorkflowDriver {
                 });
             }
             Err(e) => {
+                // The code could not run the history it was offered: the run
+                // stays with the release that recorded it.
+                if let Some(refused) = refuse(reported_divergence("error", e.to_string())) {
+                    return refused;
+                }
                 self.forget_non_deterministic(&run_id);
                 return fail(e.to_string());
             }
@@ -1354,6 +1417,12 @@ impl WorkflowDriver {
                 error = %e,
                 "Execution result validation failed"
             );
+            if let Some(refused) = refuse(reported_divergence(
+                "error",
+                format!("Invalid execution result: {e}"),
+            )) {
+                return refused;
+            }
             self.forget_non_deterministic(&run_id);
             return fail(format!("Invalid execution result: {}", e));
         }
@@ -1405,6 +1474,12 @@ impl WorkflowDriver {
             {
                 let divergence = reported_divergence("non-determinism", error_msg.clone());
                 return non_deterministic(error_msg, divergence);
+            }
+            // A run moves to code that carries it on, not to code that
+            // fails it where its own release would not have: the run stays
+            // with that release, which decides.
+            if let Some(refused) = refuse(reported_divergence("error", error_msg.clone())) {
+                return refused;
             }
             self.forget_non_deterministic(&run_id);
             // Whether the workflow code raised it as non-retryable, as the
@@ -1500,6 +1575,38 @@ impl WorkflowDriver {
         Report::Retry { leftover, after }
     }
 
+    /// Refuse a candidate activation this code does not take: handed back
+    /// at once, naming where it diverges. The engine pins the run to `from`,
+    /// its own release, which takes the activation next; it is never offered
+    /// to this release again.
+    fn refuse_candidate(
+        &self,
+        leftover: Leftover,
+        workflow_type: &str,
+        from: &str,
+        divergence: ReplayDiverged,
+    ) -> Report {
+        self.forget_non_deterministic(&leftover.run_id);
+        tracing::info!(
+            workflow_type = %workflow_type,
+            workflow_id = %leftover.workflow_id,
+            run_id = %leftover.run_id,
+            release = %from,
+            kind = %divergence.kind,
+            step_id = %divergence.step_id,
+            "Run offered to move from release {from:?} not taken: this code does not replay its \
+             history ({}). It stays with release {from:?}.",
+            divergence.description,
+        );
+        Report::Release(Leftover {
+            refused: Some(Refused {
+                divergence,
+                version_id: self.config.version_id.clone(),
+            }),
+            ..leftover
+        })
+    }
+
     /// The run's activation was not found non-deterministic: the next one
     /// that is starts the pause over.
     fn forget_non_deterministic(&self, run_id: &str) {
@@ -1557,6 +1664,103 @@ mod tests {
             matches!(&report, Report::Release(leftover) if leftover.run_id == "run-1"),
             "{report:?}"
         );
+    }
+
+    /// Record `run-1`'s activation as a candidate from release `v1`, as the
+    /// driver does when it hands one to the language SDK.
+    fn offered(driver: &WorkflowDriver) {
+        driver.journal_steps.lock().unwrap().insert(
+            "run-1".into(),
+            Recorded {
+                workflow_type: "checkout".into(),
+                candidate_from: Some("v1".into()),
+                steps: Some(JournalSteps::from_journal(&[])),
+                entries: 0,
+            },
+        );
+    }
+
+    fn answer(result: Result<ExecutionResult>) -> WorkflowWorkResult {
+        WorkflowWorkResult {
+            old_branch_patches: Vec::new(),
+            verify_token: None,
+            workflow_id: "order-7".into(),
+            client_workflow_id: "order-7".into(),
+            run_id: "run-1".into(),
+            task_token: b"act-1".to_vec(),
+            stream_entry_id: None,
+            result,
+        }
+    }
+
+    /// A candidate activation the code does not replay is refused at once,
+    /// naming where it diverges, with no pause: the run goes straight back
+    /// to its own release. The same answer to an ordinary activation is
+    /// held and retried.
+    #[tokio::test]
+    async fn a_candidate_the_code_does_not_replay_is_refused_at_once() {
+        let driver = WorkflowDriver::new(WorkflowDriverConfig {
+            server_url: idle_driver().await.config.server_url.clone(),
+            version_id: Some("v2".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .0;
+        let violation = || {
+            Err(Error::DeterminismViolation {
+                reason: "the code schedules `check_fraud` where the history has `charge`".into(),
+            })
+        };
+
+        offered(&driver);
+        match driver.report_for(answer(violation())) {
+            Report::Release(leftover) => {
+                assert_eq!(leftover.run_id, "run-1");
+                assert!(!leftover.retried);
+                let refused = leftover.refused.expect("a refusal");
+                assert_eq!(refused.divergence.kind, "non-determinism");
+                assert!(refused.divergence.description.contains("check_fraud"));
+                assert_eq!(refused.version_id.as_deref(), Some("v2"));
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+
+        // Not a candidate: held before it is tried again.
+        assert!(matches!(
+            driver.report_for(answer(violation())),
+            Report::Retry { .. }
+        ));
+    }
+
+    /// A candidate the code fails, where the history replays, is refused
+    /// too: a run moves to code that carries it on, and its own release
+    /// decides whether it fails.
+    #[tokio::test]
+    async fn a_candidate_the_code_fails_stays_with_its_release() {
+        use crate::proto::kernel::v1::{run_activation_result, Failure, RunActivationResult};
+
+        let driver = idle_driver().await;
+        offered(&driver);
+        let failed = RunActivationResult {
+            outcome: Some(run_activation_result::Outcome::WorkflowFailed(Failure {
+                message: "missing field `fraud_score`".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let report = driver.report_for(answer(crate::kernel::execution_result(
+            &crate::kernel::RunBinding::sdk_ids("run-1"),
+            failed,
+        )));
+        match report {
+            Report::Release(leftover) => {
+                let refused = leftover.refused.expect("a refusal");
+                assert_eq!(refused.divergence.kind, "error");
+                assert!(refused.divergence.description.contains("fraud_score"));
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
     }
 
     /// A workflow failure reaches the engine marked non-retryable exactly when

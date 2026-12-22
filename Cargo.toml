@@ -96,3 +96,8 @@ resolver = "2"
 [workspace.lints.clippy]
 # See [lints] above: the struct update is there for fields not yet added.
 needless_update = "allow"
+
+[patch.crates-io]
+# Until orcher-proto with candidate activations is released (protos PR 100);
+# then require that release and drop this.
+orcher-proto = { git = "https://github.com/orcher-io/protos", branch = "orcher/run-migration" }
