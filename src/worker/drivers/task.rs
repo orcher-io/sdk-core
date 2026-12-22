@@ -321,8 +321,11 @@ pub struct TaskUsage {
     /// Why the model stopped, as the provider names it, such as `stop`,
     /// `length` or `tool_calls`. The engine refuses one over 128 bytes.
     pub finish_reason: String,
-    /// What the attempt cost, in millionths of a US dollar.
-    pub cost_micro_usd: u64,
+    /// What the attempt cost, in millionths of `currency`'s main unit.
+    pub cost_micros: u64,
+    /// The cost's ISO 4217 currency code, such as `USD`. The engine refuses
+    /// a cost without one.
+    pub currency: String,
 }
 
 impl TaskUsage {
@@ -337,7 +340,8 @@ impl TaskUsage {
             input_tokens: self.input_tokens,
             output_tokens: self.output_tokens,
             finish_reason: self.finish_reason.clone(),
-            cost_micro_usd: self.cost_micro_usd,
+            cost_micros: self.cost_micros,
+            currency: self.currency.clone(),
             ..Default::default()
         })
     }

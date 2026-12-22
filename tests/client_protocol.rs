@@ -22,18 +22,43 @@ use tonic::{Request, Response, Status};
 #[derive(Clone, Default)]
 struct Engine {
     starts: Arc<Mutex<Vec<StartWorkflowRequest>>>,
+    reads: Arc<Mutex<Vec<ReadRunStreamRequest>>>,
 }
 
 #[tonic::async_trait]
 impl WorkflowService for Engine {
     async fn read_run_stream(
         &self,
-        _: tonic::Request<orcher_proto::orcher::v1::ReadRunStreamRequest>,
-    ) -> std::result::Result<
-        tonic::Response<orcher_proto::orcher::v1::ReadRunStreamResponse>,
-        tonic::Status,
-    > {
-        Err(tonic::Status::unimplemented("not scripted"))
+        request: Request<ReadRunStreamRequest>,
+    ) -> Result<Response<ReadRunStreamResponse>, Status> {
+        // Two chunks of the "tokens" stream, the run closed and replaced.
+        let request = request.into_inner();
+        self.reads.lock().unwrap().push(request.clone());
+        let chunk = |offset: u64, text: &str| RunStreamChunk {
+            offset,
+            data: Some(Payload {
+                data: text.as_bytes().to_vec(),
+                ..Default::default()
+            }),
+            task_id: "ask_0".into(),
+            attempt: 2,
+            appended_at: Some(orcher_proto::prost_types::Timestamp {
+                seconds: 1_766_000_000,
+                nanos: 0,
+            }),
+            ..Default::default()
+        };
+        Ok(Response::new(ReadRunStreamResponse {
+            chunks: vec![
+                chunk(request.offset, "Hel"),
+                chunk(request.offset + 1, "lo"),
+            ],
+            next_offset: request.offset + 2,
+            closed: true,
+            execution_id: "run-1".into(),
+            successor_execution_id: "run-2".into(),
+            ..Default::default()
+        }))
     }
     async fn start_workflow(
         &self,
@@ -324,4 +349,91 @@ async fn refusals_and_malformed_calls_are_typed_errors() {
 
     let nameless = error(call(&client, on(Call::GetStatus(client::GetStatus::default()))).await);
     assert_eq!(nameless.code, client::ErrorCode::InvalidArgument as i32);
+}
+
+/// A run stream read reaches the engine with where to start and how long to
+/// wait, and answers with the chunks, where to read next, and the run that
+/// replaced a closed one.
+#[tokio::test]
+async fn a_run_stream_read_crosses_both_ways() {
+    let engine = Engine::default();
+    let client = protocol_client(engine.clone()).await;
+
+    let answer = call(
+        &client,
+        on(Call::ReadStream(client::ReadStream {
+            owner: Some(client::read_stream::Owner::Workflow(client::WorkflowRef {
+                workflow_id: "chat-1".into(),
+                ..Default::default()
+            })),
+            stream: "tokens".into(),
+            offset: 4,
+            max_chunks: 50,
+            wait: Some(orcher_proto::prost_types::Duration {
+                seconds: 30,
+                nanos: 0,
+            }),
+            ..Default::default()
+        })),
+    )
+    .await;
+    let Answer::StreamChunks(read) = answer else {
+        panic!("expected chunks, got {answer:?}");
+    };
+    let text: Vec<_> = read
+        .chunks
+        .iter()
+        .map(|chunk| String::from_utf8_lossy(&chunk.data).into_owned())
+        .collect();
+    assert_eq!(text, ["Hel", "lo"]);
+    assert_eq!(
+        (
+            read.chunks[0].offset,
+            read.chunks[0].attempt,
+            read.chunks[0].task_id.as_str()
+        ),
+        (4, 2, "ask_0")
+    );
+    assert!(read.chunks[0].written_at.is_some());
+    assert_eq!(read.next_offset, 6);
+    assert!(read.closed);
+    assert_eq!(
+        (read.run_id.as_str(), read.successor_run_id.as_str()),
+        ("run-1", "run-2")
+    );
+
+    let sent = engine.reads.lock().unwrap()[0].clone();
+    assert_eq!(
+        (
+            sent.workflow_id.as_str(),
+            sent.execution_id.as_str(),
+            sent.stream.as_str(),
+            sent.offset,
+            sent.max_chunks,
+            sent.wait.map(|w| w.seconds),
+        ),
+        ("chat-1", "", "tokens", 4, 50, Some(30))
+    );
+}
+
+/// A read that names no owner, or an actor with no key, is refused.
+#[tokio::test]
+async fn a_stream_read_without_an_owner_is_refused() {
+    let client = protocol_client(Engine::default()).await;
+    let ownerless = error(call(&client, on(Call::ReadStream(client::ReadStream::default()))).await);
+    assert_eq!(ownerless.code, client::ErrorCode::InvalidArgument as i32);
+    let keyless = error(
+        call(
+            &client,
+            on(Call::ReadStream(client::ReadStream {
+                owner: Some(client::read_stream::Owner::Actor(client::ActorRef {
+                    actor_name: "chat".into(),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            })),
+        )
+        .await,
+    );
+    assert_eq!(keyless.code, client::ErrorCode::InvalidArgument as i32);
 }

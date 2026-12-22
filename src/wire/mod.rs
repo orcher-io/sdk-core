@@ -14,3 +14,4 @@ pub(crate) mod history;
 pub(crate) mod host;
 pub(crate) mod seal;
 pub(crate) mod status;
+pub(crate) mod stream;

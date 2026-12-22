@@ -140,11 +140,23 @@ impl Tasks {
         let mut rate_limit = RateLimitReport::used(outcome.rate_limit_used_cost);
         let usage = outcome
             .usage
-            .map(|usage| TaskUsage {
-                input_tokens: usage.input_tokens,
-                output_tokens: usage.output_tokens,
-                finish_reason: usage.finish_reason,
-                cost_micro_usd: usage.cost_micro_usd,
+            .map(|usage| {
+                // A language on an older protocol reports its cost in
+                // micro-USD, which is the same cost in USD.
+                #[allow(deprecated)]
+                let (cost_micros, currency) = if usage.cost_micros == 0 && usage.cost_micro_usd > 0
+                {
+                    (usage.cost_micro_usd, "USD".to_string())
+                } else {
+                    (usage.cost_micros, usage.currency)
+                };
+                TaskUsage {
+                    input_tokens: usage.input_tokens,
+                    output_tokens: usage.output_tokens,
+                    finish_reason: usage.finish_reason,
+                    cost_micros,
+                    currency,
+                }
             })
             .unwrap_or_default();
         if result.is_err() {

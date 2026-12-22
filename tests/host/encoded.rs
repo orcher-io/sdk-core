@@ -253,7 +253,8 @@ async fn a_tasks_model_usage_reaches_the_engine() {
         input_tokens: 1_000,
         output_tokens: 250,
         finish_reason: "stop".into(),
-        cost_micro_usd: 4_100,
+        cost_micros: 3_800,
+        currency: "EUR".into(),
         ..Default::default()
     };
 
@@ -300,9 +301,10 @@ async fn a_tasks_model_usage_reaches_the_engine() {
                 sent.input_tokens,
                 sent.output_tokens,
                 sent.finish_reason.as_str(),
-                sent.cost_micro_usd
+                sent.cost_micros,
+                sent.currency.as_str()
             ),
-            (1_000, 250, "stop", 4_100)
+            (1_000, 250, "stop", 3_800, "EUR")
         );
         assert_eq!(
             script.failed[0].usage.as_ref().map(|u| u.output_tokens),
@@ -310,5 +312,47 @@ async fn a_tasks_model_usage_reaches_the_engine() {
         );
         assert!(script.completed[1].usage.is_none());
     }
+    host.shutdown().await;
+}
+
+/// A language on the older protocol reports its cost in micro-USD; it
+/// reaches the engine as the same cost in USD.
+#[tokio::test]
+async fn a_cost_in_micro_usd_reaches_the_engine_in_usd() {
+    use orcher_proto::host::v1::TaskUsage;
+
+    let engine = Engine::default();
+    engine.script().tasks.push_back(task("ask_0", "token-1"));
+    let host = worker(&engine).await;
+    let encoded = host.encoded();
+    let bytes = encoded.next_task().await.expect("a task");
+    let assignment = TaskAssignment::decode(bytes.as_slice()).expect("a TaskAssignment");
+    #[allow(deprecated)]
+    let usage = TaskUsage {
+        cost_micro_usd: 4_100,
+        ..Default::default()
+    };
+    let outcome = TaskOutcome {
+        token: assignment.token,
+        result: Some(task_outcome::Result::Value(Payload {
+            data: b"{}".to_vec(),
+            ..Default::default()
+        })),
+        usage: Some(usage),
+        ..Default::default()
+    };
+    encoded
+        .complete_task(&outcome.encode_to_vec())
+        .await
+        .unwrap();
+    eventually("the outcome reached the engine", || {
+        !engine.script().completed.is_empty()
+    })
+    .await;
+    let sent = engine.script().completed[0]
+        .usage
+        .clone()
+        .expect("the usage");
+    assert_eq!((sent.cost_micros, sent.currency.as_str()), (4_100, "USD"));
     host.shutdown().await;
 }

@@ -21,9 +21,9 @@ use orcher_proto::orcher::v1::{
     query_service_client::QueryServiceClient, update_workflow_response,
     workflow_service_client::WorkflowServiceClient, CancelWorkflowRequest,
     DescribeWorkflowExecutionRequest, GetTaskExecutionsRequest, GetWorkflowResultRequest,
-    GetWorkflowStatusRequest, ListWorkflowsRequest, QueryWorkflowRequest, ResetWorkflowRequest,
-    SearchWorkflowsRequest, SendEventRequest, StartWorkflowRequest, TerminateWorkflowRequest,
-    UpdateWorkflowRequest,
+    GetWorkflowStatusRequest, ListWorkflowsRequest, QueryWorkflowRequest, ReadRunStreamRequest,
+    ResetWorkflowRequest, SearchWorkflowsRequest, SendEventRequest, StartWorkflowRequest,
+    TerminateWorkflowRequest, UpdateWorkflowRequest,
 };
 use tracing::debug;
 
@@ -752,6 +752,54 @@ impl WorkflowClient {
         let mut result = response.into_inner().result;
         open(self.seal.as_ref(), &mut result)?;
         Ok(result)
+    }
+
+    /// Reads a stream a workflow run's tasks write, from `opts.offset`.
+    ///
+    /// `run_id` `None` reads the workflow's latest run. To follow a stream
+    /// live, read again from `next_offset` with a wait until the read comes
+    /// back `closed`; then, when `successor_run_id` is set, go on with that
+    /// run from offset 0.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::WorkflowNotFound`] when no workflow has that id, and
+    /// a codec error when a chunk cannot be opened.
+    pub async fn read_run_stream(
+        &self,
+        workflow_id: impl Into<String>,
+        run_id: Option<String>,
+        opts: crate::client::StreamReadOpts,
+    ) -> Result<crate::client::StreamRead> {
+        use crate::client::stream;
+        let workflow_id: String = workflow_id.into();
+        let request = ReadRunStreamRequest {
+            namespace: self.namespace.clone(),
+            workflow_id: workflow_id.clone(),
+            execution_id: run_id.unwrap_or_default(),
+            stream: opts.stream,
+            offset: opts.offset,
+            max_chunks: opts.max_chunks,
+            wait: crate::wire::stream::wait(opts.wait),
+            ..Default::default()
+        };
+        let mut call = tonic::Request::new(request);
+        call.set_timeout(stream::read_timeout(self.timeout, opts.wait));
+        let read = self
+            .client
+            .clone()
+            .read_run_stream(call)
+            .await
+            .map_err(|s| crate::wire::status::for_workflow(s, &workflow_id))?
+            .into_inner();
+        Ok(crate::client::StreamRead {
+            chunks: crate::wire::stream::chunks(self.seal.as_ref(), read.chunks)?,
+            next_offset: read.next_offset,
+            closed: read.closed,
+            run_id: read.execution_id,
+            successor_run_id: read.successor_execution_id,
+            first_available_offset: 0,
+        })
     }
 
     /// Sends an update to a running workflow and waits for its result.
