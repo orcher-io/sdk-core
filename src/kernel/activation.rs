@@ -458,6 +458,19 @@ fn step_ending(failure_type: &str) -> (End, FailureCode) {
     }
 }
 
+/// How a child that failed ended. The engine records every child that ends
+/// without a result as failed, and says how in the failure's type: a
+/// cancelled, timed out or terminated child ends as such, so each language
+/// raises the same error it does for its own run ending that way.
+fn child_ending(failure_type: &str) -> (End, FailureCode) {
+    match failure_type {
+        "ChildWorkflowCanceled" => (End::Cancelled, FailureCode::Cancelled),
+        "ChildWorkflowTimedOut" => (End::TimedOut, FailureCode::TimedOut),
+        "ChildWorkflowTerminated" => (End::Terminated, FailureCode::Terminated),
+        _ => (End::Failed, FailureCode::Application),
+    }
+}
+
 /// The outcome a journal entry records, if it records one the run observes,
 /// with the step it belongs to as the run recorded it (empty for outcomes of
 /// no step: an event, an update, a cancel request).
@@ -559,16 +572,11 @@ fn resolution_for(entry: &JournalEntry) -> Option<(String, resolution::What)> {
                         false,
                     )
                 });
+            let (end, code) = child_ending(&error_type);
             child_settled(
                 &child.workflow_id,
                 &child.execution_id,
-                ended(
-                    End::Failed,
-                    FailureCode::Application,
-                    message,
-                    error_type,
-                    non_retryable,
-                ),
+                ended(end, code, message, error_type, non_retryable),
             )
         }
         Attributes::ChildWorkflowExecutionCanceled(child) => child_settled(
@@ -886,6 +894,66 @@ mod tests {
             panic!("{outcome:?}");
         };
         assert_eq!(failure.message, "operator stopped it");
+    }
+
+    /// A child the engine records as failed ends as its failure type says:
+    /// cancelled, timed out or terminated, each with its own code; any other
+    /// failure is the child's own.
+    #[test]
+    fn a_failed_childs_failure_type_says_how_it_ended() {
+        use orcher_proto::orcher::v1::{ChildWorkflowExecutionFailedEventAttributes, Failure};
+        let ending = |failure_type: &str| {
+            let journal = vec![
+                started(1_000),
+                entry(
+                    2,
+                    2_000,
+                    EntryType::ChildWorkflowExecutionFailed,
+                    Attributes::ChildWorkflowExecutionFailed(
+                        ChildWorkflowExecutionFailedEventAttributes {
+                            workflow_id: "child_1".into(),
+                            failure: Some(Failure {
+                                message: "it ended".into(),
+                                failure_type: failure_type.into(),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    ),
+                ),
+            ];
+            let activation = resolve(&task(journal), "default");
+            let Some(resolution::What::Child(child)) = &activation.resolutions[1].what else {
+                panic!("{:?}", activation.resolutions[1]);
+            };
+            let outcome = child.outcome.clone().unwrap();
+            let Some(outcome::Result::Failure(failure)) = outcome.result else {
+                panic!("{outcome:?}");
+            };
+            assert_eq!(failure.message, "it ended");
+            assert_eq!(failure.error_type, failure_type);
+            (outcome.end, failure.code)
+        };
+        assert_eq!(
+            ending("ChildWorkflowCanceled"),
+            (End::Cancelled as i32, FailureCode::Cancelled as i32)
+        );
+        assert_eq!(
+            ending("ChildWorkflowTimedOut"),
+            (End::TimedOut as i32, FailureCode::TimedOut as i32)
+        );
+        assert_eq!(
+            ending("ChildWorkflowTerminated"),
+            (End::Terminated as i32, FailureCode::Terminated as i32)
+        );
+        assert_eq!(
+            ending("ChildWorkflowIdInUse"),
+            (End::Failed as i32, FailureCode::Application as i32)
+        );
+        assert_eq!(
+            ending("PaymentDeclined"),
+            (End::Failed as i32, FailureCode::Application as i32)
+        );
     }
 
     /// The engine appends step results after the rest of the journal. A cancel

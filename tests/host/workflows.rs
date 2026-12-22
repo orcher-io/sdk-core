@@ -526,6 +526,56 @@ async fn a_finished_step_reaches_the_engine_before_the_answer() {
     host.shutdown().await;
 }
 
+/// A step result is not sent ahead of an event the same calls send: a step
+/// may send it inside itself, and a run that crashed with the result
+/// recorded and the event not sent would skip the step on replay and never
+/// send the event. The answer carries both.
+#[tokio::test]
+async fn no_step_is_sent_ahead_of_an_event_sent_with_it() {
+    let engine = Engine::default();
+    let host = renewed_worker(&engine, true).await;
+    let run = host.typed().next_activation().await.expect("an activation");
+
+    let send_event = Command {
+        seq: 0,
+        what: Some(command::What::SendEvent(
+            orcher_proto::kernel::v1::SendEvent {
+                workflow_id: "child-1".into(),
+                name: "approve".into(),
+                ..Default::default()
+            },
+        )),
+        ..Default::default()
+    };
+    host.typed()
+        .checkpoint_activation(so_far(
+            &run.activation_id,
+            vec![send_event.clone(), recorded(1, "sent")],
+        ))
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(steps_sent(&engine).is_empty());
+
+    host.typed()
+        .complete_activation(so_far(
+            &run.activation_id,
+            vec![send_event, recorded(1, "sent")],
+        ))
+        .await
+        .unwrap();
+    eventually("the completion", || {
+        !engine.script().workflow_completions.is_empty()
+    })
+    .await;
+    let kinds: Vec<_> = engine.script().workflow_completions[0]
+        .commands
+        .iter()
+        .map(|command| command.command_type)
+        .collect();
+    assert_eq!(kinds.len(), 2, "{kinds:?}");
+    host.shutdown().await;
+}
+
 /// An engine that does not record step results ahead of the answer is sent
 /// none: the calls handed over are taken, and the answer carries them.
 #[tokio::test]
