@@ -96,4 +96,3 @@ resolver = "2"
 [workspace.lints.clippy]
 # See [lints] above: the struct update is there for fields not yet added.
 needless_update = "allow"
-
