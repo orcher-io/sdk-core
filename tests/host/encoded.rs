@@ -399,7 +399,7 @@ async fn a_tasks_stream_chunks_reach_the_engine_numbered() {
         &encoded,
         Writer::TaskToken(token.clone()),
         vec![
-            chunk("tokens", "Hel"),
+            chunk("tokens", "Good"),
             chunk("", "step 1"),
             chunk("tokens", "lo"),
         ],
