@@ -106,3 +106,8 @@ codegen-units = 4
 [workspace.lints.clippy]
 # See [lints] above: the struct update is there for fields not yet added.
 needless_update = "allow"
+
+# Until the actor namespaces are released (orcher-io/protos,
+# orcher/actor-namespaces).
+[patch.crates-io]
+orcher-proto = { git = "https://github.com/orcher-io/protos", branch = "orcher/actor-namespaces" }
