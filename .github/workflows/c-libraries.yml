@@ -37,7 +37,11 @@ jobs:
           - { target: aarch64-unknown-linux-gnu, zig: aarch64-unknown-linux-gnu.2.17, os: ubuntu-latest, lib: liborcher_core.so }
           - { target: x86_64-unknown-linux-musl, zig: x86_64-unknown-linux-musl, os: ubuntu-latest, lib: liborcher_core.so, musl: true }
           - { target: aarch64-unknown-linux-musl, zig: aarch64-unknown-linux-musl, os: ubuntu-latest, lib: liborcher_core.so, musl: true }
-          - { target: x86_64-apple-darwin, os: macos-latest, lib: liborcher_core.dylib }
+          # Built natively on an Intel Mac, so the C smoke test covers it.
+          # macos-15-intel is GitHub's last Intel image (retired around
+          # August 2027): move this back to macos-latest, cross-compiled,
+          # before then.
+          - { target: x86_64-apple-darwin, os: macos-15-intel, lib: liborcher_core.dylib }
           - { target: aarch64-apple-darwin, os: macos-latest, lib: liborcher_core.dylib }
           - { target: x86_64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
           - { target: aarch64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
@@ -74,7 +78,7 @@ jobs:
           fi
           readelf -d "$lib" | grep NEEDED
       - name: Load and call it from C
-        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin'
+        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin'
         shell: bash
         run: |
           dir=target/${{ matrix.target }}/release-c
