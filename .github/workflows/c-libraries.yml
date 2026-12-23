@@ -5,10 +5,13 @@ name: C libraries
 # release, release.yml calls this with the release's tag and each archive
 # and its SHA-256 are attached to that release.
 #
-# A release does not wait on every platform: the libraries that built are
-# attached even when another build is missing. A build GitHub cancels for
-# want of a runner (as happened with arm64 Macs in December 2026) is re-run
-# by c-libraries-retry.yml, and attaches its library once it builds.
+# A release does not wait on every platform: each build attests and
+# attaches its own library as soon as it has built, whatever the other
+# builds are doing. A single attach job after the whole matrix held every
+# library back until the slowest build ended (0.27.2 waited on an arm64
+# Mac). A build GitHub cancels for want of a runner (as happened with arm64
+# Macs in December 2026) is re-run by c-libraries-retry.yml, and attaches
+# its library once it builds.
 #
 # Linux: glibc builds target glibc 2.17 and link libgcc statically
 # (cargo-zigbuild), so they load on old distributions and on images without
@@ -51,10 +54,18 @@ jobs:
           - { target: x86_64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
           - { target: aarch64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
     runs-on: ${{ matrix.os }}
+    # To attest the library and attach it to the release. Only the last two
+    # steps use them, and only on a release: a pull request has no tag, so
+    # it skips them, and checkout keeps no credentials on disk.
+    permissions:
+      contents: write
+      id-token: write # signs the attestation
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --no-self-update --target ${{ matrix.target }}
@@ -120,40 +131,19 @@ jobs:
           name: ${{ steps.package.outputs.name }}
           path: ${{ steps.package.outputs.name }}.tar.gz*
 
-  attach:
-    # Also after a build failed or was cancelled: what built is attached,
-    # and a re-run of the missing build runs this again with it.
-    if: always() && inputs.tag
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write # signs the attestation
-      attestations: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          path: libraries
-          merge-multiple: true
-      # Says that this workflow built each archive, which its SHA-256 beside it
-      # cannot: `gh attestation verify <archive> --repo orcher-io/sdk-core`.
-      - name: Look for libraries
-        id: built
-        run: |
-          if compgen -G "libraries/*.tar.gz" > /dev/null; then echo "any=true" >> "$GITHUB_OUTPUT"; fi
+      # Says that this workflow built the archive, which its SHA-256 beside
+      # it cannot: `gh attestation verify <archive> --repo orcher-io/sdk-core`.
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
-        if: steps.built.outputs.any == 'true'
+        if: inputs.tag
         with:
-          subject-path: libraries/*.tar.gz
-      - name: Upload what built
+          subject-path: ${{ steps.package.outputs.name }}.tar.gz
+      - name: Attach to the release
+        if: inputs.tag
         shell: bash
         run: |
-          shopt -s nullglob
-          files=(libraries/*)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "::warning::no library built; nothing to attach"
-            exit 0
-          fi
-          gh release upload "${{ inputs.tag }}" "${files[@]}" --clobber --repo "${{ github.repository }}"
+          gh release upload "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber --repo "$REPO"
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          NAME: ${{ steps.package.outputs.name }}
+          REPO: ${{ github.repository }}
