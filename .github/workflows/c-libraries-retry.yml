@@ -1,0 +1,58 @@
+name: Retry C libraries
+
+# A release's library builds (c-libraries.yml, called by release.yml) that
+# GitHub cancelled because no runner took them are re-run here, every hour,
+# until they build or the release is three days old. Each re-run attaches
+# its library to the release. Only jobs cancelled for want of a runner are
+# re-run: a build that failed, or one someone cancelled, is left as it is.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: c-libraries-retry
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run library builds that found no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          since=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          runs=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?created=>=$since&status=completed&per_page=50" \
+            --jq '.workflow_runs[].id')
+          for run in $runs; do
+            jobs=$(gh api "repos/$REPO/actions/runs/$run/jobs?filter=latest&per_page=100")
+            not_run=$(jq -r '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id' <<<"$jobs")
+            [ -z "$not_run" ] && continue
+            starved=()
+            for job in $(jq -r '.jobs[] | select((.name | startswith("c-libraries / build")) and .conclusion == "cancelled") | .id' <<<"$jobs"); do
+              if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' \
+                  | grep -q "not acquired by Runner"; then
+                starved+=("$job")
+              fi
+            done
+            [ ${#starved[@]} -eq 0 ] && continue
+            if [ "$(wc -l <<<"$not_run")" -eq ${#starved[@]} ]; then
+              # Nothing else in the run failed: every starved build at once.
+              echo "Re-running the ${#starved[@]} starved builds of release run $run"
+              gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" \
+                || echo "::warning::could not re-run release run $run"
+            else
+              # Something else failed too, and is not re-run here: one starved
+              # build (and the attach after it) now, the next on a later hour.
+              echo "Re-running job ${starved[0]} of release run $run"
+              gh api -X POST "repos/$REPO/actions/jobs/${starved[0]}/rerun" \
+                || echo "::warning::could not re-run job ${starved[0]}"
+            fi
+          done

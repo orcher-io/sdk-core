@@ -33,6 +33,11 @@ pub(crate) fn encode_answer(answer: Result<Answer>) -> Vec<u8> {
     .encode_to_vec()
 }
 
+/// Why a call failed, as an encoded `ClientError`.
+pub(crate) fn encode_error(error: &Error) -> Vec<u8> {
+    client_error(error).encode_to_vec()
+}
+
 /// Why a call failed, with one code for every language.
 fn client_error(error: &Error) -> proto::ClientError {
     // A call that could not be decoded, or that asked for nothing, is the

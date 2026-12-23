@@ -12,7 +12,7 @@ categories = ["asynchronous", "network-programming"]
 
 [dependencies]
 # Protocol definitions
-orcher-proto = "0.34"
+orcher-proto = "0.35"
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }
@@ -85,13 +85,23 @@ workspace = true
 default = []
 test-utils = []
 
-# The benchmark suite is built in this workspace and never published. The
+# The benchmark suite is built in this workspace and never published. The C
+# interface (capi/README.md) ships as prebuilt libraries on each release. The
 # verify suite (verify/README.md) is a crate of its own, published apart:
 # it holds the recorded runs the replay tests read, so they are not part of
 # this crate.
 [workspace]
-members = ["bench", "verify"]
+members = ["bench", "capi", "verify"]
 resolver = "2"
+
+# The C interface's libraries, as released: small, and one panic strategy
+# (unwind) so a panic is caught at the boundary instead of aborting the
+# language's process.
+[profile.release-c]
+inherits = "release"
+strip = true
+lto = "thin"
+codegen-units = 4
 
 [workspace.lints.clippy]
 # See [lints] above: the struct update is there for fields not yet added.

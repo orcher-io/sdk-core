@@ -1,0 +1,135 @@
+name: C libraries
+
+# Builds the C interface (capi/) for every platform a language SDK loads it
+# on. On a pull request that touches it, the builds are checked; on a
+# release, release.yml calls this with the release's tag and each archive
+# and its SHA-256 are attached to that release.
+#
+# A release does not wait on every platform: the libraries that built are
+# attached even when another build is missing. A build GitHub cancels for
+# want of a runner (as happened with arm64 Macs in December 2026) is re-run
+# by c-libraries-retry.yml, and attaches its library once it builds.
+#
+# Linux: glibc builds target glibc 2.17 and link libgcc statically
+# (cargo-zigbuild), so they load on old distributions and on images without
+# libgcc_s (distroless); musl builds are cdylibs, which needs crt-static
+# off. macOS and Windows build on their own runners.
+
+on:
+  pull_request:
+    paths:
+      - "capi/**"
+      - "src/**"
+      - "Cargo.toml"
+      - ".github/workflows/c-libraries.yml"
+  workflow_call:
+    inputs:
+      tag:
+        description: "The release to attach the libraries to"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, zig: x86_64-unknown-linux-gnu.2.17, os: ubuntu-latest, lib: liborcher_core.so }
+          - { target: aarch64-unknown-linux-gnu, zig: aarch64-unknown-linux-gnu.2.17, os: ubuntu-latest, lib: liborcher_core.so }
+          - { target: x86_64-unknown-linux-musl, zig: x86_64-unknown-linux-musl, os: ubuntu-latest, lib: liborcher_core.so, musl: true }
+          - { target: aarch64-unknown-linux-musl, zig: aarch64-unknown-linux-musl, os: ubuntu-latest, lib: liborcher_core.so, musl: true }
+          # Built natively on an Intel Mac, so the C smoke test covers it.
+          # macos-15-intel is GitHub's last Intel image (retired around
+          # August 2027): move this back to macos-latest, cross-compiled,
+          # before then.
+          - { target: x86_64-apple-darwin, os: macos-15-intel, lib: liborcher_core.dylib }
+          - { target: aarch64-apple-darwin, os: macos-15, lib: liborcher_core.dylib }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
+          - { target: aarch64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: c-${{ matrix.target }}
+      - name: Install cargo-zigbuild
+        if: matrix.zig
+        run: |
+          pip install ziglang
+          cargo install --locked cargo-zigbuild
+      - name: Build (Linux)
+        if: matrix.zig
+        env:
+          RUSTFLAGS: ${{ matrix.musl && '-C target-feature=-crt-static' || '-C link-arg=-static-libgcc' }}
+        run: cargo zigbuild -p orcher-core-c --profile release-c --target ${{ matrix.zig }}
+      - name: Build
+        if: ${{ !matrix.zig }}
+        run: cargo build -p orcher-core-c --profile release-c --target ${{ matrix.target }}
+      - name: Check the library needs no libgcc_s
+        if: matrix.zig && !matrix.musl
+        run: |
+          lib=target/${{ matrix.target }}/release-c/${{ matrix.lib }}
+          if readelf -d "$lib" | grep -q libgcc_s; then
+            echo "::error::$lib needs libgcc_s"; exit 1
+          fi
+          readelf -d "$lib" | grep NEEDED
+      - name: Load and call it from C
+        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin'
+        shell: bash
+        run: |
+          dir=target/${{ matrix.target }}/release-c
+          cc -Wall -Werror -I capi/include capi/tests/smoke.c -L "$dir" -lorcher_core -o smoke
+          LD_LIBRARY_PATH="$dir" DYLD_LIBRARY_PATH="$dir" ./smoke
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          name=orcher_core-${{ matrix.target }}
+          mkdir "$name"
+          cp target/${{ matrix.target }}/release-c/${{ matrix.lib }} capi/include/orcher_core.h LICENSE "$name"/
+          tar czf "$name.tar.gz" "$name"
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          else
+            shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.name }}.tar.gz*
+
+  attach:
+    # Also after a build failed or was cancelled: what built is attached,
+    # and a re-run of the missing build runs this again with it.
+    if: always() && inputs.tag
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: libraries
+          merge-multiple: true
+      - name: Upload what built
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(libraries/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::warning::no library built; nothing to attach"
+            exit 0
+          fi
+          gh release upload "${{ inputs.tag }}" "${files[@]}" --clobber --repo "${{ github.repository }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
