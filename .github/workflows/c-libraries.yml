@@ -42,7 +42,7 @@ jobs:
           # August 2027): move this back to macos-latest, cross-compiled,
           # before then.
           - { target: x86_64-apple-darwin, os: macos-15-intel, lib: liborcher_core.dylib }
-          - { target: aarch64-apple-darwin, os: macos-latest, lib: liborcher_core.dylib }
+          - { target: aarch64-apple-darwin, os: macos-15, lib: liborcher_core.dylib }
           - { target: x86_64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
           - { target: aarch64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
     runs-on: ${{ matrix.os }}
