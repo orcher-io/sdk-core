@@ -22,6 +22,8 @@ use crate::worker::session::Connect;
 pub(crate) type Activation = proto::PollWorkflowExecutionResponse;
 /// A task pushed: as a task poll answers.
 pub(crate) type Task = proto::PollTaskExecutionResponse;
+/// An actor operation pushed: as an actor poll carries each.
+pub(crate) type Operation = proto::ActorOperation;
 /// The poll the workflow driver would make: what it says of itself.
 pub(crate) type WorkflowPoll = proto::PollWorkflowExecutionRequest;
 /// The poll the task driver would make.
@@ -40,6 +42,7 @@ const ACCEPT_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) enum Kind {
     Activation,
     Task,
+    ActorOperation,
 }
 
 /// What the worker sends on an open stream.
@@ -67,6 +70,17 @@ pub(crate) enum Outbound {
     Drain {
         reason: String,
     },
+    /// Hands back a task pushed and not run, without spending its attempt.
+    ReleaseTask {
+        task_token: Vec<u8>,
+        reason: String,
+    },
+    /// Hands back an actor operation pushed and not run.
+    ReleaseActorOperation {
+        operation_id: String,
+        execution_id: String,
+        reason: String,
+    },
     /// A message the engine answers with a reply carrying `request_id`.
     Request {
         request_id: u64,
@@ -89,12 +103,54 @@ pub(crate) trait OnSession {
     fn answer(answer: session_reply::Answer) -> Option<Self::Answer>;
 }
 
+/// What a report leaves to the session to fill in: an actor's service id,
+/// which on a session is the session's own and is refused if it is
+/// anything else.
+trait FilledIn {
+    fn fill_in(&mut self) {}
+}
+
+impl FilledIn for proto::CompleteActorOperationRequest {
+    fn fill_in(&mut self) {
+        self.service_id.clear();
+    }
+}
+
+impl FilledIn for proto::AppendRunStreamRequest {
+    fn fill_in(&mut self) {
+        if let Some(actor) = &mut self.actor {
+            actor.service_id.clear();
+        }
+    }
+}
+
+macro_rules! nothing_filled_in {
+    ($($request:ident,)*) => {$(impl FilledIn for proto::$request {})*};
+}
+
+nothing_filled_in! {
+    CompleteWorkflowExecutionRequest,
+    FailWorkflowExecutionRequest,
+    ReleaseWorkflowExecutionRequest,
+    CheckpointWorkflowExecutionRequest,
+    RecordReplayVerdictRequest,
+    CompleteTaskExecutionRequest,
+    FailTaskExecutionRequest,
+    CancelTaskExecutionRequest,
+    RecordTaskHeartbeatsRequest,
+    GetStateRequest,
+    SetStateRequest,
+    DeleteStateRequest,
+    ListStateKeysRequest,
+}
+
 macro_rules! on_session {
     ($($request:ident => $answer:ident as $variant:ident,)*) => {$(
         impl OnSession for proto::$request {
             type Answer = proto::$answer;
             const NAME: &'static str = stringify!($variant);
-            fn message(self) -> worker_message::Message {
+            fn message(mut self) -> worker_message::Message {
+                self.fill_in();
                 worker_message::Message::$variant(self)
             }
             fn answer(answer: session_reply::Answer) -> Option<Self::Answer> {
@@ -119,6 +175,10 @@ on_session! {
     RecordTaskHeartbeatsRequest => RecordTaskHeartbeatsResponse as TaskHeartbeats,
     AppendRunStreamRequest => AppendRunStreamResponse as AppendStream,
     CompleteActorOperationRequest => CompleteActorOperationResponse as CompleteActorOperation,
+    GetStateRequest => GetStateResponse as GetState,
+    SetStateRequest => SetStateResponse as SetState,
+    DeleteStateRequest => DeleteStateResponse as DeleteState,
+    ListStateKeysRequest => ListStateKeysResponse as ListStateKeys,
 }
 
 impl Outbound {
@@ -137,6 +197,7 @@ impl Outbound {
                     kind: match kind {
                         Kind::Activation => proto::WorkKind::WorkflowActivation,
                         Kind::Task => proto::WorkKind::Task,
+                        Kind::ActorOperation => proto::WorkKind::ActorOperation,
                     } as i32,
                     task_queue,
                     grant,
@@ -170,6 +231,23 @@ impl Outbound {
                 reason,
                 ..Default::default()
             }),
+            Outbound::ReleaseActorOperation {
+                operation_id,
+                execution_id,
+                reason,
+            } => Message::ReleaseActorOperation(proto::ReleaseActorOperation {
+                operation_id,
+                execution_id,
+                reason,
+                ..Default::default()
+            }),
+            Outbound::ReleaseTask { task_token, reason } => {
+                Message::ReleaseTask(proto::ReleaseTask {
+                    task_token,
+                    reason,
+                    ..Default::default()
+                })
+            }
             Outbound::Request {
                 request_id,
                 message,
@@ -195,9 +273,8 @@ impl Outbound {
 pub(crate) enum Inbound {
     Activation(Box<Activation>),
     Task(Box<Task>),
-    /// An actor operation, by its id: never asked for, since actor
-    /// operations are polled.
-    ActorOperation(String),
+    /// An actor operation, against the session's actor credit.
+    ActorOperation(Box<Operation>),
     /// The engine is shutting down or moving the session.
     Drain,
     /// The answer to a message that asked for one.
@@ -224,7 +301,7 @@ impl Inbound {
             Some(Message::Activation(activation)) => Inbound::Activation(Box::new(activation)),
             Some(Message::Task(task)) => Inbound::Task(Box::new(task)),
             Some(Message::ActorOperation(operation)) => {
-                Inbound::ActorOperation(operation.operation_id)
+                Inbound::ActorOperation(Box::new(operation))
             }
             Some(Message::Drain(_)) => Inbound::Drain,
             Some(Message::Reply(reply)) => Inbound::Reply(Reply(Box::new(reply))),
@@ -333,6 +410,45 @@ pub(crate) fn workflow_queue(poll: &WorkflowPoll) -> &str {
     &poll.task_queue
 }
 
+/// The hand-back of an actor operation pushed and not run.
+pub(crate) fn release_actor_operation(operation: &Operation, reason: &str) -> Outbound {
+    Outbound::ReleaseActorOperation {
+        operation_id: operation.operation_id.clone(),
+        execution_id: operation.execution_id.clone(),
+        reason: reason.to_string(),
+    }
+}
+
+/// `hello`, registering the actor `handlers` too: on the session they are
+/// registered by the hello, not by `RegisterHandlers`.
+pub(crate) fn with_actor_handlers(
+    mut hello: Hello,
+    handlers: &[crate::worker::host::ActorHandler],
+) -> Hello {
+    hello.actor_handlers = handlers
+        .iter()
+        .map(|handler| proto::ActorHandler {
+            actor_name: handler.actor_name.clone(),
+            operation: handler.operation.clone(),
+            mode: if handler.shared {
+                proto::OperationMode::Shared
+            } else {
+                proto::OperationMode::Exclusive
+            } as i32,
+            ..Default::default()
+        })
+        .collect();
+    hello
+}
+
+/// The hand-back of a task pushed and not run.
+pub(crate) fn release_task(task: &Task, reason: &str) -> Outbound {
+    Outbound::ReleaseTask {
+        task_token: task.task_token.clone(),
+        reason: reason.to_string(),
+    }
+}
+
 /// The task queue a driver's poll names.
 pub(crate) fn task_queue(poll: &TaskPoll) -> &str {
     &poll.task_queue
@@ -343,6 +459,9 @@ pub(crate) struct Opened {
     pub(crate) out: mpsc::UnboundedSender<Outbound>,
     pub(crate) inbound: Incoming,
     pub(crate) session_id: String,
+    /// Whether the hello resumed an earlier session, whose claims this one
+    /// now holds.
+    pub(crate) resumed: bool,
     /// How often the engine wants to hear from an idle worker, if it says.
     pub(crate) keepalive: Option<Duration>,
 }
@@ -426,6 +545,7 @@ pub(crate) async fn open(connect: &Connect, hello: &Hello) -> Result<Opened, Ref
             out,
             inbound: Incoming(inbound),
             session_id: accepted.session_id,
+            resumed: accepted.resumed,
             keepalive: accepted
                 .keepalive_interval
                 .and_then(|interval| Duration::try_from(interval).ok())

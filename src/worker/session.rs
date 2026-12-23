@@ -1,8 +1,8 @@
 //! The worker stream: one `WorkerSession.Open` stream per worker process,
 //! on which the engine pushes work against the credits the worker grants.
 //!
-//! A host on [`Transport::Stream`] opens one session for its workflow and
-//! task drivers. Each driver's first poller then takes its work from the
+//! A host on [`Transport::Stream`] opens one session for its workflow, task
+//! and actor drivers. Each driver's first poller then takes its work from the
 //! session instead of polling: it grants the engine as many credits as it
 //! holds from the driver's budget, and the engine pushes no more items than
 //! that. The credits a poller holds and the credit the engine has are kept
@@ -17,8 +17,12 @@
 //! is retried the same way whichever way it went: one whose stream ends
 //! before it is answered is sent again, as the unary call when no stream is
 //! open. A message the engine does not serve is answered `UNIMPLEMENTED`,
-//! and goes as the unary call for the rest of that stream. Actor operations
-//! are still polled.
+//! and goes as the unary call for the rest of that stream.
+//!
+//! The session's hello registers the worker's actor handlers, under the
+//! session's own id: while it serves, the actor driver makes no
+//! `RegisterHandlers`, heartbeat or `DeregisterHandlers` calls, and its
+//! completions and state calls go on the session too.
 //!
 //! The engine also says on the session when a running task is to be
 //! cancelled, as soon as the cancellation is recorded rather than on the
@@ -28,10 +32,12 @@
 //! The worker falls back to polling for the life of the process when the
 //! engine does not serve sessions (`UNIMPLEMENTED`), or when the stream
 //! keeps failing: [`FAILURES_BEFORE_POLLING`] opens in a row that fail, or
-//! end within [`SHORT_LIVED`]. A stream that ends otherwise is opened again
-//! as a new session; the engine releases what the old one held after its
-//! resume window, and items pushed on the old one that have not been taken
-//! yet are dropped, since their claims go with it.
+//! end within [`SHORT_LIVED`]. A stream that ends otherwise is opened again,
+//! naming the session it had: within the engine's resume window the claims
+//! of that session move to the new one, and what it pushed is still handed
+//! out. Past the window the engine has released them, and the items pushed
+//! on the old stream that were not yet taken are dropped. Either way the
+//! credit the old stream was granted went with it, and is granted afresh.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -42,8 +48,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::observability::WireMetrics;
 use crate::transport::TlsConfig;
 use crate::wire::session::{
-    self as wire, Activation, Hello, Inbound, Kind, OnSession, Opened, Outbound, Refused, Reply,
-    Task, TaskPoll, WorkflowPoll,
+    self as wire, Activation, Hello, Inbound, Kind, OnSession, Opened, Operation, Outbound,
+    Refused, Reply, Task, TaskPoll, WorkflowPoll,
 };
 use crate::worker::governor::Credit;
 use crate::worker::metrics::WorkerMetrics;
@@ -91,6 +97,9 @@ pub(crate) struct Link {
     pub(crate) generation: u64,
     /// Whether a stream is open now.
     pub(crate) up: bool,
+    /// Counts the sessions: a stream that resumed the one before keeps its
+    /// number, and what was pushed on that one is still the worker's.
+    pub(crate) lineage: u64,
 }
 
 /// Items of one kind, pushed by the engine, with the stream they came on.
@@ -160,6 +169,7 @@ pub(crate) struct Session {
     stopping: watch::Sender<bool>,
     activations: Route<Activation>,
     tasks: Route<Task>,
+    operations: Route<Operation>,
     declared: Mutex<Declared>,
     calls: Mutex<Calls>,
     cancel_task: Mutex<Option<CancelTask>>,
@@ -185,6 +195,7 @@ impl Session {
             stopping: watch::Sender::new(false),
             activations: Route::new(),
             tasks: Route::new(),
+            operations: Route::new(),
             declared: Mutex::new(Declared::default()),
             calls: Mutex::new(Calls::default()),
             cancel_task: Mutex::new(None),
@@ -336,13 +347,34 @@ impl Session {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .tasks = Some(request.clone());
-        Some(StreamSource::new(
+        let mut source = StreamSource::new(
             Arc::clone(self),
             Kind::Task,
             wire::task_queue(request).to_string(),
             inbox,
             shutdown,
-        ))
+        );
+        source.hand_back = Some(|task| wire::release_task(task, "worker shutting down"));
+        Some(source)
+    }
+
+    /// The source the actor driver's first poller takes operations from;
+    /// `None` if taken already. The hello registers the actor handlers.
+    pub(crate) fn actor_operations(
+        self: &Arc<Self>,
+        shutdown: watch::Receiver<bool>,
+    ) -> Option<StreamSource<Operation>> {
+        let inbox = self.operations.take()?;
+        let mut source = StreamSource::new(
+            Arc::clone(self),
+            Kind::ActorOperation,
+            String::new(),
+            inbox,
+            shutdown,
+        );
+        source.hand_back =
+            Some(|operation| wire::release_actor_operation(operation, "worker shutting down"));
+        Some(source)
     }
 
     /// The hello for `base` (who the worker is and what it runs), with what
@@ -395,10 +427,16 @@ impl Session {
     ) {
         let mut stopping = self.stopping.subscribe();
         let mut failures = 0u32;
+        // The session to resume, once one has been open.
+        let mut previous: Option<String> = None;
         loop {
             if *stopping.borrow() {
                 return;
             }
+            let hello = Hello {
+                resume_session_id: previous.clone().unwrap_or_default(),
+                ..hello.clone()
+            };
             let opened = tokio::select! {
                 opened = wire::open(&connect, &hello) => opened,
                 _ = stopping.wait_for(|stop| *stop) => return,
@@ -408,21 +446,43 @@ impl Session {
                     out,
                     inbound,
                     session_id,
+                    resumed,
                     keepalive,
                 }) => {
-                    let generation = self.link.borrow().generation + 1;
+                    let before = *self.link.borrow();
+                    let generation = before.generation + 1;
+                    let resumed = resumed && previous.is_some();
+                    let lineage = if resumed {
+                        before.lineage
+                    } else {
+                        before.lineage + 1
+                    };
                     *self.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
                     self.link.send_replace(Link {
                         generation,
                         up: true,
+                        lineage,
                     });
-                    tracing::info!(
-                        %session_id,
-                        "Worker session open: the engine pushes work on it"
-                    );
+                    if resumed {
+                        tracing::info!(
+                            %session_id,
+                            "Worker session resumed: the work it held carries on"
+                        );
+                    } else {
+                        if previous.is_some() {
+                            tracing::info!(
+                                "The earlier worker session could not be resumed; \
+                                 the work it was pushed and not yet taken is dropped"
+                            );
+                        }
+                        tracing::info!(
+                            %session_id,
+                            "Worker session open: the engine pushes work on it"
+                        );
+                    }
+                    previous = Some(session_id);
                     let opened_at = Instant::now();
-                    self.serve(inbound, keepalive, generation, load.as_ref())
-                        .await;
+                    self.serve(inbound, keepalive, lineage, load.as_ref()).await;
                     self.ended();
                     if *stopping.borrow() {
                         return;
@@ -467,7 +527,7 @@ impl Session {
         &self,
         mut inbound: wire::Incoming,
         keepalive: Option<Duration>,
-        generation: u64,
+        lineage: u64,
         load: Option<&(Arc<WorkerMetrics>, Duration)>,
     ) {
         let keepalive = keepalive.unwrap_or(DEFAULT_KEEPALIVE);
@@ -479,7 +539,7 @@ impl Session {
             tokio::select! {
                 message = inbound.next() => match message {
                     Ok(Some(message)) => {
-                        if !self.route(message, generation) {
+                        if !self.route(message, lineage) {
                             return;
                         }
                     }
@@ -506,20 +566,16 @@ impl Session {
     }
 
     /// Hand `message` to whoever takes it. False when the stream is to end.
-    fn route(&self, message: Inbound, generation: u64) -> bool {
+    fn route(&self, message: Inbound, lineage: u64) -> bool {
         match message {
             Inbound::Activation(activation) => {
-                let _ = self.activations.sender.send((generation, *activation));
+                let _ = self.activations.sender.send((lineage, *activation));
             }
             Inbound::Task(task) => {
-                let _ = self.tasks.sender.send((generation, *task));
+                let _ = self.tasks.sender.send((lineage, *task));
             }
-            Inbound::ActorOperation(operation_id) => {
-                // Never granted credit for: actor operations are polled.
-                tracing::warn!(
-                    %operation_id,
-                    "The engine pushed an actor operation this worker did not ask for"
-                );
+            Inbound::ActorOperation(operation) => {
+                let _ = self.operations.sender.send((lineage, *operation));
             }
             Inbound::Reply(reply) => {
                 let waiting = self
@@ -543,8 +599,8 @@ impl Session {
                 }
             }
             Inbound::CancelActorOperation(operation_id) => {
-                // Actor operations are polled: a cancelled one is stopped
-                // the way a polled one is.
+                // Not yet sent by the engine; a cancelled operation is
+                // stopped as a polled one is.
                 tracing::debug!(
                     %operation_id,
                     "The engine asked on the worker session to cancel an actor operation"
@@ -610,6 +666,11 @@ pub(crate) struct StreamSource<T> {
     generation: u64,
     /// What the engine was last told to restrict pushes to on that stream.
     told: Scope,
+    /// Whether the engine has been told the runs held on that stream.
+    told_held: bool,
+    /// How an item pushed and never taken is handed back when the source
+    /// goes, if it can be.
+    hand_back: Option<fn(&T) -> Outbound>,
 }
 
 impl<T> std::fmt::Debug for StreamSource<T> {
@@ -643,6 +704,8 @@ impl<T> StreamSource<T> {
             granted: 0,
             generation: 0,
             told: Scope::default(),
+            told_held: false,
+            hand_back: None,
         }
     }
 
@@ -664,17 +727,29 @@ impl<T> StreamSource<T> {
     ) -> Vec<(T, Option<Credit>)> {
         self.stash.extend(in_hand);
         let link = *self.link.borrow_and_update();
+        let mut pushed = Vec::new();
         if link.generation != self.generation {
             // A new stream: the engine has no credit from this source on it.
+            // What the stream before pushed is all here by now; what a
+            // resumed session still owns is taken before granting afresh,
+            // so its credits are not granted a second time.
             self.generation = link.generation;
             self.granted = 0;
             self.told = Scope::default();
+            self.told_held = false;
+            while let Ok((lineage, item)) = self.inbox.try_recv() {
+                if lineage == link.lineage {
+                    pushed.push((item, self.stash.pop()));
+                } else {
+                    dropped(&self.task_queue);
+                }
+            }
         }
         if link.up {
             self.tell(scope);
         }
-        if *self.shutdown.borrow() {
-            return Vec::new();
+        if !pushed.is_empty() || *self.shutdown.borrow() {
+            return pushed;
         }
 
         let first = tokio::select! {
@@ -684,19 +759,13 @@ impl<T> StreamSource<T> {
             _ = self.link.changed() => None,
             _ = self.shutdown.changed() => None,
         };
-        let mut pushed = Vec::new();
-        for (generation, item) in first
+        let lineage = self.link.borrow().lineage;
+        for (pushed_on, item) in first
             .into_iter()
             .chain(std::iter::from_fn(|| self.inbox.try_recv().ok()))
         {
-            if generation != self.generation {
-                // Pushed on a stream that has since ended: its claim went
-                // with that stream, and the engine gives the item to
-                // whoever has credit once the claim is released.
-                tracing::debug!(
-                    task_queue = %self.task_queue,
-                    "Dropping an item pushed on a worker session that ended"
-                );
+            if pushed_on != lineage {
+                dropped(&self.task_queue);
                 continue;
             }
             self.granted = self.granted.saturating_sub(1);
@@ -713,7 +782,10 @@ impl<T> StreamSource<T> {
         } else {
             Scope::default()
         };
-        if scope.runs != self.told.runs {
+        // Once on each stream, so a resumed session's runs are restated
+        // whole, and whenever they change.
+        let held_changed = !self.told_held || scope.runs != self.told.runs;
+        if self.kind == Kind::Activation && held_changed {
             let held = Outbound::Held {
                 runs: scope.runs.clone(),
             };
@@ -721,6 +793,7 @@ impl<T> StreamSource<T> {
                 return;
             }
             self.told.runs = scope.runs.clone();
+            self.told_held = true;
         }
         let holding = u32::try_from(self.stash.len()).unwrap_or(u32::MAX);
         let grant = holding.saturating_sub(self.granted);
@@ -749,12 +822,36 @@ impl<T> StreamSource<T> {
     }
 }
 
+/// An item pushed on a session that was not resumed: its claim went with
+/// that session, and the engine gives the item to whoever has credit once
+/// the claim is released.
+fn dropped(task_queue: &str) {
+    tracing::debug!(
+        %task_queue,
+        "Dropping an item pushed on a worker session that ended"
+    );
+}
+
 impl<T> Drop for StreamSource<T> {
-    /// Take back the credit not used, so the engine pushes nothing more
-    /// for the credits this source gives back to the budget as it goes.
+    /// Hand back what was pushed and never taken, and take back the credit
+    /// not used, so the engine pushes nothing more for the credits this
+    /// source gives back to the budget as it goes.
     fn drop(&mut self) {
         let link = *self.link.borrow();
-        if self.granted == 0 || !link.up || link.generation != self.generation {
+        if !link.up || link.generation != self.generation {
+            return;
+        }
+        while let Ok((lineage, item)) = self.inbox.try_recv() {
+            // Its credit is used, not still granted.
+            self.granted = self.granted.saturating_sub(1);
+            if lineage != link.lineage {
+                continue;
+            }
+            if let Some(hand_back) = self.hand_back {
+                self.session.send(hand_back(&item));
+            }
+        }
+        if self.granted == 0 {
             return;
         }
         self.session.send(Outbound::Credit {

@@ -292,3 +292,153 @@ async fn heartbeats_and_cancellations_go_on_the_session() {
     assert_eq!(engine.script().heartbeats.len(), 1);
     host.shutdown().await;
 }
+
+/// A stream the engine moves is opened again naming the session it had, so
+/// the engine can hand that session's claims to the new one.
+#[tokio::test]
+async fn a_moved_session_is_resumed() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.serves_sessions = true;
+        script.resumes_sessions = true;
+        script.session_moves = 1;
+    }
+    let host = stream_worker(&engine).await;
+    eventually("the second hello", || engine.script().hellos.len() >= 2).await;
+    {
+        let script = engine.script();
+        assert_eq!(script.hellos[0].resume_session_id, "");
+        assert_eq!(script.hellos[1].resume_session_id, "session-1");
+    }
+    // Work pushed on the resumed stream still reaches the language.
+    engine
+        .script()
+        .pushed_tasks
+        .push_back(task("charge_0", "token-1"));
+    let assignment = host.typed().next_task().await.expect("a task");
+    assert_eq!(assignment.token, b"token-1");
+    host.shutdown().await;
+}
+
+/// On the session, the hello registers the actor handlers, operations are
+/// pushed against the actor credit, and their completions and state calls
+/// go on the session, leaving the service id to it.
+#[tokio::test]
+async fn actor_operations_go_on_the_session() {
+    use orcher_proto::host::v1::{actor_result, ActorResult};
+    use orcher_proto::orcher::v1::ActorOperation;
+    use orcher_sdk_core::{ActorHandler, StateScope};
+
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.serves_sessions = true;
+        script.pushed_operations.push_back(ActorOperation {
+            operation_id: "op-1".into(),
+            execution_id: "op-1-exec".into(),
+            actor_name: "Cart".into(),
+            key: "user-7".into(),
+            operation: "add_item".into(),
+            payload: br#"{"sku":"A1"}"#.to_vec(),
+            ..Default::default()
+        });
+    }
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_namespace("shop")
+            .with_transport(Transport::Stream),
+        Registrations::default().with_actor_handlers([ActorHandler::exclusive("Cart", "add_item")]),
+    )
+    .await
+    .unwrap();
+
+    let operation = host
+        .typed()
+        .next_actor_operation()
+        .await
+        .expect("an operation");
+    assert_eq!(operation.operation_id, "op-1");
+    {
+        let script = engine.script();
+        let handlers = &script.hellos[0].actor_handlers;
+        assert_eq!(handlers.len(), 1);
+        assert_eq!(handlers[0].actor_name, "Cart");
+        assert!(script.handler_registrations.is_empty());
+        assert!(script
+            .session_credits
+            .iter()
+            .any(|credit| credit.kind == WorkKind::ActorOperation as i32 && credit.grant > 0));
+    }
+
+    let scope = StateScope::new("Cart", "user-7", "op-1-exec").with_operation_id("op-1");
+    host.set_actor_state(&scope, "items", b"[1]".to_vec(), None)
+        .await
+        .unwrap();
+    let stored = host
+        .get_actor_state(&scope, "items")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.value, b"[1]");
+
+    host.typed()
+        .complete_actor_operation(ActorResult {
+            operation_id: "op-1".into(),
+            execution_id: "op-1-exec".into(),
+            result: Some(actor_result::Result::Value(Payload {
+                data: b"42".to_vec(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    eventually("the completion", || {
+        !engine.script().actor_completions.is_empty()
+    })
+    .await;
+    assert_eq!(
+        engine.script().session_reports,
+        ["SetState", "GetState", "CompleteActorOperation"]
+    );
+    host.shutdown().await;
+    assert!(engine.script().deregistrations.is_empty());
+}
+
+/// Of an engine that serves no sessions, the actor handlers are registered
+/// as a polling worker registers them, and operations are polled.
+#[tokio::test]
+async fn actor_handlers_are_registered_where_no_session_is_served() {
+    use orcher_proto::orcher::v1::ActorOperation;
+    use orcher_sdk_core::ActorHandler;
+
+    let engine = Engine::default();
+    engine.script().actor_operations = vec![ActorOperation {
+        operation_id: "op-1".into(),
+        execution_id: "op-1-exec".into(),
+        actor_name: "Cart".into(),
+        key: "user-7".into(),
+        operation: "add_item".into(),
+        ..Default::default()
+    }];
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_transport(Transport::Stream),
+        Registrations::default().with_actor_handlers([ActorHandler::exclusive("Cart", "add_item")]),
+    )
+    .await
+    .unwrap();
+    let operation = host
+        .typed()
+        .next_actor_operation()
+        .await
+        .expect("an operation");
+    assert_eq!(operation.operation_id, "op-1");
+    assert_eq!(engine.script().handler_registrations.len(), 1);
+    host.shutdown().await;
+}
