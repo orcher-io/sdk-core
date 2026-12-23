@@ -2,7 +2,7 @@
 name = "orcher-core-c"
 # Released with sdk-core, under its tag; the interface has its own version,
 # ABI_VERSION.
-version = "0.28.0"
+version = "0.28.1"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["ORCHER Contributors"]

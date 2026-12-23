@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.1](https://github.com/orcher-io/sdk-core/compare/v0.28.0...v0.28.1) (2026-12-23)
+
+
+### Features
+
+* **worker:** resume the worker session, hand back unstarted work and serve actors on it ([#265](https://github.com/orcher-io/sdk-core/issues/265)) ([7b8fe80](https://github.com/orcher-io/sdk-core/commit/7b8fe8039e18a048e52b1637efdc09d0b54a233f))
+
 ## [0.28.0](https://github.com/orcher-io/sdk-core/compare/v0.27.2...v0.28.0) (2026-12-23)
 
 
