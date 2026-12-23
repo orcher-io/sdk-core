@@ -2460,6 +2460,9 @@ pub struct ActorOperationPoller {
 
     /// End of the current cool-off, if any.
     cooloff_until: Option<std::time::Instant>,
+
+    /// The registration each poll is made under, shared with the driver.
+    registration: Option<crate::worker::drivers::actor::RegistrationHandle>,
 }
 
 impl ActorOperationPoller {
@@ -2524,7 +2527,24 @@ impl ActorOperationPoller {
             consecutive_idle_polls: 0,
             consecutive_timeouts: 0,
             cooloff_until: None,
+            registration: None,
         })
+    }
+
+    /// Poll for the operations of namespace `namespace` only.
+    pub(crate) fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
+        self.poll_request_template.namespace = namespace.into();
+        self
+    }
+
+    /// Make each poll under the registration `registration` names when it is
+    /// sent: the actor service ends a poll made under one that has ended.
+    pub(crate) fn with_registration(
+        mut self,
+        registration: crate::worker::drivers::actor::RegistrationHandle,
+    ) -> Self {
+        self.registration = Some(registration);
+        self
     }
 
     /// Polls for actor operations until shutdown.
@@ -2799,6 +2819,9 @@ impl ActorOperationPoller {
 
         let mut request_body = self.poll_request_template.clone();
         request_body.max_operations = max_operations.max(1);
+        if let Some(registration) = &self.registration {
+            request_body.registration_id = registration.get().unwrap_or_default();
+        }
 
         let grpc_deadline = Duration::from_millis(self.config.poll_timeout_ms + 10_000);
         let mut request = tonic::Request::new(request_body);

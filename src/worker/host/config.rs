@@ -280,6 +280,11 @@ impl HostConfig {
     }
 
     /// Uses `identity` instead of the generated one.
+    ///
+    /// Give workers of different namespaces different identities: the actor
+    /// service keeps one registration per identity, so a worker registering
+    /// its actors under an identity another namespace's worker uses moves
+    /// that registration to its own namespace.
     pub fn with_identity(mut self, identity: impl Into<String>) -> Self {
         let identity = identity.into();
         if !identity.trim().is_empty() {

@@ -472,3 +472,169 @@ async fn an_exclusive_operation_writes_to_its_actors_streams() {
     assert_eq!(engine.script().append_calls.len(), 1);
     host.shutdown().await;
 }
+
+/// Answers every actor operation the host hands over, until pulls end.
+fn answer_every_operation(host: &Host) -> tokio::task::JoinHandle<()> {
+    let language = host.clone();
+    tokio::spawn(async move {
+        while let Some(operation) = language.typed().next_actor_operation().await {
+            let _ = language
+                .typed()
+                .complete_actor_operation(ActorResult {
+                    operation_id: operation.operation_id,
+                    execution_id: operation.execution_id,
+                    result: Some(actor_result::Result::Value(Payload {
+                        data: b"done".to_vec(),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })
+                .await;
+        }
+    })
+}
+
+/// Every actor poll names the registration it is made under, and a worker
+/// that stops ends that registration, so the actor service hands it nothing
+/// more.
+#[tokio::test]
+async fn a_stopping_worker_ends_its_actor_registration() {
+    let engine = Engine::default();
+    engine.script().ends_actor_registrations = true;
+    let host = actor_worker(&engine).await;
+    eventually("an actor poll", || {
+        !engine.script().actor_poll_registrations.is_empty()
+    })
+    .await;
+
+    tokio::time::timeout(Duration::from_secs(15), host.shutdown())
+        .await
+        .expect("shutdown in time");
+    let script = engine.script();
+    assert!(
+        script
+            .actor_poll_registrations
+            .iter()
+            .all(|named| named == "reg-1"),
+        "{:?}",
+        script.actor_poll_registrations
+    );
+    assert_eq!(script.handler_deregistrations.len(), 1);
+    assert_eq!(script.handler_deregistrations[0].registration_id, "reg-1");
+    assert!(!script.handler_deregistrations[0].service_id.is_empty());
+}
+
+/// An operation that a poll open at shutdown brings, claimed just as the
+/// registration ended, still reaches the language and is answered, rather
+/// than being dropped with the driver and left to the engine's timeout.
+#[tokio::test]
+async fn an_operation_brought_by_a_poll_open_at_shutdown_is_answered() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.ends_actor_registrations = true;
+        script.operations_at_deregistration = vec![operation("op-late", OperationMode::Exclusive)];
+    }
+    let host = actor_worker(&engine).await;
+    let language = answer_every_operation(&host);
+    eventually("an actor poll", || {
+        !engine.script().actor_poll_registrations.is_empty()
+    })
+    .await;
+
+    tokio::time::timeout(Duration::from_secs(15), host.shutdown())
+        .await
+        .expect("shutdown in time");
+    let completions = engine.script().actor_completions.clone();
+    assert_eq!(
+        completions
+            .iter()
+            .map(|done| done.operation_id.as_str())
+            .collect::<Vec<_>>(),
+        ["op-late"],
+        "the operation the open poll brought was not answered"
+    );
+    language.abort();
+}
+
+/// Against an engine that cannot end a registration, a stopping worker
+/// stops as before.
+#[tokio::test]
+async fn a_worker_stops_against_an_engine_that_cannot_end_registrations() {
+    let engine = Engine::default();
+    let host = actor_worker(&engine).await;
+    eventually("an actor poll", || {
+        !engine.script().actor_poll_registrations.is_empty()
+    })
+    .await;
+    tokio::time::timeout(Duration::from_secs(15), host.shutdown())
+        .await
+        .expect("shutdown in time");
+    assert!(engine.script().handler_deregistrations.is_empty());
+}
+
+/// Actors belong to a namespace: every call the worker makes to the actor
+/// service names the worker's, so it registers, is handed operations and
+/// keeps state in that namespace only.
+#[tokio::test]
+async fn every_actor_call_names_the_workers_namespace() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.ends_actor_registrations = true;
+        script.actor_operations = vec![operation("op-1", OperationMode::Exclusive)];
+    }
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_heartbeat_interval(Duration::from_millis(100))
+            .with_namespace("shop"),
+        handlers(),
+    )
+    .await
+    .unwrap();
+    let scope = StateScope::new("Cart", "user-7", "op-1-exec").with_operation_id("op-1");
+
+    host.typed().next_actor_operation().await.unwrap();
+    host.set_actor_state(&scope, "items", b"[]".to_vec(), None)
+        .await
+        .unwrap();
+    host.get_actor_state(&scope, "items").await.unwrap();
+    host.actor_state_keys(&scope, "").await.unwrap();
+    host.delete_actor_state(&scope, "items").await.unwrap();
+    eventually("a heartbeat", || {
+        !engine.script().actor_heartbeats.is_empty()
+    })
+    .await;
+    host.typed()
+        .complete_actor_operation(ActorResult {
+            operation_id: "op-1".into(),
+            execution_id: "op-1-exec".into(),
+            result: Some(actor_result::Result::Value(Payload::default())),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    host.shutdown().await;
+
+    let calls = engine.script().actor_namespaces.clone();
+    for method in [
+        "register_handlers",
+        "poll",
+        "heartbeat",
+        "get_state",
+        "set_state",
+        "delete_state",
+        "list_state_keys",
+        "deregister_handlers",
+    ] {
+        assert!(
+            calls.iter().any(|(called, _)| *called == method),
+            "no {method} call: {calls:?}"
+        );
+    }
+    for (method, namespace) in &calls {
+        assert_eq!(namespace, "shop", "{method} named another namespace");
+    }
+}

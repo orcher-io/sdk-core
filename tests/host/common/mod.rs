@@ -55,6 +55,18 @@ pub struct Script {
     pub re_register: bool,
     /// The registration each actor heartbeat named.
     pub actor_heartbeats: Vec<String>,
+    /// End actor registrations; otherwise the engine does not know the call.
+    pub ends_actor_registrations: bool,
+    /// The actor registrations ended.
+    pub handler_deregistrations: Vec<DeregisterHandlersRequest>,
+    /// The registration each actor poll named.
+    pub actor_poll_registrations: Vec<String>,
+    /// When it ends actor registrations: actor polls wait, until the
+    /// registration ends, for work, and the poll open then brings these, as
+    /// if claimed just as the registration ended.
+    pub operations_at_deregistration: Vec<ActorOperation>,
+    /// Wakes the actor polls waiting when a registration ends.
+    pub actor_registration_ended: Arc<tokio::sync::Notify>,
     /// Actor state, by actor, key and state key: value and version.
     pub actor_state: HashMap<(String, String, String), (Vec<u8>, u64)>,
     /// The operation each state write and deletion named, in order.
@@ -62,6 +74,8 @@ pub struct Script {
     /// The credentials each actor service call carried: the method, its
     /// authorization header and organization.
     pub actor_credentials: Vec<(&'static str, String, String)>,
+    /// The namespace each actor service call named, with its method.
+    pub actor_namespaces: Vec<(&'static str, String)>,
     pub deregistrations: Vec<DeregisterWorkerRequest>,
     /// The worker heartbeats that arrived, with the load each reported.
     pub worker_heartbeats: Vec<WorkerHeartbeatRequest>,
@@ -512,10 +526,34 @@ impl ActorService for Engine {
         request: Request<PollActorOperationRequest>,
     ) -> Result<Response<PollActorOperationResponse>, Status> {
         self.credentials("poll", &request);
-        let operations = std::mem::take(&mut self.script().actor_operations);
-        if operations.is_empty() {
+        self.script()
+            .actor_namespaces
+            .push(("poll", request.get_ref().namespace.clone()));
+        let (operations, waits, ended) = {
+            let mut script = self.script();
+            script
+                .actor_poll_registrations
+                .push(request.get_ref().registration_id.clone());
+            (
+                std::mem::take(&mut script.actor_operations),
+                script.ends_actor_registrations,
+                Arc::clone(&script.actor_registration_ended),
+            )
+        };
+        let operations = if !operations.is_empty() {
+            operations
+        } else if waits {
+            let woken = ended.notified();
+            if !self.script().handler_deregistrations.is_empty() {
+                vec![]
+            } else {
+                let _ = tokio::time::timeout(Duration::from_secs(20), woken).await;
+                std::mem::take(&mut self.script().operations_at_deregistration)
+            }
+        } else {
             tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+            operations
+        };
         Ok(Response::new(PollActorOperationResponse {
             operations,
             ..Default::default()
@@ -539,6 +577,9 @@ impl ActorService for Engine {
         request: Request<GetStateRequest>,
     ) -> Result<Response<GetStateResponse>, Status> {
         self.credentials("get_state", &request);
+        self.script()
+            .actor_namespaces
+            .push(("get_state", request.get_ref().namespace.clone()));
         let request = request.into_inner();
         let stored = self
             .script()
@@ -565,6 +606,9 @@ impl ActorService for Engine {
         request: Request<SetStateRequest>,
     ) -> Result<Response<SetStateResponse>, Status> {
         self.credentials("set_state", &request);
+        self.script()
+            .actor_namespaces
+            .push(("set_state", request.get_ref().namespace.clone()));
         let request = request.into_inner();
         let mut script = self.script();
         script
@@ -597,6 +641,9 @@ impl ActorService for Engine {
         request: Request<DeleteStateRequest>,
     ) -> Result<Response<DeleteStateResponse>, Status> {
         self.credentials("delete_state", &request);
+        self.script()
+            .actor_namespaces
+            .push(("delete_state", request.get_ref().namespace.clone()));
         let request = request.into_inner();
         let mut script = self.script();
         script
@@ -622,6 +669,9 @@ impl ActorService for Engine {
         request: Request<ListStateKeysRequest>,
     ) -> Result<Response<ListStateKeysResponse>, Status> {
         self.credentials("list_state_keys", &request);
+        self.script()
+            .actor_namespaces
+            .push(("list_state_keys", request.get_ref().namespace.clone()));
         let request = request.into_inner();
         let mut keys: Vec<String> = self
             .script()
@@ -653,6 +703,9 @@ impl ActorService for Engine {
         request: Request<RegisterHandlersRequest>,
     ) -> Result<Response<RegisterHandlersResponse>, Status> {
         self.credentials("register_handlers", &request);
+        self.script()
+            .actor_namespaces
+            .push(("register_handlers", request.get_ref().namespace.clone()));
         let mut script = self.script();
         script.handler_registrations.push(request.into_inner());
         let registration_id = format!("reg-{}", script.handler_registrations.len());
@@ -663,11 +716,33 @@ impl ActorService for Engine {
         }))
     }
 
+    async fn deregister_handlers(
+        &self,
+        request: Request<DeregisterHandlersRequest>,
+    ) -> Result<Response<DeregisterHandlersResponse>, Status> {
+        let mut script = self.script();
+        if !script.ends_actor_registrations {
+            return Err(Status::unimplemented("not served"));
+        }
+        script
+            .actor_namespaces
+            .push(("deregister_handlers", request.get_ref().namespace.clone()));
+        script.handler_deregistrations.push(request.into_inner());
+        script.actor_registration_ended.notify_waiters();
+        Ok(Response::new(DeregisterHandlersResponse {
+            ended: true,
+            ..Default::default()
+        }))
+    }
+
     async fn heartbeat(
         &self,
         request: Request<HeartbeatRequest>,
     ) -> Result<Response<HeartbeatResponse>, Status> {
         self.credentials("heartbeat", &request);
+        self.script()
+            .actor_namespaces
+            .push(("heartbeat", request.get_ref().namespace.clone()));
         let mut script = self.script();
         script
             .actor_heartbeats

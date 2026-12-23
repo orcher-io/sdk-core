@@ -20,6 +20,9 @@ pub struct ActorClient {
     client: ActorServiceClient<ClientChannel>,
     /// Applied to what is sent and removed from what is received.
     seal: Option<crate::payload::PayloadSeal>,
+    /// The connection's namespace, named on every call: an actor belongs to
+    /// one namespace.
+    namespace: String,
 }
 
 impl ActorClient {
@@ -33,6 +36,7 @@ impl ActorClient {
                 connection.options().max_message_bytes
             ),
             seal: connection.options().payload_seal.clone(),
+            namespace: connection.options().namespace.clone(),
         }
     }
 
@@ -99,6 +103,7 @@ impl ActorClient {
         opts: crate::client::StreamReadOpts,
     ) -> Result<crate::client::StreamRead> {
         let request = ReadActorStreamRequest {
+            namespace: self.namespace.clone(),
             actor_name: actor_name.into(),
             key: key.into(),
             stream: opts.stream,
@@ -145,6 +150,7 @@ impl ActorClient {
         let mut payload = payload;
         crate::payload::seal::seal(self.seal.as_ref(), &mut payload)?;
         let request = InvokeOperationRequest {
+            namespace: self.namespace.clone(),
             actor_name: actor_name.clone(),
             key: key.clone(),
             operation: operation.clone(),
