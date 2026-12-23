@@ -257,11 +257,7 @@ impl Tasks {
             input: if task.input.is_empty() {
                 vec![]
             } else {
-                vec![Payload {
-                    data: task.input.clone(),
-                    metadata: [("encoding".to_string(), b"json".to_vec())].into(),
-                    ..Default::default()
-                }]
+                vec![json(task.input.clone())]
             },
             attempt: u32::try_from(task.attempt).unwrap_or(0),
             attempt_timeout: task.start_to_close_timeout.map(duration),
@@ -274,8 +270,23 @@ impl Tasks {
                     cost: limit.cost,
                     ..Default::default()
                 }),
+            headers: task
+                .headers
+                .iter()
+                .map(|(name, value)| (name.clone(), json(value.clone())))
+                .collect(),
             ..Default::default()
         }
+    }
+}
+
+/// A value the engine carries as bytes, as the JSON payload the workflow
+/// encoded it as.
+fn json(data: Vec<u8>) -> Payload {
+    Payload {
+        data,
+        metadata: [("encoding".to_string(), b"json".to_vec())].into(),
+        ..Default::default()
     }
 }
 

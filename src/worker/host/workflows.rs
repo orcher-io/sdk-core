@@ -723,11 +723,23 @@ impl Workflows {
         // the steps it guards. A step result sent ahead of it would leave a
         // run that crashes now with a step of the patch's new path in
         // history and no marker, which a replay would put on the old path.
-        if so_far
-            .commands
-            .iter()
-            .any(|command| matches!(command, BridgeCommand::RecordPatch(_)))
-        {
+        //
+        // Nor ahead of a command the engine records no step for, which
+        // replay could not issue again: an event sent, or a cancellation of
+        // a child, another run or a timer. An SDK may issue one inside an
+        // inline step (Rust's `ChildWorkflowHandle::send_event` does), and a
+        // run that crashed with the step's result recorded and the command
+        // not sent would skip the step on replay and never send it.
+        if so_far.commands.iter().any(|command| {
+            matches!(
+                command,
+                BridgeCommand::RecordPatch(_)
+                    | BridgeCommand::SendEvent(_)
+                    | BridgeCommand::CancelChildWorkflow(_)
+                    | BridgeCommand::RequestCancellation(_)
+                    | BridgeCommand::CancelTimer(_)
+            )
+        }) {
             return Ok(());
         }
         let unsent: Vec<BridgeCommand> = so_far

@@ -570,6 +570,7 @@ impl From<proto::PollTaskExecutionResponse> for TaskExecutionTask {
                 .rate_limit
                 .filter(|limit| !limit.key.is_empty())
                 .map(|limit| crate::protocol::TaskRateLimit::new(limit.key, limit.cost)),
+            headers: poll_response.headers.into_iter().collect(),
         }
     }
 }

@@ -437,6 +437,11 @@ pub struct TaskExecutionTask {
     /// The provider rate limit the task counts against, as it was
     /// scheduled. `None`: none, or an engine that does not report it.
     pub rate_limit: Option<crate::protocol::TaskRateLimit>,
+
+    /// The headers the workflow scheduled the task with, by name: each
+    /// value's bytes, as the task's input is. Empty from an engine that does
+    /// not report them.
+    pub headers: std::collections::HashMap<String, Vec<u8>>,
 }
 
 /// Poller for workflow execution steps.

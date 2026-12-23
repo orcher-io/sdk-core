@@ -249,6 +249,7 @@ impl TaskExecutionTask {
             heartbeat_timeout: None,
             priority: 0,
             rate_limit: None,
+            headers: Default::default(),
         }
     }
 }

@@ -73,6 +73,25 @@ async fn a_task_reaches_the_language_whole() {
     host.shutdown().await;
 }
 
+/// The headers a workflow scheduled a task with reach the task, each as
+/// the JSON payload it was encoded as.
+#[tokio::test]
+async fn a_tasks_headers_reach_the_language() {
+    let engine = Engine::default();
+    let mut scheduled = task("charge_0", "token-1");
+    scheduled
+        .headers
+        .insert("tenant".into(), br#""acme""#.to_vec());
+    engine.script().tasks.push_back(scheduled);
+    let host = task_worker(&engine).await;
+
+    let assignment = host.typed().next_task().await.expect("a task");
+    let tenant = &assignment.headers["tenant"];
+    assert_eq!(tenant.data, br#""acme""#);
+    assert_eq!(tenant.metadata["encoding"], b"json");
+    host.shutdown().await;
+}
+
 /// A task's own failure reaches the engine as the task's failure: with the
 /// type and retryability the language gave, and its message as written,
 /// never relabelled as an error of the SDK.
