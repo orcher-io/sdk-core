@@ -1,6 +1,6 @@
 //! Keeps credentials off unencrypted connections to other machines.
 //!
-//! An API key or organization goes over `http://` only to this machine
+//! An API key goes over `http://` only to this machine
 //! (`localhost`, a name under `.localhost`, or a loopback address), or to
 //! any address when [`ALLOW_PLAINTEXT_CREDENTIALS_ENV`] says every network
 //! in between is trusted, such as an engine without TLS inside a cluster.
@@ -14,7 +14,8 @@ use crate::error::{Error, Result};
 pub const ALLOW_PLAINTEXT_CREDENTIALS_ENV: &str = "ORCHER_ALLOW_PLAINTEXT_CREDENTIALS";
 
 /// Refuses to send credentials to `server_url` when others on the network
-/// could read them. `has_credentials` says whether any go with the calls.
+/// could read them. `has_credentials` says whether an API key goes with the
+/// calls; an organization id is not a secret and does not count.
 pub(crate) fn check_credential_transport(server_url: &str, has_credentials: bool) -> Result<()> {
     if !has_credentials || encrypted(server_url) || is_loopback(server_url) || plaintext_allowed() {
         return Ok(());

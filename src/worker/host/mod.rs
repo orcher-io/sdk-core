@@ -174,7 +174,7 @@ impl Host {
         }
         crate::transport::plaintext::check_credential_transport(
             &config.connection.url,
-            config.connection.api_key.is_some() || config.connection.organization_id.is_some(),
+            config.connection.api_key.is_some(),
         )?;
         // One worker's wire measurements, shared by all its connections.
         let wire = WireMetrics::new();

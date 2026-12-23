@@ -562,7 +562,7 @@ impl WorkflowExecutionPoller {
 
         crate::transport::plaintext::check_credential_transport(
             &address,
-            config.api_key.is_some() || config.organization_id.is_some(),
+            config.api_key.is_some(),
         )?;
         // Through the same builder as the driver's channel manager, so this
         // connection carries the same TLS setting as the one that was just
@@ -1613,7 +1613,7 @@ impl TaskExecutionPoller {
 
         crate::transport::plaintext::check_credential_transport(
             &address,
-            config.api_key.is_some() || config.organization_id.is_some(),
+            config.api_key.is_some(),
         )?;
         // Through the same builder as the driver's channel manager, so this
         // connection carries the same TLS setting as the one that was just
@@ -2495,7 +2495,7 @@ impl ActorOperationPoller {
 
         crate::transport::plaintext::check_credential_transport(
             &address,
-            config.api_key.is_some() || config.organization_id.is_some(),
+            config.api_key.is_some(),
         )?;
         // Through the same builder as the driver's channel manager, so this
         // connection carries the same TLS setting as the one that was just
