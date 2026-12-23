@@ -55,6 +55,18 @@ pub struct Script {
     pub re_register: bool,
     /// The registration each actor heartbeat named.
     pub actor_heartbeats: Vec<String>,
+    /// End actor registrations; otherwise the engine does not know the call.
+    pub ends_actor_registrations: bool,
+    /// The actor registrations ended.
+    pub handler_deregistrations: Vec<DeregisterHandlersRequest>,
+    /// The registration each actor poll named.
+    pub actor_poll_registrations: Vec<String>,
+    /// When it ends actor registrations: actor polls wait, until the
+    /// registration ends, for work, and the poll open then brings these, as
+    /// if claimed just as the registration ended.
+    pub operations_at_deregistration: Vec<ActorOperation>,
+    /// Wakes the actor polls waiting when a registration ends.
+    pub actor_registration_ended: Arc<tokio::sync::Notify>,
     /// Actor state, by actor, key and state key: value and version.
     pub actor_state: HashMap<(String, String, String), (Vec<u8>, u64)>,
     /// The operation each state write and deletion named, in order.
@@ -512,10 +524,31 @@ impl ActorService for Engine {
         request: Request<PollActorOperationRequest>,
     ) -> Result<Response<PollActorOperationResponse>, Status> {
         self.credentials("poll", &request);
-        let operations = std::mem::take(&mut self.script().actor_operations);
-        if operations.is_empty() {
+        let (operations, waits, ended) = {
+            let mut script = self.script();
+            script
+                .actor_poll_registrations
+                .push(request.get_ref().registration_id.clone());
+            (
+                std::mem::take(&mut script.actor_operations),
+                script.ends_actor_registrations,
+                Arc::clone(&script.actor_registration_ended),
+            )
+        };
+        let operations = if !operations.is_empty() {
+            operations
+        } else if waits {
+            let woken = ended.notified();
+            if !self.script().handler_deregistrations.is_empty() {
+                vec![]
+            } else {
+                let _ = tokio::time::timeout(Duration::from_secs(20), woken).await;
+                std::mem::take(&mut self.script().operations_at_deregistration)
+            }
+        } else {
             tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+            operations
+        };
         Ok(Response::new(PollActorOperationResponse {
             operations,
             ..Default::default()
@@ -663,6 +696,22 @@ impl ActorService for Engine {
         }))
     }
 
+    async fn deregister_handlers(
+        &self,
+        request: Request<DeregisterHandlersRequest>,
+    ) -> Result<Response<DeregisterHandlersResponse>, Status> {
+        let mut script = self.script();
+        if !script.ends_actor_registrations {
+            return Err(Status::unimplemented("not served"));
+        }
+        script.handler_deregistrations.push(request.into_inner());
+        script.actor_registration_ended.notify_waiters();
+        Ok(Response::new(DeregisterHandlersResponse {
+            ended: true,
+            ..Default::default()
+        }))
+    }
+
     async fn heartbeat(
         &self,
         request: Request<HeartbeatRequest>,
@@ -684,6 +733,8 @@ impl ActorService for Engine {
 impl Engine {
     /// Answer a report that arrived on a session as the unary call of the
     /// same name would, through the same handler.
+    // The handlers' own error type; newer clippy finds it large.
+    #[allow(clippy::result_large_err)]
     async fn answer_on_session(
         &self,
         message: worker_message::Message,

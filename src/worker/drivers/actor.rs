@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 use crate::error::Result;
-use crate::transport::channel::{Breaker, ChannelManager};
+use crate::transport::channel::{Breaker, ChannelManager, Unconnected};
 use crate::worker::governor::{Credits, InFlight, SlotBudget, SlotPermit};
 use crate::worker::poll::completion::{
     note_connection_failure, Caller, Completer, CompletionRetryConfig,
@@ -16,23 +16,27 @@ use crate::worker::poll::completion::{
 use crate::worker::poll::polling::{ActorOperationPoller, ActorPollerConfig};
 use orcher_proto::orcher::v1::{
     actor_service_client::ActorServiceClient, ActorOperation, CompleteActorOperationRequest,
-    ExecutionStatus, HeartbeatRequest, WorkerMetrics, WorkerStatus,
+    DeregisterHandlersRequest, ExecutionStatus, HeartbeatRequest, WorkerMetrics, WorkerStatus,
 };
+
+/// How long a stopping driver waits for the actor service to end its
+/// registration. Past it, the driver stops as it would without the notice.
+const DEREGISTER_TIMEOUT: Duration = Duration::from_secs(5);
 
 use super::ShutdownHandle;
 
-/// Sets the registration a running [`ActorDriver`]'s heartbeats name, when
-/// the actor service has registered the worker's handlers again.
+/// Sets the registration a running [`ActorDriver`]'s heartbeats and polls
+/// name, when the actor service has registered the worker's handlers again.
 #[derive(Clone, Debug)]
 pub struct RegistrationHandle(Arc<parking_lot::Mutex<Option<String>>>);
 
 impl RegistrationHandle {
-    /// From now on, heartbeats name `registration_id`.
+    /// From now on, heartbeats and polls name `registration_id`.
     pub fn set(&self, registration_id: impl Into<String>) {
         *self.0.lock() = Some(registration_id.into());
     }
 
-    /// The registration heartbeats name.
+    /// The registration heartbeats and polls name.
     pub fn get(&self) -> Option<String> {
         self.0.lock().clone()
     }
@@ -323,6 +327,12 @@ impl ActorDriver {
             "Starting actor driver pollers"
         );
 
+        // Shared with the pollers, so each poll names the current
+        // registration.
+        let registration = RegistrationHandle(Arc::new(parking_lot::Mutex::new(
+            config.registration_id.clone(),
+        )));
+
         for poller_idx in 0..poller_count {
             let poller_config = ActorPollerConfig {
                 service_id: config.service_id.clone(),
@@ -346,7 +356,8 @@ impl ActorDriver {
             )
             .await?
             .with_scaler(std::sync::Arc::clone(&scaler), poller_idx)
-            .with_credits(Arc::clone(&credits));
+            .with_credits(Arc::clone(&credits))
+            .with_registration(registration.clone());
 
             let poller_id = poller_idx;
             tokio::spawn(async move {
@@ -357,9 +368,6 @@ impl ActorDriver {
             });
         }
 
-        let registration = RegistrationHandle(Arc::new(parking_lot::Mutex::new(
-            config.registration_id.clone(),
-        )));
         let driver = Self {
             config,
             channel_manager: Arc::new(channel_manager),
@@ -421,10 +429,13 @@ impl ActorDriver {
     /// Run the driver until it stops.
     ///
     /// Returns once shut down, or once the language SDK has dropped its result
-    /// sender and no more operations can reach it. On shutdown its pollers
-    /// stop at once, abandoning polls in flight, and it keeps taking the
-    /// results of the operations already handed over until they are all in or
-    /// the shutdown grace is over.
+    /// sender and no more operations can reach it. On shutdown it ends its
+    /// registration with the actor service, which ends its open polls at once
+    /// and sends it nothing more; it then takes what those polls brought and
+    /// the results of the operations handed over, until they are all in or
+    /// the shutdown grace is over. Against a server that cannot end a
+    /// registration, its pollers stop after their open poll and it waits only
+    /// for the operations already handed over.
     pub async fn run(&mut self) -> Result<()> {
         tracing::info!(
             namespace = %self.config.namespace,
@@ -462,17 +473,16 @@ impl ActorDriver {
         // stop at once (they share the signal); operations already handed
         // over still have their results taken and reported until then.
         let mut draining: Option<tokio::time::Instant> = None;
+        // Whether the actor service ended this driver's registration on
+        // shutdown: if so, its open polls end at once, so the driver waits
+        // for them and hands over what they brought.
+        let mut deregistered = false;
 
         loop {
             tokio::select! {
-                // Unlike the workflow and task drivers, this driver does not
-                // tell the engine it is shutting down. The engine's shutdown
-                // covers workflow and task polls only, and this driver polls
-                // neither, so its notice would name no queue. A notice naming
-                // no queue covers every queue of this identity, which would
-                // end the polls of the process's other drivers while they may
-                // still be draining. Its pollers stop at once anyway,
-                // abandoning their polls.
+                // The engine's ShutdownWorker covers workflow and task polls
+                // only, so this driver ends its registration instead: the
+                // actor service ends the polls made under it.
                 _ = self.shutdown.changed(), if draining.is_none() => {
                     if *self.shutdown.borrow_and_update() {
                         tracing::info!(
@@ -484,6 +494,7 @@ impl ActorDriver {
                         draining = Some(
                             tokio::time::Instant::now() + self.completion_retry.shutdown_grace,
                         );
+                        deregistered = self.deregister().await;
                     }
                 }
 
@@ -577,8 +588,13 @@ impl ActorDriver {
                 break;
             }
 
-            // Drained: every operation handed over has been answered.
-            if draining.is_some() && (self.handed_at.is_empty() || results_closed) {
+            // Drained: every operation handed over has been answered, and,
+            // once the registration has ended, the polls it ended have
+            // brought what they had.
+            if draining.is_some()
+                && (results_closed
+                    || (self.handed_at.is_empty() && (operations_closed || !deregistered)))
+            {
                 tracing::info!("Actor driver drained");
                 break;
             }
@@ -661,6 +677,61 @@ impl ActorDriver {
             self.config.api_key.as_deref(),
             self.config.organization_id.as_deref(),
         )
+    }
+
+    /// Ends this driver's registration with the actor service, so the
+    /// service ends its open polls and hands it nothing more. Whether it did:
+    /// false with no registration, against a server that cannot end one, or
+    /// when the notice fails or takes longer than [`DEREGISTER_TIMEOUT`].
+    async fn deregister(&self) -> bool {
+        let Some(registration_id) = self.registration.get() else {
+            return false;
+        };
+        let request = DeregisterHandlersRequest {
+            service_id: self.config.service_id.clone(),
+            registration_id: registration_id.clone(),
+            ..Default::default()
+        };
+        let notice = async {
+            let (channel, _) = match self.channel_manager.connection(Breaker::Ignore).await {
+                Ok(connected) => connected,
+                Err(Unconnected::Failed(e)) => return Err(e),
+                Err(Unconnected::CoolingOff(_)) => {
+                    return Err(crate::Error::connection("the connection is cooling off"))
+                }
+            };
+            let mut client = ActorServiceClient::new(channel);
+            client
+                .deregister_handlers(self.credentialed(request))
+                .await
+                .map_err(crate::wire::status::error)
+        };
+        match tokio::time::timeout(DEREGISTER_TIMEOUT, notice).await {
+            Ok(Ok(response)) => {
+                tracing::info!(
+                    service_id = %self.config.service_id,
+                    %registration_id,
+                    current = response.into_inner().ended,
+                    "Actor handlers deregistered"
+                );
+                true
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(
+                    service_id = %self.config.service_id,
+                    error = %e,
+                    "Could not deregister the actor handlers; stopping without it"
+                );
+                false
+            }
+            Err(_) => {
+                tracing::warn!(
+                    service_id = %self.config.service_id,
+                    "Deregistering the actor handlers took too long; stopping without it"
+                );
+                false
+            }
+        }
     }
 
     /// Send one heartbeat to the server, and pass on a re-registration request.
