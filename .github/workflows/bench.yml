@@ -53,10 +53,13 @@ jobs:
       WORKER: ${{ inputs.worker }}
       RUST_LOG: ${{ inputs.rust_log }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         if: inputs.worker == 'python'
         with:
           python-version: "3.12"
@@ -66,7 +69,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/bench-py"
           "$RUNNER_TEMP/bench-py/bin/pip" install -q -r bench/workers/python/requirements.txt
           echo "BENCH_PYTHON=$RUNNER_TEMP/bench-py/bin/python" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: inputs.worker == 'typescript'
         with:
           node-version: "22"
@@ -79,7 +82,7 @@ jobs:
           args=(--engine-version "$ENGINE_VERSION" --upstream "$UPSTREAM" --worker "$WORKER")
           [ -z "$ONLY" ] || args+=(--only "$ONLY")
           bench/run.sh "$LABEL" "${args[@]}" 2>&1 | tee "bench/results/$LABEL.run.log"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: bench-${{ inputs.label }}

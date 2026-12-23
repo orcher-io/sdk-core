@@ -36,7 +36,7 @@ jobs:
       released: ${{ steps.release.outputs.release_created }}
       tag: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
         id: release
         with:
           config-file: release-please-config.json
@@ -58,14 +58,17 @@ jobs:
     env:
       HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.release-please.outputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
       - name: The version released
         id: version
         run: echo "tag=v$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "orcher-sdk-core") | .version')" >> "$GITHUB_OUTPUT"
-      - uses: rust-lang/crates-io-auth-action@v1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
         if: env.HAS_TOKEN != 'true'
         id: auth
       - run: cargo publish -p orcher-sdk-core
@@ -89,6 +92,8 @@ jobs:
       always() && needs.publish.result == 'success'
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/c-libraries.yml
     with:
       tag: ${{ needs.publish.outputs.tag }}

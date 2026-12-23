@@ -1,0 +1,24 @@
+version: 2
+updates:
+  # Every action is pinned to a commit; this moves the pins to new releases.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A week for a bad release to be noticed. Security updates skip the wait.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  # Security updates only: a limit of 0 turns the routine ones off.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: fix(deps)
