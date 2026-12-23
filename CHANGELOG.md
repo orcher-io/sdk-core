@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.28.0](https://github.com/orcher-io/sdk-core/compare/v0.27.2...v0.28.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* refuse to send API keys over unencrypted connections to other machines ([#259](https://github.com/orcher-io/sdk-core/issues/259))
+
+### Features
+
+* **worker:** send reports on the worker session while it is open ([#258](https://github.com/orcher-io/sdk-core/issues/258)) ([a5cd0ea](https://github.com/orcher-io/sdk-core/commit/a5cd0eab563c559c3ab063288d46799a9cd5fe2d))
+
+
+### Bug Fixes
+
+* refuse to send API keys over unencrypted connections to other machines ([#259](https://github.com/orcher-io/sdk-core/issues/259)) ([8ae0a12](https://github.com/orcher-io/sdk-core/commit/8ae0a12a9fe5b339ddd44942bf3f801d04eadd54))
+
 ## [0.27.2](https://github.com/orcher-io/sdk-core/compare/v0.27.1...v0.27.2) (2026-12-23)
 
 
