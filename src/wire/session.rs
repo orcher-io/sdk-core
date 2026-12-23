@@ -67,6 +67,11 @@ pub(crate) enum Outbound {
     Drain {
         reason: String,
     },
+    /// Hands back a task pushed and not run, without spending its attempt.
+    ReleaseTask {
+        task_token: Vec<u8>,
+        reason: String,
+    },
     /// A message the engine answers with a reply carrying `request_id`.
     Request {
         request_id: u64,
@@ -170,6 +175,13 @@ impl Outbound {
                 reason,
                 ..Default::default()
             }),
+            Outbound::ReleaseTask { task_token, reason } => {
+                Message::ReleaseTask(proto::ReleaseTask {
+                    task_token,
+                    reason,
+                    ..Default::default()
+                })
+            }
             Outbound::Request {
                 request_id,
                 message,
@@ -333,6 +345,14 @@ pub(crate) fn workflow_queue(poll: &WorkflowPoll) -> &str {
     &poll.task_queue
 }
 
+/// The hand-back of a task pushed and not run.
+pub(crate) fn release_task(task: &Task, reason: &str) -> Outbound {
+    Outbound::ReleaseTask {
+        task_token: task.task_token.clone(),
+        reason: reason.to_string(),
+    }
+}
+
 /// The task queue a driver's poll names.
 pub(crate) fn task_queue(poll: &TaskPoll) -> &str {
     &poll.task_queue
@@ -343,6 +363,9 @@ pub(crate) struct Opened {
     pub(crate) out: mpsc::UnboundedSender<Outbound>,
     pub(crate) inbound: Incoming,
     pub(crate) session_id: String,
+    /// Whether the hello resumed an earlier session, whose claims this one
+    /// now holds.
+    pub(crate) resumed: bool,
     /// How often the engine wants to hear from an idle worker, if it says.
     pub(crate) keepalive: Option<Duration>,
 }
@@ -426,6 +449,7 @@ pub(crate) async fn open(connect: &Connect, hello: &Hello) -> Result<Opened, Ref
             out,
             inbound: Incoming(inbound),
             session_id: accepted.session_id,
+            resumed: accepted.resumed,
             keepalive: accepted
                 .keepalive_interval
                 .and_then(|interval| Duration::try_from(interval).ok())

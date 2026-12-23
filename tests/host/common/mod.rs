@@ -96,6 +96,12 @@ pub struct Script {
     pub session_cancels: VecDeque<Vec<u8>>,
     /// Runs to evict on a session, once one is open.
     pub session_evictions: Vec<String>,
+    /// Ask the open session to move this many times, one after the other.
+    pub session_moves: u32,
+    /// Resume a session a hello names; otherwise every one is new.
+    pub resumes_sessions: bool,
+    /// The tasks handed back on sessions, by token.
+    pub released_tasks: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Default)]
@@ -795,11 +801,18 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                         let Ok(Some(message)) = message else { return };
                         match message.message {
                             Some(worker_message::Message::Hello(hello)) => {
-                                engine.script().hellos.push(hello);
+                                let (session_id, resumed) = {
+                                    let mut script = engine.script();
+                                    let resumed =
+                                        script.resumes_sessions && !hello.resume_session_id.is_empty();
+                                    script.hellos.push(hello);
+                                    (format!("session-{}", script.hellos.len()), resumed)
+                                };
                                 let accepted = EngineMessage {
                                     message: Some(engine_message::Message::Accepted(
                                         SessionAccepted {
-                                            session_id: "session-1".to_string(),
+                                            session_id,
+                                            resumed,
                                             session_version: 1,
                                             ..Default::default()
                                         },
@@ -819,6 +832,9 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                             }
                             Some(worker_message::Message::Drain(drain)) => {
                                 engine.script().session_drains.push(drain.reason);
+                            }
+                            Some(worker_message::Message::ReleaseTask(release)) => {
+                                engine.script().released_tasks.push(release.task_token);
                             }
                             Some(report) => {
                                 let Some(name) = report_name(&report) else { continue };
@@ -859,6 +875,14 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                     _ = tick.tick() => {}
                 }
                 let mut script = engine.script();
+                if script.session_moves > 0 && !script.hellos.is_empty() {
+                    script.session_moves -= 1;
+                    let _ = out.send(Ok(EngineMessage {
+                        message: Some(engine_message::Message::Drain(DrainRequested::default())),
+                        ..Default::default()
+                    }));
+                    return;
+                }
                 while let Some(token) = script.session_cancels.pop_front() {
                     let _ = out.send(Ok(EngineMessage {
                         message: Some(engine_message::Message::Cancel(CancelRequested {

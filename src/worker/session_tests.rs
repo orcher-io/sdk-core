@@ -17,11 +17,21 @@ struct Grant {
 
 /// Put `session` on a stream of `generation`, and return what it sends.
 fn link(session: &Session, generation: u64) -> mpsc::UnboundedReceiver<Outbound> {
+    link_resuming(session, generation, generation)
+}
+
+/// Put `session` on a stream of `generation`, of the session `lineage`.
+fn link_resuming(
+    session: &Session,
+    generation: u64,
+    lineage: u64,
+) -> mpsc::UnboundedReceiver<Outbound> {
     let (out, sent) = mpsc::unbounded_channel();
     *session.out.lock().unwrap() = Some(out);
     session.link.send_replace(Link {
         generation,
         up: true,
+        lineage,
     });
     sent
 }
@@ -138,6 +148,11 @@ async fn drops_items_pushed_on_a_stream_that_ended() {
     // new one is granted all the credit held.
     session.tasks.sender.send((1, task("old"))).unwrap();
     let mut sent = link(&session, 2);
+    let pushed = source.next(Vec::new(), SHORT, Scope::default()).await;
+    assert!(pushed.is_empty());
+    let granted = grants(&sent_messages(&mut sent));
+    assert_eq!(granted.iter().map(|grant| grant.grant).sum::<u32>(), 2);
+
     session.tasks.sender.send((2, task("new"))).unwrap();
     let pushed = source.next(Vec::new(), SHORT, Scope::default()).await;
     let ids: Vec<_> = pushed
@@ -145,8 +160,57 @@ async fn drops_items_pushed_on_a_stream_that_ended() {
         .map(|(task, _)| task.task_id.as_str())
         .collect();
     assert_eq!(ids, ["new"]);
+}
+
+/// A stream that resumed the session before: what that one pushed is still
+/// the worker's, and only the credit not used by it is granted again.
+#[tokio::test]
+async fn keeps_items_pushed_on_a_session_that_resumed() {
+    let session = Session::new();
+    let mut sent = link(&session, 1);
+    let (mut source, _stop) = task_source(&session);
+    let credits = Credits::new(2);
+    source
+        .next(take(&credits, 2).await, SHORT, Scope::default())
+        .await;
+    sent_messages(&mut sent);
+
+    session.tasks.sender.send((1, task("pushed"))).unwrap();
+    let mut sent = link_resuming(&session, 2, 1);
+    let pushed = source.next(Vec::new(), SHORT, Scope::default()).await;
+    let ids: Vec<_> = pushed
+        .iter()
+        .map(|(task, credit)| {
+            assert!(credit.is_some(), "an item without its credit");
+            task.task_id.as_str()
+        })
+        .collect();
+    assert_eq!(ids, ["pushed"]);
     let granted = grants(&sent_messages(&mut sent));
-    assert_eq!(granted.iter().map(|grant| grant.grant).sum::<u32>(), 2);
+    assert_eq!(granted.iter().map(|grant| grant.grant).sum::<u32>(), 1);
+}
+
+/// On every new stream the runs held are restated whole, even when none
+/// are, so a resumed session's list is replaced.
+#[tokio::test]
+async fn restates_the_runs_held_on_each_stream() {
+    let session = Session::new();
+    let (stop, shutdown) = watch::channel(false);
+    let request = PollWorkflowExecutionRequest {
+        task_queue: "q".to_string(),
+        ..Default::default()
+    };
+    let mut source = session.activations(&request, shutdown).unwrap();
+    for generation in 1..=2 {
+        let mut sent = link_resuming(&session, generation, 1);
+        source.next(Vec::new(), SHORT, Scope::default()).await;
+        let held = sent_messages(&mut sent)
+            .into_iter()
+            .filter(|message| matches!(message, Outbound::Held { .. }))
+            .count();
+        assert_eq!(held, 1, "stream {generation}");
+    }
+    drop(stop);
 }
 
 #[tokio::test]
@@ -425,4 +489,31 @@ async fn a_cancellation_reaches_the_task_it_names() {
     }
     assert!(session.route(Inbound::CancelTask(b"token-1".to_vec()), 1));
     assert_eq!(*cancelled.lock().unwrap(), [b"token-1".to_vec()]);
+}
+
+/// A task pushed and never taken is handed back when its source goes, and
+/// only the credit still unused is withdrawn.
+#[tokio::test]
+async fn hands_back_tasks_pushed_and_never_taken() {
+    let session = Session::new();
+    let mut sent = link(&session, 1);
+    let (mut source, _stop) = task_source(&session);
+    let credits = Credits::new(2);
+    source
+        .next(take(&credits, 2).await, SHORT, Scope::default())
+        .await;
+    sent_messages(&mut sent);
+
+    let mut pushed = task("charge_0");
+    pushed.task_token = b"token-1".to_vec();
+    session.tasks.sender.send((1, pushed)).unwrap();
+    drop(source);
+
+    let messages = sent_messages(&mut sent);
+    assert!(messages.iter().any(|message| matches!(
+        message,
+        Outbound::ReleaseTask { task_token, .. } if task_token == b"token-1"
+    )));
+    let withdrawn: u32 = grants(&messages).iter().map(|grant| grant.withdraw).sum();
+    assert_eq!(withdrawn, 1);
 }

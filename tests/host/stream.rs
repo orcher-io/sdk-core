@@ -292,3 +292,31 @@ async fn heartbeats_and_cancellations_go_on_the_session() {
     assert_eq!(engine.script().heartbeats.len(), 1);
     host.shutdown().await;
 }
+
+/// A stream the engine moves is opened again naming the session it had, so
+/// the engine can hand that session's claims to the new one.
+#[tokio::test]
+async fn a_moved_session_is_resumed() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.serves_sessions = true;
+        script.resumes_sessions = true;
+        script.session_moves = 1;
+    }
+    let host = stream_worker(&engine).await;
+    eventually("the second hello", || engine.script().hellos.len() >= 2).await;
+    {
+        let script = engine.script();
+        assert_eq!(script.hellos[0].resume_session_id, "");
+        assert_eq!(script.hellos[1].resume_session_id, "session-1");
+    }
+    // Work pushed on the resumed stream still reaches the language.
+    engine
+        .script()
+        .pushed_tasks
+        .push_back(task("charge_0", "token-1"));
+    let assignment = host.typed().next_task().await.expect("a task");
+    assert_eq!(assignment.token, b"token-1");
+    host.shutdown().await;
+}
