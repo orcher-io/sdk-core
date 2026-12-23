@@ -282,15 +282,50 @@ impl fmt::Debug for TaskHeartbeats {
 }
 
 impl TaskHeartbeats {
-    pub(crate) fn new(caller: Caller, channel_manager: Arc<ChannelManager>, auto: bool) -> Self {
-        Self {
+    /// The heartbeats of a driver's tasks. With the worker `session`, they
+    /// go on it while it is open, and the tasks it says are cancelled stop.
+    pub(crate) fn new(
+        caller: Caller,
+        channel_manager: Arc<ChannelManager>,
+        auto: bool,
+        session: Option<Arc<crate::worker::session::Session>>,
+    ) -> Self {
+        let heartbeats = Self {
             inner: Arc::new(Registry {
-                batcher: Batcher::new(Arc::new(caller), channel_manager),
+                batcher: Batcher::new(Arc::new(caller), channel_manager, session.clone()),
                 auto,
                 running: Mutex::new(HashMap::new()),
                 stopped: CancellationToken::new(),
             }),
+        };
+        if let Some(session) = session {
+            // Held weakly: the session outlives the driver.
+            let registry = Arc::downgrade(&heartbeats.inner);
+            session.on_task_cancel(move |token| {
+                registry
+                    .upgrade()
+                    .is_some_and(|registry| TaskHeartbeats { inner: registry }.cancel(token))
+            });
         }
+        heartbeats
+    }
+
+    /// The engine asked to stop the attempt with `token`: cancel it, as a
+    /// heartbeat's answer would. False when it is not running here.
+    pub(crate) fn cancel(&self, token: &[u8]) -> bool {
+        let beat = self.inner.running.lock().get(token).and_then(Weak::upgrade);
+        let Some(beat) = beat else {
+            return false;
+        };
+        if !beat.cancel.is_cancelled() {
+            tracing::info!(
+                task_id = %beat.task_id,
+                workflow_id = %beat.workflow_id,
+                "The engine asked the task to stop; cancelling it"
+            );
+            beat.cancel.cancel();
+        }
+        true
     }
 
     /// Whether every task is heartbeated on a timer, which is what the
@@ -548,10 +583,17 @@ struct BatchContext {
     /// Cleared for good once the engine answers that it takes one heartbeat
     /// per call.
     batches: std::sync::atomic::AtomicBool,
+    /// The worker session, on the stream transport: heartbeats go on it
+    /// while it is open.
+    session: Option<Arc<crate::worker::session::Session>>,
 }
 
 impl Batcher {
-    fn new(caller: Arc<Caller>, channel_manager: Arc<ChannelManager>) -> Self {
+    fn new(
+        caller: Arc<Caller>,
+        channel_manager: Arc<ChannelManager>,
+        session: Option<Arc<crate::worker::session::Session>>,
+    ) -> Self {
         let (queue, pending) = tokio::sync::mpsc::unbounded_channel();
         Self {
             queue,
@@ -560,6 +602,7 @@ impl Batcher {
                 caller,
                 channel_manager,
                 batches: std::sync::atomic::AtomicBool::new(true),
+                session,
             }),
             stopped: CancellationToken::new(),
         }
@@ -618,7 +661,10 @@ async fn batch_loop(
 /// Send a batch in one call, or each on its own of an engine that takes one
 /// per call, and hand each heartbeat its answer.
 async fn send_batch(context: Arc<BatchContext>, batch: Vec<Submission>) {
-    if batch.len() > 1 && context.batches.load(std::sync::atomic::Ordering::Relaxed) {
+    // On the worker session even one goes as a batch: the session takes
+    // heartbeats only that way.
+    let together = batch.len() > 1 || context.session.is_some();
+    if together && context.batches.load(std::sync::atomic::Ordering::Relaxed) {
         match send_together(&context, &batch).await {
             Ok(answers) => {
                 for (submission, answer) in batch.into_iter().zip(answers) {
@@ -658,11 +704,6 @@ async fn send_together(
     context: &BatchContext,
     batch: &[Submission],
 ) -> std::result::Result<Vec<std::result::Result<bool, Code>>, Code> {
-    let (channel, generation) = context
-        .channel_manager
-        .connection(Breaker::Respect)
-        .await
-        .map_err(|_| Code::Unavailable)?;
     // Built from the heartbeats' own details on every call, so what is sealed
     // here was never sealed before.
     let mut body = RecordTaskHeartbeatsRequest {
@@ -688,29 +729,58 @@ async fn send_together(
         );
         return Err(Code::Internal);
     }
-    let mut request = crate::transport::credentials::credentialed_request(
-        body,
-        context.caller.api_key.as_deref(),
-        context.caller.organization_id.as_deref(),
-    );
     let shortest = batch
         .iter()
         .map(|s| s.period)
         .min()
-        .unwrap_or(MAX_CALL_TIMEOUT);
-    request.set_timeout(shortest.min(MAX_CALL_TIMEOUT));
-    let answered = crate::transport::limits::sized!(
-        ExecutionServiceClient::new(channel),
-        context.channel_manager.max_message_bytes()
-    )
-    .record_task_heartbeats(request)
-    .await;
+        .unwrap_or(MAX_CALL_TIMEOUT)
+        .min(MAX_CALL_TIMEOUT);
+    let on_session = match &context.session {
+        Some(session) => {
+            session
+                .call(
+                    &context.caller.namespace,
+                    &context.caller.identity,
+                    || body.clone(),
+                    shortest,
+                )
+                .await
+        }
+        None => crate::worker::session::Sent::Unary,
+    };
+    let answered = match on_session {
+        crate::worker::session::Sent::Answered(response) => Ok((response, None)),
+        crate::worker::session::Sent::Failed(status) => Err((status, None)),
+        crate::worker::session::Sent::Unary => {
+            let (channel, generation) = context
+                .channel_manager
+                .connection(Breaker::Respect)
+                .await
+                .map_err(|_| Code::Unavailable)?;
+            let mut request = crate::transport::credentials::credentialed_request(
+                body,
+                context.caller.api_key.as_deref(),
+                context.caller.organization_id.as_deref(),
+            );
+            request.set_timeout(shortest);
+            crate::transport::limits::sized!(
+                ExecutionServiceClient::new(channel),
+                context.channel_manager.max_message_bytes()
+            )
+            .record_task_heartbeats(request)
+            .await
+            .map(|response| (response.into_inner(), Some(generation)))
+            .map_err(|status| (status, Some(generation)))
+        }
+    };
     let answers = match answered {
-        Ok(response) => response.into_inner().answers,
-        Err(status) => {
+        Ok((response, _)) => response.answers,
+        Err((status, generation)) => {
             let status = crate::transport::clarify(status);
             if status.code() != Code::Unimplemented {
-                note_connection_failure(&context.channel_manager, &status, generation);
+                if let Some(generation) = generation {
+                    note_connection_failure(&context.channel_manager, &status, generation);
+                }
                 tracing::debug!(
                     heartbeats = batch.len(),
                     code = ?status.code(),

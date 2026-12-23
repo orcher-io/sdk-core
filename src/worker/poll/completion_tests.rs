@@ -433,6 +433,7 @@ fn completer_for(url: String, retry: CompletionRetryConfig) -> Harness {
             shutdown: shutdown_rx,
             eager_task_injector: None,
             heartbeats: None,
+            session: None,
         },
         shutdown,
     }
@@ -3486,6 +3487,7 @@ async fn workflow_reports_carry_the_configured_protocol_version() {
         shutdown: shutdown_rx,
         eager_task_injector: None,
         heartbeats: None,
+        session: None,
     };
 
     for report in reports_for("wf-1") {

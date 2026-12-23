@@ -637,6 +637,7 @@ impl WorkflowDriver {
         let renewals = ClaimRenewals::new(
             Arc::new(Caller::from(&*config)),
             Arc::clone(&channel_manager),
+            config.session.clone(),
             Arc::clone(&credits),
         );
         tracing::info!(
@@ -782,6 +783,7 @@ impl WorkflowDriver {
                 default_queue: self.config.task_queue.clone(),
             }),
             heartbeats: None,
+            session: self.config.session.clone(),
         }
     }
 

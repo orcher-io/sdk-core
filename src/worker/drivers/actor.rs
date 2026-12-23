@@ -414,6 +414,7 @@ impl ActorDriver {
             shutdown: self.shutdown.clone(),
             eager_task_injector: None,
             heartbeats: None,
+            session: None,
         }
     }
 

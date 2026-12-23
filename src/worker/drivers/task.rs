@@ -629,6 +629,7 @@ impl TaskDriver {
             Caller::from(&*config),
             Arc::clone(&channel_manager),
             config.auto_heartbeat,
+            config.session.clone(),
         );
         let driver = Self {
             config,
@@ -782,6 +783,7 @@ impl TaskDriver {
             shutdown: self.shutdown.clone(),
             eager_task_injector: None,
             heartbeats: Some(self.heartbeats.clone()),
+            session: self.config.session.clone(),
         }
     }
 

@@ -33,13 +33,10 @@ pub(crate) async fn send(
     caller: &Caller,
     worker_instance_id: &str,
     channel_manager: &ChannelManager,
+    session: Option<&crate::worker::session::Session>,
     batch: Vec<Checkpoint>,
     timeout: Duration,
 ) -> std::result::Result<Vec<Code>, Code> {
-    let (channel, generation) = channel_manager
-        .connection(Breaker::Respect)
-        .await
-        .map_err(|_| Code::Unavailable)?;
     let sent = batch.len();
     let body = CheckpointWorkflowExecutionRequest {
         namespace: caller.namespace.clone(),
@@ -57,21 +54,45 @@ pub(crate) async fn send(
             .collect(),
         ..Default::default()
     };
-    let mut request = crate::transport::credentials::credentialed_request(
-        body,
-        caller.api_key.as_deref(),
-        caller.organization_id.as_deref(),
-    );
-    request.set_timeout(timeout);
-    match crate::transport::limits::sized!(
-        ExecutionServiceClient::new(channel),
-        channel_manager.max_message_bytes()
-    )
-    .checkpoint_workflow_execution(request)
-    .await
-    {
+    let on_session = match session {
+        Some(session) => {
+            session
+                .call(
+                    &caller.namespace,
+                    &caller.identity,
+                    || body.clone(),
+                    timeout,
+                )
+                .await
+        }
+        None => crate::worker::session::Sent::Unary,
+    };
+    let (answered, generation) = match on_session {
+        crate::worker::session::Sent::Answered(response) => (Ok(response), None),
+        crate::worker::session::Sent::Failed(status) => (Err(status), None),
+        crate::worker::session::Sent::Unary => {
+            let (channel, generation) = channel_manager
+                .connection(Breaker::Respect)
+                .await
+                .map_err(|_| Code::Unavailable)?;
+            let mut request = crate::transport::credentials::credentialed_request(
+                body,
+                caller.api_key.as_deref(),
+                caller.organization_id.as_deref(),
+            );
+            request.set_timeout(timeout);
+            let answered = crate::transport::limits::sized!(
+                ExecutionServiceClient::new(channel),
+                channel_manager.max_message_bytes()
+            )
+            .checkpoint_workflow_execution(request)
+            .await
+            .map(tonic::Response::into_inner);
+            (answered, Some(generation))
+        }
+    };
+    match answered {
         Ok(response) => Ok(response
-            .into_inner()
             .answers
             .into_iter()
             .map(|answer| {
@@ -91,7 +112,9 @@ pub(crate) async fn send(
         Err(status) => {
             let status = crate::transport::clarify(status);
             if status.code() != Code::Unimplemented {
-                note_connection_failure(channel_manager, &status, generation);
+                if let Some(generation) = generation {
+                    note_connection_failure(channel_manager, &status, generation);
+                }
                 tracing::debug!(
                     checkpoints = sent,
                     code = ?status.code(),

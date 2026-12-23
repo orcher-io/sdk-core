@@ -1472,6 +1472,7 @@ async fn report_log_lines_carry_their_ids_as_fields_and_never_the_token() {
         shutdown: shutdown_rx,
         eager_task_injector: None,
         heartbeats: None,
+        session: None,
     };
     completer
         .complete(
@@ -2113,6 +2114,7 @@ async fn eager_tasks_join_the_task_drivers_heartbeats_and_say_so() {
                 default_queue: "default".into(),
             }),
             heartbeats: None,
+            session: None,
         };
         completer
             .send(Report::Complete {
@@ -2189,6 +2191,7 @@ async fn a_completion_offers_the_task_slots_that_are_free() {
             default_queue: "default".into(),
         }),
         heartbeats: None,
+        session: None,
     };
     let schedule = |n: usize| -> Vec<Command> {
         (0..n)
@@ -2921,6 +2924,7 @@ mod sealed {
                 default_queue: "default".into(),
             }),
             heartbeats: None,
+            session: None,
         };
 
         completer

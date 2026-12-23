@@ -8,12 +8,22 @@
 //! that. The credits a poller holds and the credit the engine has are kept
 //! equal, so the worker never holds more work than its budget allows, on
 //! either transport. The rest of the driver (opening payloads, claims,
-//! renewals, completions) is the same for both.
+//! renewals) is the same for both.
 //!
-//! What the worker sends back (completions, failures, heartbeats, releases)
-//! still goes as the unary calls a polling worker makes: the engine hands
-//! a session's outcomes to the same handlers, so both are accepted alike.
-//! Actor operations are still polled.
+//! While the session is open, what the worker sends back (completions,
+//! failures, releases, verdicts, task heartbeats) goes on it too, as
+//! messages the engine answers by their request id ([`Session::call`]). The
+//! engine hands them to the same handlers as the unary calls, so a report
+//! is retried the same way whichever way it went: one whose stream ends
+//! before it is answered is sent again, as the unary call when no stream is
+//! open. A message the engine does not serve is answered `UNIMPLEMENTED`,
+//! and goes as the unary call for the rest of that stream. Actor operations
+//! are still polled.
+//!
+//! The engine also says on the session when a running task is to be
+//! cancelled, as soon as the cancellation is recorded rather than on the
+//! task's next heartbeat, and which runs it no longer routes here, whose
+//! journals the worker then stops keeping.
 //!
 //! The worker falls back to polling for the life of the process when the
 //! engine does not serve sessions (`UNIMPLEMENTED`), or when the stream
@@ -23,16 +33,17 @@
 //! resume window, and items pushed on the old one that have not been taken
 //! yet are dropped, since their claims go with it.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::observability::WireMetrics;
 use crate::transport::TlsConfig;
 use crate::wire::session::{
-    self as wire, Activation, Hello, Inbound, Kind, Opened, Outbound, Refused, Task, TaskPoll,
-    WorkflowPoll,
+    self as wire, Activation, Hello, Inbound, Kind, OnSession, Opened, Outbound, Refused, Reply,
+    Task, TaskPoll, WorkflowPoll,
 };
 use crate::worker::governor::Credit;
 use crate::worker::metrics::WorkerMetrics;
@@ -112,6 +123,34 @@ struct Declared {
     tasks: Option<TaskPoll>,
 }
 
+/// The messages sent on the open stream that wait for their answer.
+#[derive(Default)]
+struct Calls {
+    /// Who the session speaks for: messages from anyone else go as their
+    /// unary calls.
+    caller: Option<(String, String)>,
+    next_id: u64,
+    waiting: HashMap<u64, oneshot::Sender<Reply>>,
+    /// The messages the engine answered `UNIMPLEMENTED` on the open stream.
+    unserved: HashSet<&'static str>,
+}
+
+/// How a message sent on the session ended.
+#[derive(Debug)]
+pub(crate) enum Sent<A> {
+    /// The engine answered it.
+    Answered(A),
+    /// The engine refused it, or no answer came: as the unary call would
+    /// have failed.
+    Failed(tonic::Status),
+    /// It was not sent on the session: send it as the unary call.
+    Unary,
+}
+
+/// What stops a task the engine asks to cancel, by its token; true when it
+/// was running here.
+type CancelTask = Box<dyn Fn(&[u8]) -> bool + Send + Sync>;
+
 /// One worker process's session with the engine.
 pub(crate) struct Session {
     /// Where messages for the open stream go; `None` while none is open.
@@ -122,6 +161,8 @@ pub(crate) struct Session {
     activations: Route<Activation>,
     tasks: Route<Task>,
     declared: Mutex<Declared>,
+    calls: Mutex<Calls>,
+    cancel_task: Mutex<Option<CancelTask>>,
 }
 
 impl std::fmt::Debug for Session {
@@ -145,6 +186,8 @@ impl Session {
             activations: Route::new(),
             tasks: Route::new(),
             declared: Mutex::new(Declared::default()),
+            calls: Mutex::new(Calls::default()),
+            cancel_task: Mutex::new(None),
         })
     }
 
@@ -170,6 +213,93 @@ impl Session {
     fn send(&self, message: Outbound) -> bool {
         let out = self.out.lock().unwrap_or_else(|e| e.into_inner());
         out.as_ref().is_some_and(|out| out.send(message).is_ok())
+    }
+
+    /// Send `request` on the open stream and wait up to `timeout` for the
+    /// engine's answer. `request` is made only when it is sent: not when no
+    /// stream is open, the engine does not serve it, or it is not from the
+    /// `namespace` and `identity` the session speaks for, when it goes as
+    /// the unary call instead.
+    pub(crate) async fn call<R: OnSession>(
+        &self,
+        namespace: &str,
+        identity: &str,
+        request: impl FnOnce() -> R,
+        timeout: Duration,
+    ) -> Sent<R::Answer> {
+        if !self.link.borrow().up {
+            return Sent::Unary;
+        }
+        let (request_id, answered) = {
+            let mut calls = self.calls.lock().unwrap_or_else(|e| e.into_inner());
+            let ours = calls
+                .caller
+                .as_ref()
+                .is_some_and(|(ns, id)| ns == namespace && id == identity);
+            if !ours || calls.unserved.contains(R::NAME) {
+                return Sent::Unary;
+            }
+            calls.next_id += 1;
+            let request_id = calls.next_id;
+            let (answer, answered) = oneshot::channel();
+            calls.waiting.insert(request_id, answer);
+            (request_id, answered)
+        };
+        let message = Outbound::Request {
+            request_id,
+            message: Box::new(request().message()),
+        };
+        if !self.send(message) {
+            self.forget_call(request_id);
+            return Sent::Unary;
+        }
+        let reply = match tokio::time::timeout(timeout, answered).await {
+            Ok(Ok(reply)) => reply,
+            // Dropped when the stream ended: whether the engine applied it
+            // is unknown, as for a unary call cut off.
+            Ok(Err(_)) => {
+                return Sent::Failed(tonic::Status::unavailable(
+                    "the worker session ended before the engine answered",
+                ));
+            }
+            Err(_) => {
+                self.forget_call(request_id);
+                return Sent::Failed(tonic::Status::deadline_exceeded(
+                    "the engine did not answer on the worker session in time",
+                ));
+            }
+        };
+        match reply.answer::<R>() {
+            Ok(answer) => Sent::Answered(answer),
+            Err(status) if status.code() == tonic::Code::Unimplemented => {
+                tracing::info!(
+                    message = R::NAME,
+                    "The engine does not take this message on the worker session; \
+                     sending it as its own call instead"
+                );
+                self.calls
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .unserved
+                    .insert(R::NAME);
+                Sent::Unary
+            }
+            Err(status) => Sent::Failed(status),
+        }
+    }
+
+    fn forget_call(&self, request_id: u64) {
+        self.calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .waiting
+            .remove(&request_id);
+    }
+
+    /// Have `cancel` stop the tasks the engine asks to cancel on the
+    /// session.
+    pub(crate) fn on_task_cancel(&self, cancel: impl Fn(&[u8]) -> bool + Send + Sync + 'static) {
+        *self.cancel_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(cancel));
     }
 
     /// The source the workflow driver's first poller takes activations
@@ -231,6 +361,8 @@ impl Session {
         hello: Hello,
         load: Option<(Arc<WorkerMetrics>, Duration)>,
     ) -> tokio::task::JoinHandle<()> {
+        self.calls.lock().unwrap_or_else(|e| e.into_inner()).caller =
+            Some((hello.namespace.clone(), hello.identity.clone()));
         let session = Arc::clone(self);
         tokio::spawn(async move { session.run(connect, hello, load).await })
     }
@@ -242,8 +374,17 @@ impl Session {
         self.send(Outbound::Drain {
             reason: "shutdown".to_string(),
         });
+        self.ended();
+    }
+
+    /// The open stream ended, or is being closed: nothing more goes on it,
+    /// and what waits for an answer on it is answered as cut off.
+    fn ended(&self) {
         *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.link.send_modify(|link| link.up = false);
+        let mut calls = self.calls.lock().unwrap_or_else(|e| e.into_inner());
+        calls.waiting.clear();
+        calls.unserved.clear();
     }
 
     async fn run(
@@ -282,8 +423,7 @@ impl Session {
                     let opened_at = Instant::now();
                     self.serve(inbound, keepalive, generation, load.as_ref())
                         .await;
-                    *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                    self.link.send_modify(|link| link.up = false);
+                    self.ended();
                     if *stopping.borrow() {
                         return;
                     }
@@ -381,15 +521,55 @@ impl Session {
                     "The engine pushed an actor operation this worker did not ask for"
                 );
             }
+            Inbound::Reply(reply) => {
+                let waiting = self
+                    .calls
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .waiting
+                    .remove(&reply.request_id());
+                match waiting {
+                    Some(answer) => {
+                        let _ = answer.send(reply);
+                    }
+                    None => tracing::debug!("A reply on the worker session that nothing waits for"),
+                }
+            }
+            Inbound::CancelTask(token) => {
+                let cancel = self.cancel_task.lock().unwrap_or_else(|e| e.into_inner());
+                let stopped = cancel.as_ref().is_some_and(|cancel| cancel(&token));
+                if !stopped {
+                    tracing::debug!("The engine asked to cancel a task this worker is not running");
+                }
+            }
+            Inbound::CancelActorOperation(operation_id) => {
+                // Actor operations are polled: a cancelled one is stopped
+                // the way a polled one is.
+                tracing::debug!(
+                    %operation_id,
+                    "The engine asked on the worker session to cancel an actor operation"
+                );
+            }
+            Inbound::Evict { runs, instances } => {
+                // Their next activation, wherever it lands, carries the
+                // whole journal: what is kept of it here is of no use.
+                if let Some(histories) = crate::wire::history::RunHistories::of_process_if_any() {
+                    for run in &runs {
+                        histories.forget(run);
+                    }
+                }
+                tracing::debug!(
+                    runs = runs.len(),
+                    instances,
+                    "The engine no longer routes these runs to this worker"
+                );
+            }
             Inbound::Drain => {
                 // The engine is shutting down, or moving the session: end
                 // this stream and open another.
                 tracing::info!("The engine asked the worker session to move; reopening it");
                 return false;
             }
-            // Cancellations still reach a task on its next heartbeat;
-            // evictions and wake-ups are for what the worker does not take
-            // on the stream yet.
             Inbound::Other => {}
         }
         true

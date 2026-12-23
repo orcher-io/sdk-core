@@ -88,6 +88,14 @@ pub struct Script {
     pub pushed_activations: VecDeque<PollWorkflowExecutionResponse>,
     /// The sessions that drained, by the reason they gave.
     pub session_drains: Vec<String>,
+    /// The reports that arrived on a session, by message name, in order.
+    pub session_reports: Vec<&'static str>,
+    /// Reports a session answers UNIMPLEMENTED, by message name.
+    pub session_unserved: Vec<&'static str>,
+    /// Tasks to cancel on a session, by token, once one is open.
+    pub session_cancels: VecDeque<Vec<u8>>,
+    /// Runs to evict on a session, once one is open.
+    pub session_evictions: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -667,6 +675,103 @@ impl ActorService for Engine {
     }
 }
 
+impl Engine {
+    /// Answer a report that arrived on a session as the unary call of the
+    /// same name would, through the same handler.
+    async fn answer_on_session(
+        &self,
+        message: worker_message::Message,
+    ) -> Result<Option<session_reply::Answer>, Status> {
+        use session_reply::Answer;
+        use worker_message::Message;
+        Ok(Some(match message {
+            Message::CompleteWorkflow(r) => Answer::CompleteWorkflow(
+                self.complete_workflow_execution(Request::new(r))
+                    .await?
+                    .into_inner(),
+            ),
+            Message::FailWorkflow(r) => Answer::FailWorkflow(
+                self.fail_workflow_execution(Request::new(r))
+                    .await?
+                    .into_inner(),
+            ),
+            Message::ReleaseWorkflow(r) => Answer::ReleaseWorkflow(
+                self.release_workflow_execution(Request::new(r))
+                    .await?
+                    .into_inner(),
+            ),
+            Message::CheckpointWorkflows(r) => Answer::CheckpointWorkflows(
+                self.checkpoint_workflow_execution(Request::new(r))
+                    .await?
+                    .into_inner(),
+            ),
+            Message::ReplayVerdict(r) => Answer::ReplayVerdict(
+                self.record_replay_verdict(Request::new(r))
+                    .await?
+                    .into_inner(),
+            ),
+            Message::CompleteTask(r) => Answer::CompleteTask(
+                self.complete_task_execution(Request::new(r))
+                    .await?
+                    .into_inner(),
+            ),
+            Message::FailTask(r) => Answer::FailTask(
+                self.fail_task_execution(Request::new(r))
+                    .await?
+                    .into_inner(),
+            ),
+            Message::AppendStream(r) => {
+                Answer::AppendStream(self.append_run_stream(Request::new(r)).await?.into_inner())
+            }
+            // Several heartbeats in one message, each handled as a
+            // heartbeat of its own.
+            Message::TaskHeartbeats(r) => {
+                let mut answers = Vec::new();
+                for entry in r.heartbeats {
+                    let answer = self
+                        .record_task_heartbeat(Request::new(RecordTaskHeartbeatRequest {
+                            task_token: entry.task_token,
+                            namespace: r.namespace.clone(),
+                            identity: r.identity.clone(),
+                            details: entry.details,
+                            ..Default::default()
+                        }))
+                        .await?
+                        .into_inner();
+                    answers.push(TaskHeartbeatAnswer {
+                        cancel_requested: answer.cancel_requested,
+                        ..Default::default()
+                    });
+                }
+                Answer::TaskHeartbeats(RecordTaskHeartbeatsResponse {
+                    answers,
+                    ..Default::default()
+                })
+            }
+            _ => return Err(Status::unimplemented("not served by the fake engine")),
+        }))
+    }
+}
+
+/// A report's message name, as the session protocol names it.
+fn report_name(message: &worker_message::Message) -> Option<&'static str> {
+    use worker_message::Message;
+    Some(match message {
+        Message::CompleteWorkflow(_) => "CompleteWorkflow",
+        Message::FailWorkflow(_) => "FailWorkflow",
+        Message::ReleaseWorkflow(_) => "ReleaseWorkflow",
+        Message::CheckpointWorkflows(_) => "CheckpointWorkflows",
+        Message::ReplayVerdict(_) => "ReplayVerdict",
+        Message::CompleteTask(_) => "CompleteTask",
+        Message::FailTask(_) => "FailTask",
+        Message::CancelTask(_) => "CancelTask",
+        Message::TaskHeartbeats(_) => "TaskHeartbeats",
+        Message::AppendStream(_) => "AppendStream",
+        Message::CompleteActorOperation(_) => "CompleteActorOperation",
+        _ => return None,
+    })
+}
+
 #[tonic::async_trait]
 impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
     /// Pushes the scripted work as the session's credit allows: one item
@@ -715,12 +820,64 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                             Some(worker_message::Message::Drain(drain)) => {
                                 engine.script().session_drains.push(drain.reason);
                             }
-                            _ => {}
+                            Some(report) => {
+                                let Some(name) = report_name(&report) else { continue };
+                                let unserved = {
+                                    let mut script = engine.script();
+                                    script.session_reports.push(name);
+                                    script.session_unserved.contains(&name)
+                                };
+                                let answered = if unserved {
+                                    Err(Status::unimplemented("not served on sessions"))
+                                } else {
+                                    engine.answer_on_session(report).await
+                                };
+                                let reply = match answered {
+                                    Ok(answer) => SessionReply {
+                                        request_id: message.request_id,
+                                        answer,
+                                        ..Default::default()
+                                    },
+                                    Err(status) => SessionReply {
+                                        request_id: message.request_id,
+                                        error: Some(SessionError {
+                                            code: status.code() as u32,
+                                            message: status.message().to_string(),
+                                            ..Default::default()
+                                        }),
+                                        ..Default::default()
+                                    },
+                                };
+                                let _ = out.send(Ok(EngineMessage {
+                                    message: Some(engine_message::Message::Reply(reply)),
+                                    ..Default::default()
+                                }));
+                            }
+                            None => {}
                         }
                     }
                     _ = tick.tick() => {}
                 }
                 let mut script = engine.script();
+                while let Some(token) = script.session_cancels.pop_front() {
+                    let _ = out.send(Ok(EngineMessage {
+                        message: Some(engine_message::Message::Cancel(CancelRequested {
+                            target: Some(cancel_requested::Target::TaskToken(token)),
+                            ..Default::default()
+                        })),
+                        ..Default::default()
+                    }));
+                }
+                if !script.session_evictions.is_empty() {
+                    let runs = std::mem::take(&mut script.session_evictions);
+                    let _ = out.send(Ok(EngineMessage {
+                        message: Some(engine_message::Message::Evict(Evict {
+                            runs,
+                            ..Default::default()
+                        })),
+                        ..Default::default()
+                    }));
+                }
                 let tasks = credit.entry(WorkKind::Task as i32).or_default();
                 while *tasks > 0 {
                     let Some(task) = script.pushed_tasks.pop_front() else {
