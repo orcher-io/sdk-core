@@ -727,6 +727,8 @@ impl ActorService for Engine {
 impl Engine {
     /// Answer a report that arrived on a session as the unary call of the
     /// same name would, through the same handler.
+    // The handlers' own error type; newer clippy finds it large.
+    #[allow(clippy::result_large_err)]
     async fn answer_on_session(
         &self,
         message: worker_message::Message,
