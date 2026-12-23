@@ -472,3 +472,103 @@ async fn an_exclusive_operation_writes_to_its_actors_streams() {
     assert_eq!(engine.script().append_calls.len(), 1);
     host.shutdown().await;
 }
+
+/// Answers every actor operation the host hands over, until pulls end.
+fn answer_every_operation(host: &Host) -> tokio::task::JoinHandle<()> {
+    let language = host.clone();
+    tokio::spawn(async move {
+        while let Some(operation) = language.typed().next_actor_operation().await {
+            let _ = language
+                .typed()
+                .complete_actor_operation(ActorResult {
+                    operation_id: operation.operation_id,
+                    execution_id: operation.execution_id,
+                    result: Some(actor_result::Result::Value(Payload {
+                        data: b"done".to_vec(),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })
+                .await;
+        }
+    })
+}
+
+/// Every actor poll names the registration it is made under, and a worker
+/// that stops ends that registration, so the actor service hands it nothing
+/// more.
+#[tokio::test]
+async fn a_stopping_worker_ends_its_actor_registration() {
+    let engine = Engine::default();
+    engine.script().ends_actor_registrations = true;
+    let host = actor_worker(&engine).await;
+    eventually("an actor poll", || {
+        !engine.script().actor_poll_registrations.is_empty()
+    })
+    .await;
+
+    tokio::time::timeout(Duration::from_secs(15), host.shutdown())
+        .await
+        .expect("shutdown in time");
+    let script = engine.script();
+    assert!(
+        script
+            .actor_poll_registrations
+            .iter()
+            .all(|named| named == "reg-1"),
+        "{:?}",
+        script.actor_poll_registrations
+    );
+    assert_eq!(script.handler_deregistrations.len(), 1);
+    assert_eq!(script.handler_deregistrations[0].registration_id, "reg-1");
+    assert!(!script.handler_deregistrations[0].service_id.is_empty());
+}
+
+/// An operation that a poll open at shutdown brings, claimed just as the
+/// registration ended, still reaches the language and is answered, rather
+/// than being dropped with the driver and left to the engine's timeout.
+#[tokio::test]
+async fn an_operation_brought_by_a_poll_open_at_shutdown_is_answered() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.ends_actor_registrations = true;
+        script.operations_at_deregistration = vec![operation("op-late", OperationMode::Exclusive)];
+    }
+    let host = actor_worker(&engine).await;
+    let language = answer_every_operation(&host);
+    eventually("an actor poll", || {
+        !engine.script().actor_poll_registrations.is_empty()
+    })
+    .await;
+
+    tokio::time::timeout(Duration::from_secs(15), host.shutdown())
+        .await
+        .expect("shutdown in time");
+    let completions = engine.script().actor_completions.clone();
+    assert_eq!(
+        completions
+            .iter()
+            .map(|done| done.operation_id.as_str())
+            .collect::<Vec<_>>(),
+        ["op-late"],
+        "the operation the open poll brought was not answered"
+    );
+    language.abort();
+}
+
+/// Against an engine that cannot end a registration, a stopping worker
+/// stops as before.
+#[tokio::test]
+async fn a_worker_stops_against_an_engine_that_cannot_end_registrations() {
+    let engine = Engine::default();
+    let host = actor_worker(&engine).await;
+    eventually("an actor poll", || {
+        !engine.script().actor_poll_registrations.is_empty()
+    })
+    .await;
+    tokio::time::timeout(Duration::from_secs(15), host.shutdown())
+        .await
+        .expect("shutdown in time");
+    assert!(engine.script().handler_deregistrations.is_empty());
+}
