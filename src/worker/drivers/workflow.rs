@@ -598,6 +598,10 @@ impl WorkflowDriver {
     )> {
         let config = Arc::new(config);
 
+        crate::transport::plaintext::check_credential_transport(
+            &config.server_url,
+            config.api_key.is_some(),
+        )?;
         let mut channel_manager = match config.tls_config {
             Some(ref tls) => ChannelManager::with_tls(config.server_url.clone(), tls.clone()),
             None => ChannelManager::new(config.server_url.clone()),

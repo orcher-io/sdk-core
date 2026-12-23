@@ -172,6 +172,10 @@ impl Host {
                 "the worker registered no workflow, task or actor to run".to_string(),
             ));
         }
+        crate::transport::plaintext::check_credential_transport(
+            &config.connection.url,
+            config.connection.api_key.is_some(),
+        )?;
         // One worker's wire measurements, shared by all its connections.
         let wire = WireMetrics::new();
         // What the worker is running and has run, counted by the drivers and

@@ -19,6 +19,9 @@
 //!
 //! A value that is not an envelope is returned by `open` as it is. Workflows
 //! started before a codec was configured therefore stay readable after it is.
+//! [`PayloadSeal::sealed_only`] refuses such values instead, so that whoever
+//! can write to the engine's storage cannot put a plain value where a sealed
+//! one belongs.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -65,12 +68,17 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 #[derive(Clone)]
 pub struct PayloadSeal {
     chain: Arc<CodecChain>,
+    /// Refuse values that are not sealed.
+    sealed_only: bool,
 }
 
 impl From<Arc<CodecChain>> for PayloadSeal {
     /// Seals with a chain that is shared with something else.
     fn from(chain: Arc<CodecChain>) -> Self {
-        Self { chain }
+        Self {
+            chain,
+            sealed_only: false,
+        }
     }
 }
 
@@ -85,6 +93,7 @@ impl std::fmt::Debug for PayloadSeal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PayloadSeal")
             .field("codecs", &self.chain.len())
+            .field("sealed_only", &self.sealed_only)
             .finish()
     }
 }
@@ -95,7 +104,27 @@ impl PayloadSeal {
     pub fn new(chain: CodecChain) -> Self {
         Self {
             chain: Arc::new(chain),
+            sealed_only: false,
         }
+    }
+
+    /// Refuses every value that is not sealed, except an empty one, rather
+    /// than using it as it is.
+    ///
+    /// Without this, a plain value is read as it is, which keeps runs
+    /// started before the codec was configured readable, but also lets
+    /// whoever can change what the engine stores replace a sealed value with
+    /// a plain one unnoticed. Turn it on once every run and every client
+    /// that writes payloads (starts, signals, updates) seals with this
+    /// chain.
+    pub fn sealed_only(mut self) -> Self {
+        self.sealed_only = true;
+        self
+    }
+
+    /// Whether values that are not sealed are refused.
+    pub fn is_sealed_only(&self) -> bool {
+        self.sealed_only
     }
 
     /// `plain` as the engine is to store it.
@@ -136,9 +165,17 @@ impl PayloadSeal {
     /// # Errors
     ///
     /// Fails if `stored` is sealed and cannot be decoded: the wrong key, a
-    /// key this chain lacks, or data that was altered.
+    /// key this chain lacks, or data that was altered. With
+    /// [`sealed_only`](Self::sealed_only), also fails if `stored` is not
+    /// empty and not sealed.
     pub fn open(&self, stored: &[u8]) -> Result<Option<Vec<u8>>> {
         let Some(envelope) = Envelope::read(stored) else {
+            if self.sealed_only && !stored.is_empty() && !self.chain.is_empty() {
+                return Err(Error::codec(
+                    "a payload arrived that is not sealed, and this seal takes only sealed \
+                     payloads (PayloadSeal::sealed_only)",
+                ));
+            }
             return Ok(None);
         };
         let data = BASE64
@@ -302,5 +339,22 @@ mod tests {
         let mut bytes = b"{\"a\":1}".to_vec();
         seal(None, &mut bytes).unwrap();
         assert_eq!(bytes, b"{\"a\":1}");
+    }
+
+    #[test]
+    fn sealed_only_refuses_a_plain_value_but_not_an_empty_one() {
+        let seal = PayloadSeal::new(CodecChain::new().with_codec(GzipPayloadCodec::default()))
+            .sealed_only();
+        let sealed = seal.seal(b"{\"amount\":7}").unwrap();
+        assert_eq!(
+            seal.open(&sealed).unwrap().unwrap(),
+            b"{\"amount\":7}".to_vec()
+        );
+        let error = seal.open(b"{\"amount\":7}").unwrap_err();
+        assert!(error.to_string().contains("not sealed"), "{error}");
+        assert_eq!(seal.open(b"").unwrap(), None);
+
+        let lenient = PayloadSeal::new(CodecChain::new().with_codec(GzipPayloadCodec::default()));
+        assert_eq!(lenient.open(b"{\"amount\":7}").unwrap(), None);
     }
 }

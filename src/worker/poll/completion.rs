@@ -309,7 +309,7 @@ pub(crate) enum Delivery<T> {
 ///
 /// The same for every report a driver sends, so each driver builds one and
 /// shares it between the reports it has in flight.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct Caller {
     pub(crate) namespace: String,
     pub(crate) identity: String,
@@ -321,6 +321,22 @@ pub(crate) struct Caller {
     /// Seals the payloads of every report and opens those of every answer;
     /// none sends and receives them as they are.
     pub(crate) payload_seal: Option<crate::payload::PayloadSeal>,
+}
+
+impl std::fmt::Debug for Caller {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Caller")
+            .field("namespace", &self.namespace)
+            .field("identity", &self.identity)
+            .field(
+                "api_key",
+                &crate::transport::credentials::redacted(&self.api_key),
+            )
+            .field("organization_id", &self.organization_id)
+            .field("protocol_version", &self.protocol_version)
+            .field("payload_seal", &self.payload_seal)
+            .finish()
+    }
 }
 
 impl From<&WorkflowDriverConfig> for Caller {
