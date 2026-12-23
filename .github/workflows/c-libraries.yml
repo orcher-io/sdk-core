@@ -2,8 +2,13 @@ name: C libraries
 
 # Builds the C interface (capi/) for every platform a language SDK loads it
 # on. On a pull request that touches it, the builds are checked; on a
-# release, release.yml calls this with the release's tag and every archive
+# release, release.yml calls this with the release's tag and each archive
 # and its SHA-256 are attached to that release.
+#
+# A release does not wait on every platform: the libraries that built are
+# attached even when another build is missing. A build GitHub cancels for
+# want of a runner (as happened with arm64 Macs in December 2026) is re-run
+# by c-libraries-retry.yml, and attaches its library once it builds.
 #
 # Linux: glibc builds target glibc 2.17 and link libgcc statically
 # (cargo-zigbuild), so they load on old distributions and on images without
@@ -104,7 +109,9 @@ jobs:
           path: ${{ steps.package.outputs.name }}.tar.gz*
 
   attach:
-    if: inputs.tag
+    # Also after a build failed or was cancelled: what built is attached,
+    # and a re-run of the missing build runs this again with it.
+    if: always() && inputs.tag
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -114,6 +121,15 @@ jobs:
         with:
           path: libraries
           merge-multiple: true
-      - run: gh release upload "${{ inputs.tag }}" libraries/* --clobber --repo "${{ github.repository }}"
+      - name: Upload what built
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(libraries/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::warning::no library built; nothing to attach"
+            exit 0
+          fi
+          gh release upload "${{ inputs.tag }}" "${files[@]}" --clobber --repo "${{ github.repository }}"
         env:
           GH_TOKEN: ${{ github.token }}
