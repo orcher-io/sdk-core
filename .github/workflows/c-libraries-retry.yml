@@ -1,12 +1,21 @@
 name: Retry C libraries
 
 # A release's library builds (c-libraries.yml, called by release.yml) that
-# GitHub cancelled because no runner took them are re-run here, every hour,
-# until they build or the release is three days old. Each re-run attaches
+# GitHub cancelled because no runner took them are re-run here until they
+# build or the release is three days old. It starts when a Release run
+# completes. When it has re-run anything, it waits for those runs to finish
+# and then starts itself again, so a build starved again is queued again
+# without depending on GitHub's hourly schedule, which can delay or drop
+# runs (it started none of this workflow's on 2026-12-23). A re-run started
+# with the workflow token starts no workflow_run of its own, hence the
+# dispatch. The schedule stays as a second way in. Each re-run attaches
 # its library to the release. Only jobs cancelled for want of a runner are
 # re-run: a build that failed, or one someone cancelled, is left as it is.
 
 on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
@@ -24,10 +33,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Re-run library builds that found no runner
+        id: retry
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          rerun=()
           since=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
           runs=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?created=>=$since&status=completed&per_page=50" \
             --jq '.workflow_runs[].id')
@@ -47,12 +58,35 @@ jobs:
               # Nothing else in the run failed: every starved build at once.
               echo "Re-running the ${#starved[@]} starved builds of release run $run"
               gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" \
+                && rerun+=("$run") \
                 || echo "::warning::could not re-run release run $run"
             else
               # Something else failed too, and is not re-run here: one starved
-              # build (and the attach after it) now, the next on a later hour.
+              # build (and the attach after it) now, the next on a later look.
               echo "Re-running job ${starved[0]} of release run $run"
               gh api -X POST "repos/$REPO/actions/jobs/${starved[0]}/rerun" \
+                && rerun+=("$run") \
                 || echo "::warning::could not re-run job ${starved[0]}"
             fi
           done
+          echo "rerun=${rerun[*]}" >> "$GITHUB_OUTPUT"
+
+      # Wait for what was re-run to finish (a starved build is cancelled
+      # again after GitHub's queue wait), then look again. Within the job's
+      # six hours; past them the schedule, or the next Release, carries on.
+      - name: Look again once the re-runs finish
+        if: steps.retry.outputs.rerun != ''
+        timeout-minutes: 340
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RERUN: ${{ steps.retry.outputs.rerun }}
+        run: |
+          sleep 60
+          for run in $RERUN; do
+            until [ "$(gh api "repos/$REPO/actions/runs/$run" --jq .status)" = completed ]; do
+              sleep 300
+            done
+          done
+          gh api -X POST "repos/$REPO/actions/workflows/c-libraries-retry.yml/dispatches" \
+            -f ref="$(gh api "repos/$REPO" --jq .default_branch)"
