@@ -442,6 +442,13 @@ impl From<TaskFailure> for Error {
 }
 
 impl Error {
+    /// This error as an encoded `orcher.client.v1.ClientError`: its code
+    /// (one for every language), message and retryability. How an error
+    /// crosses to a language SDK that loads core as a library.
+    pub fn encoded(&self) -> Vec<u8> {
+        crate::wire::client_protocol::encode_error(self)
+    }
+
     /// Returns the [`TaskFailure`] this error carries, if a language SDK built
     /// it from one.
     ///

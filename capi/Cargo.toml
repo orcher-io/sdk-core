@@ -1,0 +1,31 @@
+[package]
+name = "orcher-core-c"
+# Released with sdk-core, under its tag; the interface has its own version,
+# ABI_VERSION.
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["ORCHER Contributors"]
+repository = "https://github.com/orcher-io/sdk-core"
+description = "A C interface over orcher-sdk-core, for language SDKs that load it as a library"
+# Shipped as prebuilt libraries on each sdk-core release, not on crates.io.
+publish = false
+
+[lib]
+name = "orcher_core"
+# cdylib: the library a language loads. rlib: for this crate's own tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+orcher-sdk-core = { path = ".." }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+futures = "0.3"
+
+[dev-dependencies]
+orcher-proto = "0.36"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = "0.12"
+
+[lints]
+workspace = true
