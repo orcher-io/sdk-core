@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.27.2](https://github.com/orcher-io/sdk-core/compare/v0.27.1...v0.27.2) (2026-12-23)
+
+
+### Features
+
+* **actor:** name the namespace on every actor call ([#256](https://github.com/orcher-io/sdk-core/issues/256)) ([1c39ddc](https://github.com/orcher-io/sdk-core/commit/1c39ddc0bbcd52df0637c4a3907611f94c209251))
+* add a C interface for language SDKs that load core as a library ([#248](https://github.com/orcher-io/sdk-core/issues/248)) ([b2b9480](https://github.com/orcher-io/sdk-core/commit/b2b9480c578ce0b1b7eb84ffb2f1fc969926c518))
+* **capi:** export JNI functions for the Java SDK ([#255](https://github.com/orcher-io/sdk-core/issues/255)) ([c4a6846](https://github.com/orcher-io/sdk-core/commit/c4a6846bd84b27f1a2b14c4da762c9618217e093))
+* take runs that move to this release, and refuse those the code does not replay ([#245](https://github.com/orcher-io/sdk-core/issues/245)) ([073dd09](https://github.com/orcher-io/sdk-core/commit/073dd09e5257621c2bb499aa5674474ec53843b3))
+* **worker:** take work from a worker session stream, with polling kept ([#247](https://github.com/orcher-io/sdk-core/issues/247)) ([d7f1b54](https://github.com/orcher-io/sdk-core/commit/d7f1b541193fd3b6e5336f98720dfee93cd87e2b))
+
+
+### Bug Fixes
+
+* **actor:** end the actor registration when a worker stops ([#254](https://github.com/orcher-io/sdk-core/issues/254)) ([9ffde79](https://github.com/orcher-io/sdk-core/commit/9ffde79df5e9fad7a2254e37e64ea21511596665))
+* end children as their failure type says, and keep events and cancellations from being lost to a crash ([#251](https://github.com/orcher-io/sdk-core/issues/251)) ([7c536b1](https://github.com/orcher-io/sdk-core/commit/7c536b1126ad2b12f52273f95cc2528e3796dd23))
+* keep held runs with nothing new to issue, and report a missing workflow as not found ([#249](https://github.com/orcher-io/sdk-core/issues/249)) ([23c8720](https://github.com/orcher-io/sdk-core/commit/23c872031a83cd5a8aea8ed953051635d8a90444))
+* keep two workflows' sessions with the same id apart ([#252](https://github.com/orcher-io/sdk-core/issues/252)) ([cdb0035](https://github.com/orcher-io/sdk-core/commit/cdb00358653bef9ef4b9f98fb1e5f22d4ff618b3))
+* **worker:** hand a task the headers its workflow scheduled it with ([#250](https://github.com/orcher-io/sdk-core/issues/250)) ([c08bb92](https://github.com/orcher-io/sdk-core/commit/c08bb9274adfbb161042085d8b9d99376590ae9a))
+
 ## [0.27.1](https://github.com/orcher-io/sdk-core/compare/v0.27.0...v0.27.1) (2026-12-22)
 
 
