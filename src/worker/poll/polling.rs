@@ -560,6 +560,10 @@ impl WorkflowExecutionPoller {
             "WorkflowPoller: Connecting to ORCHER server..."
         );
 
+        crate::transport::plaintext::check_credential_transport(
+            &address,
+            config.api_key.is_some(),
+        )?;
         // Through the same builder as the driver's channel manager, so this
         // connection carries the same TLS setting as the one that was just
         // reported connected.
@@ -1607,6 +1611,10 @@ impl TaskExecutionPoller {
             "TaskPoller: Connecting to ORCHER server..."
         );
 
+        crate::transport::plaintext::check_credential_transport(
+            &address,
+            config.api_key.is_some(),
+        )?;
         // Through the same builder as the driver's channel manager, so this
         // connection carries the same TLS setting as the one that was just
         // reported connected.
@@ -2491,6 +2499,10 @@ impl ActorOperationPoller {
             "ActorPoller: Connecting to ORCHER server..."
         );
 
+        crate::transport::plaintext::check_credential_transport(
+            &address,
+            config.api_key.is_some(),
+        )?;
         // Through the same builder as the driver's channel manager, so this
         // connection carries the same TLS setting as the one that was just
         // reported connected.
