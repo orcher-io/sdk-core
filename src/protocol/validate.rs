@@ -7,9 +7,13 @@ use crate::protocol::ExecutionResult;
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidCommand`] if the run ID is empty, a successful result carries no
-/// commands, query responses or update results, a failed result carries no error, or the
-/// result has more than one terminal command or a terminal command that is not last.
+/// Returns [`Error::InvalidCommand`] if the run ID is empty, a failed result carries no
+/// error, or the result has more than one terminal command or a terminal command that is
+/// not last.
+///
+/// A successful result may carry nothing at all: code that has nothing new to issue (a run
+/// held between activations, woken by a task it is not waiting for) leaves the run
+/// suspended as it was, which the engine accepts.
 pub(crate) fn validate_execution_result(result: &ExecutionResult) -> Result<()> {
     if result.run_id.is_empty() {
         return Err(Error::InvalidCommand {
@@ -17,22 +21,10 @@ pub(crate) fn validate_execution_result(result: &ExecutionResult) -> Result<()> 
         });
     }
 
-    // A successful result may carry only query or update responses and no commands.
-    if result.successful {
-        if result.commands.is_empty()
-            && result.query_responses.is_empty()
-            && result.update_results.is_empty()
-        {
-            return Err(Error::InvalidCommand {
-                reason: "Successful result must have commands or query responses".to_string(),
-            });
-        }
-    } else {
-        if result.error.is_none() {
-            return Err(Error::InvalidCommand {
-                reason: "Failed result must have an error".to_string(),
-            });
-        }
+    if !result.successful && result.error.is_none() {
+        return Err(Error::InvalidCommand {
+            reason: "Failed result must have an error".to_string(),
+        });
     }
 
     // At most one terminal command, and it must come last: nothing can follow the end of a run.
@@ -84,10 +76,11 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_execution_result_no_commands() {
+    fn a_successful_result_with_nothing_new_is_valid() {
+        // A run that waits, with nothing new to issue.
         let result = ExecutionResult::success("run-123".to_string(), vec![]);
 
-        assert!(validate_execution_result(&result).is_err());
+        assert!(validate_execution_result(&result).is_ok());
     }
 
     #[test]

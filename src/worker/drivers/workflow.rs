@@ -489,12 +489,7 @@ fn verdict_of(
         }
         Err(e) => return failed_verdict(e.to_string()),
     };
-    // Code that replays its history and waits with nothing new to issue
-    // answers no commands, which no ordinary answer may.
-    let waits = result.successful && result.commands.is_empty();
-    if let Err(e) =
-        validate_execution_result(&result).or_else(|e| if waits { Ok(()) } else { Err(e) })
-    {
+    if let Err(e) = validate_execution_result(&result) {
         return failed_verdict(format!("Invalid execution result: {e}"));
     }
     if let Some(violation) =
