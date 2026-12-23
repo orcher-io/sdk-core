@@ -7,6 +7,7 @@ pub mod credentials;
 pub mod instrument;
 pub mod limits;
 pub mod non_grpc;
+pub mod plaintext;
 
 // Channel manager and TLS config.
 pub use channel::TlsConfig;
