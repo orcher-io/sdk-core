@@ -82,10 +82,21 @@ use std::io::Read;
 /// assert_eq!(decompressed.data, payload.data);
 /// # Ok::<(), orcher_sdk_core::error::Error>(())
 /// ```
+///
+/// Decoding stops at [`max_decoded_bytes`](Self::max_decoded_bytes): a
+/// payload that would decompress to more is refused, so a small payload
+/// cannot expand to fill the worker's memory.
 #[derive(Debug, Clone)]
 pub struct GzipPayloadCodec {
     compression_level: Compression,
+    max_decoded_bytes: usize,
 }
+
+/// The most a payload decodes to by default: eight times the default
+/// message size limit, room for any payload that compressed well enough to
+/// be sent.
+pub const DEFAULT_MAX_DECODED_BYTES: usize =
+    8 * crate::transport::limits::DEFAULT_MAX_MESSAGE_BYTES;
 
 impl GzipPayloadCodec {
     /// Creates a codec with the given compression level.
@@ -105,7 +116,22 @@ impl GzipPayloadCodec {
     /// let none = GzipPayloadCodec::new(Compression::none());
     /// ```
     pub fn new(compression_level: Compression) -> Self {
-        Self { compression_level }
+        Self {
+            compression_level,
+            max_decoded_bytes: DEFAULT_MAX_DECODED_BYTES,
+        }
+    }
+
+    /// Refuses to decode a payload to more than `max` bytes; the default is
+    /// [`DEFAULT_MAX_DECODED_BYTES`].
+    pub fn with_max_decoded_bytes(mut self, max: usize) -> Self {
+        self.max_decoded_bytes = max;
+        self
+    }
+
+    /// The most a payload decodes to.
+    pub fn max_decoded_bytes(&self) -> usize {
+        self.max_decoded_bytes
     }
 
     /// Creates a codec with the fastest compression (level 1).
@@ -173,7 +199,12 @@ impl PayloadCodec for GzipPayloadCodec {
             )));
         }
 
-        let mut decoder = GzDecoder::new(&payload.data[..]);
+        // One byte past the limit is read, to tell a payload at the limit
+        // from one over it.
+        let limit = u64::try_from(self.max_decoded_bytes)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let mut decoder = GzDecoder::new(&payload.data[..]).take(limit);
         let mut decompressed_data = Vec::new();
 
         decoder.read_to_end(&mut decompressed_data).map_err(|e| {
@@ -182,6 +213,13 @@ impl PayloadCodec for GzipPayloadCodec {
                 e
             ))
         })?;
+        if decompressed_data.len() > self.max_decoded_bytes {
+            return Err(Error::codec(format!(
+                "Gzip payload refused: it decompresses to more than {} bytes, the most this \
+                 codec decodes (GzipPayloadCodec::with_max_decoded_bytes)",
+                self.max_decoded_bytes
+            )));
+        }
 
         let mut decoded = Payload::new(decompressed_data, payload.metadata.clone());
 
@@ -399,5 +437,20 @@ mod tests {
 
         let decoded = codec.decode(&encoded).unwrap();
         assert_eq!(decoded.data, large_data);
+    }
+
+    #[test]
+    fn a_payload_that_expands_past_the_limit_is_refused() {
+        let big = Payload::new(vec![0u8; 1 << 20], Default::default());
+        let codec = GzipPayloadCodec::default();
+        let compressed = codec.encode(&big).unwrap();
+        assert!(compressed.data.len() < 4096);
+
+        let limited = GzipPayloadCodec::default().with_max_decoded_bytes((1 << 20) - 1);
+        let error = limited.decode(&compressed).unwrap_err();
+        assert!(error.to_string().contains("more than"), "{error}");
+
+        let exact = GzipPayloadCodec::default().with_max_decoded_bytes(1 << 20);
+        assert_eq!(exact.decode(&compressed).unwrap().data.len(), 1 << 20);
     }
 }

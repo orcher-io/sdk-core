@@ -16,7 +16,7 @@ pub mod encryption;
 pub mod gzip;
 
 pub use encryption::EncryptionPayloadCodec;
-pub use gzip::GzipPayloadCodec;
+pub use gzip::{GzipPayloadCodec, DEFAULT_MAX_DECODED_BYTES};
 
 /// A reversible transformation of payload bytes.
 ///

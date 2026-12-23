@@ -270,6 +270,10 @@ impl std::fmt::Debug for Connection {
 }
 
 fn endpoint(options: &ConnectOptions) -> Result<tonic::transport::Endpoint> {
+    crate::transport::plaintext::check_credential_transport(
+        &options.url,
+        options.api_key.is_some(),
+    )?;
     build_endpoint(
         &options.url,
         options.tls.as_ref(),
