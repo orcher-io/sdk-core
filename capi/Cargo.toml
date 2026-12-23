@@ -20,6 +20,8 @@ crate-type = ["cdylib", "rlib"]
 orcher-sdk-core = { path = ".." }
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 futures = "0.3"
+# The JNI functions Java 21 calls (see src/jni.rs): JNI's C types only.
+jni-sys = "0.4"
 
 [dev-dependencies]
 orcher-proto = "0.36"

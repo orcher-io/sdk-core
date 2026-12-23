@@ -2,7 +2,7 @@
 
 A C interface over orcher-sdk-core, for language SDKs that load core as a
 library instead of linking it: Go loads it with purego (no C compiler,
-cross-compiling still works), and Java can load the same library later. The
+cross-compiling still works), and Java loads the same library through JNI. The
 language runs workflow, task and actor code; core does everything else:
 connecting, polling or the worker stream, the governor, replay.
 
@@ -32,6 +32,20 @@ The contract is [`include/orcher_core.h`](include/orcher_core.h).
 - **Versioning.** `orcher_abi_version()` must equal the header's
   `ORCHER_ABI_VERSION`. A new function keeps the version; a changed
   signature or meaning raises it.
+
+## Java
+
+Java 21 has no stable way to call C functions, so the library also exports
+JNI functions for the Java SDK's `io.orcher.internal.NativeCore`
+([`src/jni.rs`](src/jni.rs)), one per C function, with the same meaning.
+Handles are `long`, messages `byte[]` (null for none). `poll` is
+`orcher_wait`: it fills arrays the caller passes in and returns how many it
+filled. The calls that never wait write their answer to the first place of a
+`byte[][]`. Every byte the library hands out is copied into a Java array and
+freed before the call returns, the library never calls into Java, and a
+panic ends the call with an error instead of reaching the JVM.
+[`tests/java`](tests/java) declares the class exactly as the Java SDK does,
+and CI loads the library from Java on Linux, macOS and Windows.
 
 ## Builds
 

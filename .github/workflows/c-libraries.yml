@@ -89,6 +89,17 @@ jobs:
           dir=target/${{ matrix.target }}/release-c
           cc -Wall -Werror -I capi/include capi/tests/smoke.c -L "$dir" -lorcher_core -o smoke
           LD_LIBRARY_PATH="$dir" DYLD_LIBRARY_PATH="$dir" ./smoke
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-pc-windows-msvc'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Load and call it from Java
+        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-pc-windows-msvc'
+        shell: bash
+        run: |
+          javac -d java-smoke capi/tests/java/io/orcher/internal/*.java
+          java -Xcheck:jni -Djava.library.path=target/${{ matrix.target }}/release-c -cp java-smoke io.orcher.internal.Smoke
       - name: Package
         id: package
         shell: bash

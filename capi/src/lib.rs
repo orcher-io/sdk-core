@@ -1,6 +1,6 @@
 //! A C interface over orcher-sdk-core, for language SDKs that load it as a
-//! library (Go through purego; Java later). `include/orcher_core.h` is its
-//! contract, and `README.md` how it is used.
+//! library (Go through purego, Java through the JNI functions in `jni.rs`).
+//! `include/orcher_core.h` is its contract, and `README.md` how it is used.
 //!
 //! Everything crosses as protocol messages' bytes: the host's work as
 //! `orcher.kernel.v1` and `orcher.host.v1` messages (core's
@@ -22,6 +22,8 @@ use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
+
+mod jni;
 
 use futures::future::{AbortHandle, Abortable};
 use futures::FutureExt;
