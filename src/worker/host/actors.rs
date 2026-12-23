@@ -116,6 +116,9 @@ pub(crate) struct ActorService {
     client: ActorServiceClient<crate::transport::instrument::WireChannel>,
     api_key: Option<String>,
     organization_id: Option<String>,
+    /// The worker's namespace, named on every call: actors, their state and
+    /// their registrations are the namespace's own.
+    namespace: String,
     /// Applied to state values written and removed from those read.
     seal: Option<crate::payload::PayloadSeal>,
 }
@@ -139,6 +142,7 @@ impl ActorService {
                 .max_encoding_message_size(max),
             api_key: config.connection.api_key.clone(),
             organization_id: config.connection.organization_id.clone(),
+            namespace: config.connection.namespace.clone(),
             seal: config.connection.payload_seal.clone(),
         })
     }
@@ -160,6 +164,7 @@ impl ActorService {
     ) -> Result<String> {
         let request = RegisterHandlersRequest {
             service_id: service_id.to_string(),
+            namespace: self.namespace.clone(),
             handlers: handlers
                 .iter()
                 .map(|handler| engine::ActorHandler {
@@ -201,6 +206,7 @@ impl ActorService {
             .client
             .clone()
             .get_state(self.request(GetStateRequest {
+                namespace: self.namespace.clone(),
                 actor_name: scope.actor_name.clone(),
                 key: scope.key.clone(),
                 state_key: state_key.to_string(),
@@ -225,6 +231,7 @@ impl ActorService {
         expected_version: Option<&str>,
     ) -> Result<String> {
         let mut request = SetStateRequest {
+            namespace: self.namespace.clone(),
             actor_name: scope.actor_name.clone(),
             key: scope.key.clone(),
             state_key: state_key.to_string(),
@@ -256,6 +263,7 @@ impl ActorService {
             .client
             .clone()
             .delete_state(self.request(DeleteStateRequest {
+                namespace: self.namespace.clone(),
                 actor_name: scope.actor_name.clone(),
                 key: scope.key.clone(),
                 state_key: state_key.to_string(),
@@ -274,6 +282,7 @@ impl ActorService {
             .client
             .clone()
             .list_state_keys(self.request(ListStateKeysRequest {
+                namespace: self.namespace.clone(),
                 actor_name: scope.actor_name.clone(),
                 key: scope.key.clone(),
                 execution_id: scope.execution_id.clone(),

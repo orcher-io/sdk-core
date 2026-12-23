@@ -357,7 +357,8 @@ impl ActorDriver {
             .await?
             .with_scaler(std::sync::Arc::clone(&scaler), poller_idx)
             .with_credits(Arc::clone(&credits))
-            .with_registration(registration.clone());
+            .with_registration(registration.clone())
+            .with_namespace(config.namespace.clone());
 
             let poller_id = poller_idx;
             tokio::spawn(async move {
@@ -688,6 +689,7 @@ impl ActorDriver {
         };
         let request = DeregisterHandlersRequest {
             service_id: self.config.service_id.clone(),
+            namespace: self.config.namespace.clone(),
             registration_id: registration_id.clone(),
             ..Default::default()
         };
@@ -741,6 +743,7 @@ impl ActorDriver {
 
         let request = HeartbeatRequest {
             service_id: self.config.service_id.clone(),
+            namespace: self.config.namespace.clone(),
             registration_id: self.registration.get().unwrap_or_default(),
             status: WorkerStatus::Healthy as i32,
             metrics: Some(WorkerMetrics {

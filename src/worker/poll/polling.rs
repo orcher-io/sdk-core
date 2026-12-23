@@ -2531,6 +2531,12 @@ impl ActorOperationPoller {
         })
     }
 
+    /// Poll for the operations of namespace `namespace` only.
+    pub(crate) fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
+        self.poll_request_template.namespace = namespace.into();
+        self
+    }
+
     /// Make each poll under the registration `registration` names when it is
     /// sent: the actor service ends a poll made under one that has ended.
     pub(crate) fn with_registration(

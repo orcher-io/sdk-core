@@ -572,3 +572,69 @@ async fn a_worker_stops_against_an_engine_that_cannot_end_registrations() {
         .expect("shutdown in time");
     assert!(engine.script().handler_deregistrations.is_empty());
 }
+
+/// Actors belong to a namespace: every call the worker makes to the actor
+/// service names the worker's, so it registers, is handed operations and
+/// keeps state in that namespace only.
+#[tokio::test]
+async fn every_actor_call_names_the_workers_namespace() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.ends_actor_registrations = true;
+        script.actor_operations = vec![operation("op-1", OperationMode::Exclusive)];
+    }
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_heartbeat_interval(Duration::from_millis(100))
+            .with_namespace("shop"),
+        handlers(),
+    )
+    .await
+    .unwrap();
+    let scope = StateScope::new("Cart", "user-7", "op-1-exec").with_operation_id("op-1");
+
+    host.typed().next_actor_operation().await.unwrap();
+    host.set_actor_state(&scope, "items", b"[]".to_vec(), None)
+        .await
+        .unwrap();
+    host.get_actor_state(&scope, "items").await.unwrap();
+    host.actor_state_keys(&scope, "").await.unwrap();
+    host.delete_actor_state(&scope, "items").await.unwrap();
+    eventually("a heartbeat", || {
+        !engine.script().actor_heartbeats.is_empty()
+    })
+    .await;
+    host.typed()
+        .complete_actor_operation(ActorResult {
+            operation_id: "op-1".into(),
+            execution_id: "op-1-exec".into(),
+            result: Some(actor_result::Result::Value(Payload::default())),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    host.shutdown().await;
+
+    let calls = engine.script().actor_namespaces.clone();
+    for method in [
+        "register_handlers",
+        "poll",
+        "heartbeat",
+        "get_state",
+        "set_state",
+        "delete_state",
+        "list_state_keys",
+        "deregister_handlers",
+    ] {
+        assert!(
+            calls.iter().any(|(called, _)| *called == method),
+            "no {method} call: {calls:?}"
+        );
+    }
+    for (method, namespace) in &calls {
+        assert_eq!(namespace, "shop", "{method} named another namespace");
+    }
+}
