@@ -1,0 +1,16 @@
+name: PR title
+
+# Fails a pull request whose title is not a Conventional Commit: the title
+# becomes the commit on main. The check lives in orcher-io/.github; "edited"
+# re-runs it when the title changes. It uses no secrets, so it runs for forks
+# too.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    uses: orcher-io/.github/.github/workflows/pr-title.yml@d4f22aac63a305b86e47ecd7ae6caa3f23925427
