@@ -5,10 +5,13 @@ name: C libraries
 # release, release.yml calls this with the release's tag and each archive
 # and its SHA-256 are attached to that release.
 #
-# A release does not wait on every platform: the libraries that built are
-# attached even when another build is missing. A build GitHub cancels for
-# want of a runner (as happened with arm64 Macs in December 2026) is re-run
-# by c-libraries-retry.yml, and attaches its library once it builds.
+# A release does not wait on every platform: each build attaches its own
+# library to the release as soon as it has built, whatever the other builds
+# are doing. A single attach job after the whole matrix held every library
+# back until the slowest build ended (0.27.2 waited on an arm64 Mac). A
+# build GitHub cancels for want of a runner (as happened with arm64 Macs in
+# December 2026) is re-run by c-libraries-retry.yml, and attaches its
+# library once it builds.
 #
 # Linux: glibc builds target glibc 2.17 and link libgcc statically
 # (cargo-zigbuild), so they load on old distributions and on images without
@@ -51,10 +54,16 @@ jobs:
           - { target: x86_64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
           - { target: aarch64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
     runs-on: ${{ matrix.os }}
+    # To attach the library to the release. Only the last step uses the
+    # token, and only on a release: a pull request has no tag, so it skips
+    # that step, and checkout keeps no credentials on disk.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -118,29 +127,13 @@ jobs:
         with:
           name: ${{ steps.package.outputs.name }}
           path: ${{ steps.package.outputs.name }}.tar.gz*
-
-  attach:
-    # Also after a build failed or was cancelled: what built is attached,
-    # and a re-run of the missing build runs this again with it.
-    if: always() && inputs.tag
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: libraries
-          merge-multiple: true
-      - name: Upload what built
+      - name: Attach to the release
+        if: inputs.tag
         shell: bash
         run: |
-          shopt -s nullglob
-          files=(libraries/*)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "::warning::no library built; nothing to attach"
-            exit 0
-          fi
-          gh release upload "${{ inputs.tag }}" "${files[@]}" --clobber --repo "${{ github.repository }}"
+          gh release upload "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" --clobber --repo "$REPO"
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          NAME: ${{ steps.package.outputs.name }}
+          REPO: ${{ github.repository }}
