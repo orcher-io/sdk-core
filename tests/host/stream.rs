@@ -7,6 +7,7 @@ use crate::common::typed::TypedWork;
 use crate::common::{task, Engine};
 use orcher_proto::host::v1::{task_outcome, TaskOutcome};
 use orcher_proto::kernel::v1::Payload;
+use orcher_proto::kernel::v1::{run_activation_result, Commands, RunActivationResult};
 use orcher_proto::orcher::v1::WorkKind;
 use orcher_sdk_core::{Host, HostConfig, Registrations, Transport};
 
@@ -173,5 +174,121 @@ async fn an_activation_pushed_on_the_session_reaches_the_language() {
             .any(|credit| credit.kind == WorkKind::WorkflowActivation as i32 && credit.grant > 0));
         assert!(script.polled_step_ids.is_empty());
     }
+
+    // Its completion goes on the session too.
+    host.typed()
+        .complete_activation(RunActivationResult {
+            activation_id: run.activation_id,
+            outcome: Some(run_activation_result::Outcome::Commands(Commands::default())),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    eventually("the completion", || {
+        !engine.script().workflow_completions.is_empty()
+    })
+    .await;
+    assert_eq!(engine.script().session_reports, ["CompleteWorkflow"]);
+    host.shutdown().await;
+}
+
+fn charged(token: &[u8]) -> TaskOutcome {
+    TaskOutcome {
+        token: token.to_vec(),
+        result: Some(task_outcome::Result::Value(Payload {
+            data: b"\"charged\"".to_vec(),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
+/// While the session is open, a task's completion goes on it, not as its
+/// own call, and is applied the same way.
+#[tokio::test]
+async fn a_completion_goes_on_the_session() {
+    let engine = Engine::default();
+    engine.script().serves_sessions = true;
+    engine
+        .script()
+        .pushed_tasks
+        .push_back(task("charge_0", "token-1"));
+    let host = stream_worker(&engine).await;
+
+    let assignment = host.typed().next_task().await.expect("a task");
+    host.typed()
+        .complete_task(charged(&assignment.token))
+        .await
+        .unwrap();
+    eventually("the completion", || !engine.script().completed.is_empty()).await;
+    assert_eq!(engine.script().session_reports, ["CompleteTask"]);
+    assert_eq!(engine.script().completed[0].task_token, b"token-1");
+    host.shutdown().await;
+}
+
+/// A report the engine does not take on the session goes as its own call,
+/// and keeps going that way while the session lasts.
+#[tokio::test]
+async fn a_report_the_session_does_not_take_goes_as_its_own_call() {
+    let engine = Engine::default();
+    engine.script().serves_sessions = true;
+    engine.script().session_unserved = vec!["CompleteTask"];
+    engine
+        .script()
+        .pushed_tasks
+        .extend([task("charge_0", "token-1"), task("charge_1", "token-2")]);
+    let host = stream_worker(&engine).await;
+
+    for expected in 1..=2 {
+        let assignment = host.typed().next_task().await.expect("a task");
+        host.typed()
+            .complete_task(charged(&assignment.token))
+            .await
+            .unwrap();
+        eventually("the completion", || {
+            engine.script().completed.len() == expected
+        })
+        .await;
+    }
+    // Refused once on the session; the second went straight to the call.
+    assert_eq!(engine.script().session_reports, ["CompleteTask"]);
+    host.shutdown().await;
+}
+
+/// A task's heartbeats go on the session, and a cancellation the engine
+/// asks for on it stops the task at once, with no heartbeat needed.
+#[tokio::test]
+async fn heartbeats_and_cancellations_go_on_the_session() {
+    let engine = Engine::default();
+    engine.script().serves_sessions = true;
+    engine
+        .script()
+        .pushed_tasks
+        .push_back(task("charge_0", "token-1"));
+    let host = stream_worker(&engine).await;
+    let assignment = host.typed().next_task().await.expect("a task");
+
+    host.typed().heartbeat(&assignment.token, None);
+    eventually("the heartbeat", || !engine.script().heartbeats.is_empty()).await;
+    assert!(engine.script().session_reports.contains(&"TaskHeartbeats"));
+
+    let waiting = {
+        let host = host.clone();
+        let token = assignment.token.clone();
+        tokio::spawn(async move { host.task_cancelled(&token).await })
+    };
+    engine
+        .script()
+        .session_cancels
+        .push_back(assignment.token.clone());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .expect("the cancellation in time")
+            .unwrap(),
+        "the cancellation wait did not report the request"
+    );
+    // Only the one heartbeat: the cancellation came without another.
+    assert_eq!(engine.script().heartbeats.len(), 1);
     host.shutdown().await;
 }

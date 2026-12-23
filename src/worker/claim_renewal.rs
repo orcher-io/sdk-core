@@ -173,17 +173,19 @@ enum State {
 }
 
 impl ClaimRenewals {
-    /// Renewals sent over `channel_manager` as `caller`, which move on the
-    /// lapses of `credits`.
+    /// Renewals sent over `channel_manager` as `caller`, or on the worker
+    /// `session` while it is open, which move on the lapses of `credits`.
     pub(crate) fn new(
         caller: Arc<Caller>,
         channel_manager: Arc<ChannelManager>,
+        session: Option<Arc<crate::worker::session::Session>>,
         credits: Arc<Credits>,
     ) -> Self {
         Self::with_sender(
             Arc::new(Engine {
                 caller,
                 channel_manager,
+                session,
             }),
             credits,
         )
@@ -477,6 +479,7 @@ async fn renew(inner: Arc<Inner>, batch: Vec<(Vec<u8>, Checkpoint, Duration)>, s
 struct Engine {
     caller: Arc<Caller>,
     channel_manager: Arc<ChannelManager>,
+    session: Option<Arc<crate::worker::session::Session>>,
 }
 
 impl SendCheckpoints for Engine {
@@ -487,11 +490,13 @@ impl SendCheckpoints for Engine {
     ) -> BoxFuture<'static, std::result::Result<Vec<Code>, Code>> {
         let caller = Arc::clone(&self.caller);
         let channel_manager = Arc::clone(&self.channel_manager);
+        let session = self.session.clone();
         Box::pin(async move {
             crate::wire::checkpoint::send(
                 &caller,
                 crate::worker::lifecycle::worker_instance_id(),
                 &channel_manager,
+                session.as_deref(),
                 batch,
                 timeout,
             )

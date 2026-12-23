@@ -424,7 +424,7 @@ impl Host {
         }
 
         let streams = if needed.tasks || needed.actors {
-            Some(StreamWriter::connect(&config, &wire).await?)
+            Some(StreamWriter::connect(&config, &wire, session.clone()).await?)
         } else {
             None
         };
@@ -884,6 +884,9 @@ struct StreamWriter {
     api_key: Option<String>,
     organization_id: Option<String>,
     seal: Option<crate::payload::PayloadSeal>,
+    /// The worker session, on the stream transport: writes go on it while
+    /// it is open.
+    session: Option<Arc<crate::worker::session::Session>>,
 }
 
 impl StreamWriter {
@@ -892,7 +895,14 @@ impl StreamWriter {
     const RESENDS: u32 = 4;
     const FIRST_RESEND: Duration = Duration::from_millis(100);
 
-    async fn connect(config: &HostConfig, wire: &Arc<WireMetrics>) -> Result<Self> {
+    /// How long a write sent on the session waits for its answer.
+    const SESSION_ANSWER: Duration = Duration::from_secs(30);
+
+    async fn connect(
+        config: &HostConfig,
+        wire: &Arc<WireMetrics>,
+        session: Option<Arc<crate::worker::session::Session>>,
+    ) -> Result<Self> {
         let channel = crate::transport::channel::connect_channel(
             &config.connection.url,
             config.connection.tls.as_ref(),
@@ -913,6 +923,7 @@ impl StreamWriter {
             api_key: config.connection.api_key.clone(),
             organization_id: config.connection.organization_id.clone(),
             seal: config.connection.payload_seal.clone(),
+            session,
         })
     }
 
@@ -963,14 +974,37 @@ impl StreamWriter {
         let mut wait = Self::FIRST_RESEND;
         let mut resends = 0;
         loop {
-            let call = crate::transport::credentialed_request(
-                request.clone(),
-                self.api_key.as_deref(),
-                self.organization_id.as_deref(),
-            );
-            match self.client.clone().append_run_stream(call).await {
+            let on_session = match &self.session {
+                Some(session) => {
+                    session
+                        .call(
+                            &self.namespace,
+                            &self.identity,
+                            || request.clone(),
+                            Self::SESSION_ANSWER,
+                        )
+                        .await
+                }
+                None => crate::worker::session::Sent::Unary,
+            };
+            let answered = match on_session {
+                crate::worker::session::Sent::Answered(response) => Ok(response),
+                crate::worker::session::Sent::Failed(status) => Err(status),
+                crate::worker::session::Sent::Unary => {
+                    let call = crate::transport::credentialed_request(
+                        request.clone(),
+                        self.api_key.as_deref(),
+                        self.organization_id.as_deref(),
+                    );
+                    self.client
+                        .clone()
+                        .append_run_stream(call)
+                        .await
+                        .map(tonic::Response::into_inner)
+                }
+            };
+            match answered {
                 Ok(response) => {
-                    let response = response.into_inner();
                     return Ok(Appended {
                         offsets: response.offsets,
                         cancel_requested: response.cancel_requested,

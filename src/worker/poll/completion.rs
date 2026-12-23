@@ -305,6 +305,17 @@ pub(crate) enum Delivery<T> {
     Abandoned,
 }
 
+/// How one attempt as a unary call went.
+enum Unary<Resp> {
+    /// Sent: the answer, or the status it failed with and the connection
+    /// it went on.
+    Answered(std::result::Result<Resp, (Status, Option<u64>)>),
+    /// Not sent: the connection's breaker is open for this long.
+    CoolingOff(Duration),
+    /// Not sent: no connection could be made.
+    Unconnected(crate::error::Error),
+}
+
 /// Who a report comes from: what every report carries besides its own body.
 ///
 /// The same for every report a driver sends, so each driver builds one and
@@ -706,6 +717,9 @@ pub(crate) struct Completer {
     /// Heartbeats for the tasks a task completion's answer hands over; set
     /// for the task driver's reports.
     pub(crate) heartbeats: Option<TaskHeartbeats>,
+    /// The worker session, on the stream transport: reports go on it while
+    /// it is open.
+    pub(crate) session: Option<Arc<crate::worker::session::Session>>,
 }
 
 impl Completer {
@@ -1450,7 +1464,7 @@ impl Completer {
         call: F,
     ) -> Delivery<Resp>
     where
-        Req: Clone,
+        Req: Clone + crate::wire::session::OnSession<Answer = Resp>,
         F: Fn(crate::transport::instrument::WireChannel, tonic::Request<Req>) -> Fut,
         Fut: Future<Output = std::result::Result<tonic::Response<Resp>, Status>>,
     {
@@ -1473,80 +1487,97 @@ impl Completer {
                 break;
             }
 
-            // While the breaker is open, one sender at a time probes the
-            // connection at most every `max_backoff`, however far the
-            // breaker's own cool-off has doubled: a completion should land
-            // within a backoff of the engine coming back, not a cool-off.
-            let breaker = if last_chance || attempt + 1 >= max_attempts {
-                Breaker::Ignore
-            } else {
-                Breaker::CapAt(self.retry.max_backoff)
-            };
-            let (channel, generation) = match self.channel_manager.connection(breaker).await {
-                Ok(connected) => connected,
-                Err(Unconnected::CoolingOff(cool_off)) => {
-                    // Nothing was sent, so no attempt is used. The breaker
-                    // guards the connection for everyone; it must not make
-                    // this completion give up untried, so if it stays open
-                    // past the point where one last attempt still fits, wait
-                    // for that point and connect regardless.
-                    let final_at = deadline - final_attempt_reserve(remaining);
-                    let wake = Instant::now() + cool_off;
-                    let wait_until = if wake < final_at {
-                        wake
-                    } else {
-                        last_chance = true;
-                        final_at
-                    };
-                    report_event!(
-                        debug,
-                        subject.ids,
-                        wait_ms = wait_until
-                            .saturating_duration_since(Instant::now())
-                            .as_millis() as u64,
-                        last_chance,
-                        "Connection cooling off; waiting to send the {} {}",
-                        subject.kind().noun(),
-                        subject.what
-                    );
-                    if !self
-                        .sleep_until(wait_until, started, &mut shutdown, &mut shutdown_seen)
+            // On the worker session while it is open; the unary call when
+            // none is, or the engine does not take this report on it.
+            let on_session = match &self.session {
+                Some(session) => {
+                    session
+                        .call(
+                            &self.caller.namespace,
+                            &self.caller.identity,
+                            || body.clone(),
+                            remaining,
+                        )
                         .await
-                    {
-                        break;
-                    }
-                    continue;
                 }
-                Err(Unconnected::Failed(e)) => {
+                None => crate::worker::session::Sent::Unary,
+            };
+            let answered = match on_session {
+                crate::worker::session::Sent::Answered(response) => {
                     attempt += 1;
-                    self.log_failed_attempt(subject, attempt, None, &e);
-                    if attempt >= max_attempts || last_chance {
-                        break;
-                    }
-                    let wake = Instant::now() + self.retry.backoff(attempt);
-                    if !self
-                        .sleep_until(wake, started, &mut shutdown, &mut shutdown_seen)
+                    Ok(response)
+                }
+                crate::worker::session::Sent::Failed(status) => {
+                    attempt += 1;
+                    Err((status, None))
+                }
+                crate::worker::session::Sent::Unary => {
+                    match self
+                        .call_once(&call, &body, remaining, max_attempts, attempt, last_chance)
                         .await
                     {
-                        break;
+                        Unary::Answered(answered) => {
+                            attempt += 1;
+                            answered
+                        }
+                        Unary::CoolingOff(cool_off) => {
+                            // Nothing was sent, so no attempt is used. The
+                            // breaker guards the connection for everyone; it
+                            // must not make this completion give up untried,
+                            // so if it stays open past the point where one
+                            // last attempt still fits, wait for that point
+                            // and connect regardless.
+                            let final_at = deadline - final_attempt_reserve(remaining);
+                            let wake = Instant::now() + cool_off;
+                            let wait_until = if wake < final_at {
+                                wake
+                            } else {
+                                last_chance = true;
+                                final_at
+                            };
+                            report_event!(
+                                debug,
+                                subject.ids,
+                                wait_ms = wait_until
+                                    .saturating_duration_since(Instant::now())
+                                    .as_millis() as u64,
+                                last_chance,
+                                "Connection cooling off; waiting to send the {} {}",
+                                subject.kind().noun(),
+                                subject.what
+                            );
+                            if !self
+                                .sleep_until(wait_until, started, &mut shutdown, &mut shutdown_seen)
+                                .await
+                            {
+                                break;
+                            }
+                            continue;
+                        }
+                        Unary::Unconnected(e) => {
+                            attempt += 1;
+                            self.log_failed_attempt(subject, attempt, None, &e);
+                            if attempt >= max_attempts || last_chance {
+                                break;
+                            }
+                            let wake = Instant::now() + self.retry.backoff(attempt);
+                            if !self
+                                .sleep_until(wake, started, &mut shutdown, &mut shutdown_seen)
+                                .await
+                            {
+                                break;
+                            }
+                            continue;
+                        }
                     }
-                    continue;
                 }
             };
-
-            attempt += 1;
             if attempt > 1 {
                 self.channel_manager
                     .wire_metrics()
                     .record_retry(subject.method);
             }
-            let mut request = self.credentialed(body.clone());
-            // Bounded by the budget, so an engine that stops answering
-            // mid-call cannot hold a completion past it. The engine also
-            // reads this as the time it has to relay the call to the
-            // workflow's owner.
-            request.set_timeout(remaining);
-            match call(channel, request).await {
+            match answered {
                 Ok(response) => {
                     if attempt > 1 {
                         report_event!(
@@ -1558,9 +1589,9 @@ impl Completer {
                             subject.what
                         );
                     }
-                    return Delivery::Delivered(response.into_inner());
+                    return Delivery::Delivered(response);
                 }
-                Err(status) => {
+                Err((status, generation)) => {
                     // A message over a size limit is refused the same way on
                     // every attempt, whatever its code says about trying again.
                     let status = crate::transport::clarify(status);
@@ -1569,7 +1600,9 @@ impl Completer {
                         self.log_declined(subject, &status);
                         return Delivery::Declined(code);
                     }
-                    self.note_connection_failure(&status, generation);
+                    if let Some(generation) = generation {
+                        self.note_connection_failure(&status, generation);
+                    }
                     self.log_failed_attempt(subject, attempt, Some(code), &status.message());
                 }
             }
@@ -1598,6 +1631,49 @@ impl Completer {
             subject.kind().left_to()
         );
         Delivery::Abandoned
+    }
+
+    /// One attempt as the unary call: connect, send, and take the answer.
+    async fn call_once<Req, Resp, F, Fut>(
+        &self,
+        call: &F,
+        body: &Req,
+        remaining: Duration,
+        max_attempts: u32,
+        attempt: u32,
+        last_chance: bool,
+    ) -> Unary<Resp>
+    where
+        Req: Clone,
+        F: Fn(crate::transport::instrument::WireChannel, tonic::Request<Req>) -> Fut,
+        Fut: Future<Output = std::result::Result<tonic::Response<Resp>, Status>>,
+    {
+        // While the breaker is open, one sender at a time probes the
+        // connection at most every `max_backoff`, however far the
+        // breaker's own cool-off has doubled: a completion should land
+        // within a backoff of the engine coming back, not a cool-off.
+        let breaker = if last_chance || attempt + 1 >= max_attempts {
+            Breaker::Ignore
+        } else {
+            Breaker::CapAt(self.retry.max_backoff)
+        };
+        let (channel, generation) = match self.channel_manager.connection(breaker).await {
+            Ok(connected) => connected,
+            Err(Unconnected::CoolingOff(cool_off)) => return Unary::CoolingOff(cool_off),
+            Err(Unconnected::Failed(e)) => return Unary::Unconnected(e),
+        };
+        let mut request = self.credentialed(body.clone());
+        // Bounded by the budget, so an engine that stops answering
+        // mid-call cannot hold a completion past it. The engine also
+        // reads this as the time it has to relay the call to the
+        // workflow's owner.
+        request.set_timeout(remaining);
+        Unary::Answered(
+            call(channel, request)
+                .await
+                .map(tonic::Response::into_inner)
+                .map_err(|status| (status, Some(generation))),
+        )
     }
 
     /// The first failure is worth a warning; the ones after it, while the

@@ -280,3 +280,149 @@ async fn falling_back_ends_the_stream() {
         .unwrap();
     assert!(!session.send(Outbound::Ping { nonce: 1 }));
 }
+
+/// A session put on a stream, speaking for the `payments` namespace as
+/// `worker-1`.
+fn linked_session() -> (Arc<Session>, mpsc::UnboundedReceiver<Outbound>) {
+    let session = Session::new();
+    session.calls.lock().unwrap().caller = Some(("payments".to_string(), "worker-1".to_string()));
+    let sent = link(&session, 1);
+    (session, sent)
+}
+
+fn verdict() -> orcher_proto::orcher::v1::RecordReplayVerdictRequest {
+    orcher_proto::orcher::v1::RecordReplayVerdictRequest {
+        workflow_id: "order-7".to_string(),
+        ..Default::default()
+    }
+}
+
+/// The request id of the one message sent.
+async fn sent_request(sent: &mut mpsc::UnboundedReceiver<Outbound>) -> u64 {
+    match sent.recv().await {
+        Some(Outbound::Request { request_id, .. }) => request_id,
+        other => panic!("sent {other:?}"),
+    }
+}
+
+fn reply(request_id: u64, refused: Option<(tonic::Code, &str)>) -> Inbound {
+    Inbound::Reply(Reply::of(request_id, refused))
+}
+
+#[tokio::test]
+async fn a_report_on_the_session_is_answered_by_its_request_id() {
+    let (session, mut sent) = linked_session();
+    let call = {
+        let session = Arc::clone(&session);
+        tokio::spawn(async move {
+            session
+                .call("payments", "worker-1", verdict, Duration::from_secs(5))
+                .await
+        })
+    };
+    let request_id = sent_request(&mut sent).await;
+    assert!(session.route(reply(request_id, None), 1));
+    assert!(matches!(call.await.unwrap(), Sent::Answered(_)));
+}
+
+#[tokio::test]
+async fn a_report_whose_stream_ends_unanswered_fails_as_unavailable() {
+    let (session, mut sent) = linked_session();
+    let call = {
+        let session = Arc::clone(&session);
+        tokio::spawn(async move {
+            session
+                .call("payments", "worker-1", verdict, Duration::from_secs(5))
+                .await
+        })
+    };
+    sent_request(&mut sent).await;
+    session.ended();
+    match call.await.unwrap() {
+        Sent::Failed(status) => assert_eq!(status.code(), tonic::Code::Unavailable),
+        other => panic!("{other:?}"),
+    }
+    // With no stream open, the next goes as its own call, unsent here.
+    let next = session
+        .call("payments", "worker-1", verdict, Duration::from_secs(5))
+        .await;
+    assert!(matches!(next, Sent::Unary));
+    assert!(sent.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_report_the_engine_does_not_serve_goes_as_its_own_call_from_then_on() {
+    let (session, mut sent) = linked_session();
+    let call = {
+        let session = Arc::clone(&session);
+        tokio::spawn(async move {
+            session
+                .call("payments", "worker-1", verdict, Duration::from_secs(5))
+                .await
+        })
+    };
+    let request_id = sent_request(&mut sent).await;
+    session.route(
+        reply(request_id, Some((tonic::Code::Unimplemented, "not yet"))),
+        1,
+    );
+    assert!(matches!(call.await.unwrap(), Sent::Unary));
+
+    let again = session
+        .call("payments", "worker-1", verdict, Duration::from_secs(5))
+        .await;
+    assert!(matches!(again, Sent::Unary));
+    assert!(sent.try_recv().is_err(), "sent again on the session");
+}
+
+#[tokio::test]
+async fn a_refusal_on_the_session_is_the_calls_refusal() {
+    let (session, mut sent) = linked_session();
+    let call = {
+        let session = Arc::clone(&session);
+        tokio::spawn(async move {
+            session
+                .call("payments", "worker-1", verdict, Duration::from_secs(5))
+                .await
+        })
+    };
+    let request_id = sent_request(&mut sent).await;
+    session.route(
+        reply(request_id, Some((tonic::Code::NotFound, "no such run"))),
+        1,
+    );
+    match call.await.unwrap() {
+        Sent::Failed(status) => {
+            assert_eq!(status.code(), tonic::Code::NotFound);
+            assert_eq!(status.message(), "no such run");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn reports_from_another_namespace_or_identity_go_as_their_own_calls() {
+    let (session, mut sent) = linked_session();
+    for (namespace, identity) in [("billing", "worker-1"), ("payments", "worker-2")] {
+        let call = session
+            .call(namespace, identity, verdict, Duration::from_secs(5))
+            .await;
+        assert!(matches!(call, Sent::Unary));
+    }
+    assert!(sent.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_cancellation_reaches_the_task_it_names() {
+    let session = Session::new();
+    let cancelled = Arc::new(Mutex::new(Vec::new()));
+    {
+        let cancelled = Arc::clone(&cancelled);
+        session.on_task_cancel(move |token| {
+            cancelled.lock().unwrap().push(token.to_vec());
+            true
+        });
+    }
+    assert!(session.route(Inbound::CancelTask(b"token-1".to_vec()), 1));
+    assert_eq!(*cancelled.lock().unwrap(), [b"token-1".to_vec()]);
+}

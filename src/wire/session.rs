@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use orcher_proto::orcher::v1 as proto;
-use proto::{engine_message, worker_message};
+use proto::{engine_message, session_reply, worker_message};
 use tokio::sync::mpsc;
 
 use crate::error::Error;
@@ -67,6 +67,58 @@ pub(crate) enum Outbound {
     Drain {
         reason: String,
     },
+    /// A message the engine answers with a reply carrying `request_id`.
+    Request {
+        request_id: u64,
+        message: Box<worker_message::Message>,
+    },
+}
+
+/// A report the session carries in place of the unary call of the same
+/// name, and the answer that call would give.
+pub(crate) trait OnSession {
+    /// What the call answers.
+    type Answer: Default;
+    /// The message's name, for remembering which ones the engine does not
+    /// serve.
+    const NAME: &'static str;
+    /// The report, as the session's message.
+    fn message(self) -> worker_message::Message;
+    /// The call's answer, from the reply's; `None` when the reply answers
+    /// something else.
+    fn answer(answer: session_reply::Answer) -> Option<Self::Answer>;
+}
+
+macro_rules! on_session {
+    ($($request:ident => $answer:ident as $variant:ident,)*) => {$(
+        impl OnSession for proto::$request {
+            type Answer = proto::$answer;
+            const NAME: &'static str = stringify!($variant);
+            fn message(self) -> worker_message::Message {
+                worker_message::Message::$variant(self)
+            }
+            fn answer(answer: session_reply::Answer) -> Option<Self::Answer> {
+                match answer {
+                    session_reply::Answer::$variant(answer) => Some(answer),
+                    _ => None,
+                }
+            }
+        }
+    )*};
+}
+
+on_session! {
+    CompleteWorkflowExecutionRequest => CompleteWorkflowExecutionResponse as CompleteWorkflow,
+    FailWorkflowExecutionRequest => FailWorkflowExecutionResponse as FailWorkflow,
+    ReleaseWorkflowExecutionRequest => ReleaseWorkflowExecutionResponse as ReleaseWorkflow,
+    CheckpointWorkflowExecutionRequest => CheckpointWorkflowExecutionResponse as CheckpointWorkflows,
+    RecordReplayVerdictRequest => RecordReplayVerdictResponse as ReplayVerdict,
+    CompleteTaskExecutionRequest => CompleteTaskExecutionResponse as CompleteTask,
+    FailTaskExecutionRequest => FailTaskExecutionResponse as FailTask,
+    CancelTaskExecutionRequest => CancelTaskExecutionResponse as CancelTask,
+    RecordTaskHeartbeatsRequest => RecordTaskHeartbeatsResponse as TaskHeartbeats,
+    AppendRunStreamRequest => AppendRunStreamResponse as AppendStream,
+    CompleteActorOperationRequest => CompleteActorOperationResponse as CompleteActorOperation,
 }
 
 impl Outbound {
@@ -118,6 +170,16 @@ impl Outbound {
                 reason,
                 ..Default::default()
             }),
+            Outbound::Request {
+                request_id,
+                message,
+            } => {
+                return proto::WorkerMessage {
+                    request_id,
+                    message: Some(*message),
+                    ..Default::default()
+                };
+            }
         };
         proto::WorkerMessage {
             request_id: 0,
@@ -138,9 +200,20 @@ pub(crate) enum Inbound {
     ActorOperation(String),
     /// The engine is shutting down or moving the session.
     Drain,
-    /// Anything the session does not act on yet: cancellations (a task
-    /// still learns of its own on its next heartbeat), evictions, wake-ups,
-    /// replies and pongs.
+    /// The answer to a message that asked for one.
+    Reply(Reply),
+    /// Cancellation of a running task was requested, by its token.
+    CancelTask(Vec<u8>),
+    /// Cancellation of an actor operation was requested, by its id.
+    CancelActorOperation(String),
+    /// The engine no longer routes these runs (by execution id) or actor
+    /// instances to this worker.
+    Evict {
+        runs: Vec<String>,
+        instances: usize,
+    },
+    /// Anything the session does not act on: wake-ups (the worker grants
+    /// credit whenever it has room) and pongs.
     Other,
 }
 
@@ -154,8 +227,59 @@ impl Inbound {
                 Inbound::ActorOperation(operation.operation_id)
             }
             Some(Message::Drain(_)) => Inbound::Drain,
+            Some(Message::Reply(reply)) => Inbound::Reply(Reply(Box::new(reply))),
+            Some(Message::Cancel(cancel)) => match cancel.target {
+                Some(proto::cancel_requested::Target::TaskToken(token)) => {
+                    Inbound::CancelTask(token)
+                }
+                Some(proto::cancel_requested::Target::ActorOperationId(id)) => {
+                    Inbound::CancelActorOperation(id)
+                }
+                None => Inbound::Other,
+            },
+            Some(Message::Evict(evict)) => Inbound::Evict {
+                runs: evict.runs,
+                instances: evict.instances.len(),
+            },
             _ => Inbound::Other,
         }
+    }
+}
+
+/// The engine's answer to a message that asked for one.
+#[derive(Debug)]
+pub(crate) struct Reply(Box<proto::SessionReply>);
+
+impl Reply {
+    /// The id of the message it answers.
+    pub(crate) fn request_id(&self) -> u64 {
+        self.0.request_id
+    }
+
+    /// The answer, as the unary call would give it, or the status that
+    /// call would have failed with.
+    pub(crate) fn answer<R: OnSession>(self) -> Result<R::Answer, tonic::Status> {
+        let reply = *self.0;
+        match reply.error {
+            Some(error) => Err(tonic::Status::new(
+                tonic::Code::from(i32::try_from(error.code).unwrap_or(i32::MAX)),
+                error.message,
+            )),
+            None => Ok(reply.answer.and_then(R::answer).unwrap_or_default()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(request_id: u64, refused: Option<(tonic::Code, &str)>) -> Self {
+        Self(Box::new(proto::SessionReply {
+            request_id,
+            error: refused.map(|(code, message)| proto::SessionError {
+                code: code as u32,
+                message: message.to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }))
     }
 }
 
