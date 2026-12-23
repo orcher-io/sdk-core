@@ -2463,6 +2463,12 @@ pub struct ActorOperationPoller {
 
     /// The registration each poll is made under, shared with the driver.
     registration: Option<crate::worker::drivers::actor::RegistrationHandle>,
+
+    /// The worker session, on the stream transport.
+    session: Option<Arc<crate::worker::session::Session>>,
+
+    /// What the session pushes, for the first poller.
+    stream: Option<crate::worker::session::StreamSource<ActorOperation>>,
 }
 
 impl ActorOperationPoller {
@@ -2528,7 +2534,64 @@ impl ActorOperationPoller {
             consecutive_timeouts: 0,
             cooloff_until: None,
             registration: None,
+            session: None,
+            stream: None,
         })
+    }
+
+    /// Take operations from the worker `session` while it serves; see the
+    /// workflow poller's.
+    pub(crate) fn with_session(mut self, session: Arc<crate::worker::session::Session>) -> Self {
+        if self.index == 0 && self.credits.is_some() {
+            self.stream = session.actor_operations(self.shutdown.clone());
+        }
+        self.session = Some(session);
+        self
+    }
+
+    /// One round of taking operations from the worker session; see the
+    /// workflow poller's.
+    async fn take_pushed(
+        &mut self,
+        stream: &mut crate::worker::session::StreamSource<ActorOperation>,
+    ) -> Round<ActorOperation> {
+        let Some(credits) = self.credits.clone() else {
+            return Round::Nothing;
+        };
+        let mut in_hand = Vec::new();
+        if stream.stashed() == 0 {
+            match self.wait_for_credit(&credits).await {
+                Some(credit) => in_hand.push(credit),
+                None => return Round::Nothing,
+            }
+        }
+        let batch = batch_size(true, &credits, self.last_poll_worked);
+        while stream.stashed() + in_hand.len() < batch {
+            match credits.try_acquire_extra() {
+                Some(credit) => in_hand.push(credit),
+                None => break,
+            }
+        }
+        let wait = Duration::from_millis(self.config.poll_timeout_ms.max(1_000));
+        let driver_gone = self.operation_sender.clone();
+        let pushed = tokio::select! {
+            biased;
+            pushed = stream.next(in_hand, wait, Default::default()) => pushed,
+            _ = driver_gone.closed() => return Round::Stop,
+        };
+        let mut operations = Vec::new();
+        let mut used = Vec::new();
+        for (operation, credit) in pushed {
+            if let Some(operation) = self.accept(operation).await {
+                operations.push(operation);
+                used.push(credit);
+            }
+        }
+        if operations.is_empty() {
+            Round::Nothing
+        } else {
+            Round::Items(operations, used)
+        }
     }
 
     /// Poll for the operations of namespace `namespace` only.
@@ -2658,6 +2721,28 @@ impl ActorOperationPoller {
                 self.consecutive_timeouts = 0;
             }
 
+            // On the worker stream, the first poller takes what the session
+            // pushes and the others wait, until the worker polls instead.
+            if let Some(session) = self.session.clone() {
+                if session.has_fallen_back() {
+                    self.stream = None;
+                    self.session = None;
+                } else if self.stream.is_none() {
+                    let driver_gone = self.operation_sender.clone();
+                    let shutdown = &mut self.shutdown;
+                    tokio::select! {
+                        _ = session.fell_back() => {}
+                        _ = driver_gone.closed() => {}
+                        _ = async {
+                            if shutdown.wait_for(|stop| *stop).await.is_err() {
+                                std::future::pending::<()>().await;
+                            }
+                        } => {}
+                    }
+                    continue;
+                }
+            }
+
             // While the driver's polls bring no work for this poller to
             // share, it waits; a poll that brings work lets it in again.
             if let Some(scaler) = self.scaler.clone() {
@@ -2667,31 +2752,42 @@ impl ActorOperationPoller {
                 }
             }
 
-            // Only with room for what the poll brings: with every credit
-            // spent on operations not yet reported, it waits, and it asks
-            // for as many operations as it has credits.
-            let mut in_hand: Vec<Credit> = Vec::new();
-            if let Some(credits) = self.credits.clone() {
-                match self.wait_for_credit(&credits).await {
-                    Some(credit) => in_hand.push(credit),
-                    // Told to stop: the check above ends the loop.
-                    None => continue,
+            let (result, in_hand) = if let Some(mut stream) = self.stream.take() {
+                let round = self.take_pushed(&mut stream).await;
+                self.stream = Some(stream);
+                match round {
+                    Round::Items(operations, credits) => (Ok(operations), credits),
+                    Round::Nothing => continue,
+                    Round::Stop => break,
                 }
-                let batch = batch_size(true, &credits, self.last_poll_worked)
-                    .min(self.config.max_operations.max(1) as usize);
-                while in_hand.len() < batch {
-                    match credits.try_acquire_extra() {
+            } else {
+                // Only with room for what the poll brings: with every credit
+                // spent on operations not yet reported, it waits, and it asks
+                // for as many operations as it has credits.
+                let mut in_hand: Vec<Credit> = Vec::new();
+                if let Some(credits) = self.credits.clone() {
+                    match self.wait_for_credit(&credits).await {
                         Some(credit) => in_hand.push(credit),
-                        None => break,
+                        // Told to stop: the check above ends the loop.
+                        None => continue,
+                    }
+                    let batch = batch_size(true, &credits, self.last_poll_worked)
+                        .min(self.config.max_operations.max(1) as usize);
+                    while in_hand.len() < batch {
+                        match credits.try_acquire_extra() {
+                            Some(credit) => in_hand.push(credit),
+                            None => break,
+                        }
                     }
                 }
-            }
-            let max_operations = match self.credits {
-                Some(_) => in_hand.len() as u32,
-                None => self.config.max_operations,
-            };
+                let max_operations = match self.credits {
+                    Some(_) => in_hand.len() as u32,
+                    None => self.config.max_operations,
+                };
 
-            let result = self.poll_once_inner(max_operations).await;
+                let result = self.poll_once_inner(max_operations).await;
+                (result, in_hand.into_iter().map(Some).collect::<Vec<_>>())
+            };
 
             match result {
                 Ok(operations) if !operations.is_empty() => {
@@ -2710,7 +2806,8 @@ impl ActorOperationPoller {
                     let mut in_hand = in_hand.into_iter();
                     for operation in operations {
                         let token = operation.operation_id.clone().into_bytes();
-                        if let (Some(credits), Some(credit)) = (&self.credits, in_hand.next()) {
+                        if let (Some(credits), Some(Some(credit))) = (&self.credits, in_hand.next())
+                        {
                             credits.spend(credit, token.clone(), Some(ACTOR_OPERATION_CLAIM));
                         }
                         if let Err(e) = self.operation_sender.send(operation).await {

@@ -1,8 +1,8 @@
 //! The worker stream: one `WorkerSession.Open` stream per worker process,
 //! on which the engine pushes work against the credits the worker grants.
 //!
-//! A host on [`Transport::Stream`] opens one session for its workflow and
-//! task drivers. Each driver's first poller then takes its work from the
+//! A host on [`Transport::Stream`] opens one session for its workflow, task
+//! and actor drivers. Each driver's first poller then takes its work from the
 //! session instead of polling: it grants the engine as many credits as it
 //! holds from the driver's budget, and the engine pushes no more items than
 //! that. The credits a poller holds and the credit the engine has are kept
@@ -17,8 +17,12 @@
 //! is retried the same way whichever way it went: one whose stream ends
 //! before it is answered is sent again, as the unary call when no stream is
 //! open. A message the engine does not serve is answered `UNIMPLEMENTED`,
-//! and goes as the unary call for the rest of that stream. Actor operations
-//! are still polled.
+//! and goes as the unary call for the rest of that stream.
+//!
+//! The session's hello registers the worker's actor handlers, under the
+//! session's own id: while it serves, the actor driver makes no
+//! `RegisterHandlers`, heartbeat or `DeregisterHandlers` calls, and its
+//! completions and state calls go on the session too.
 //!
 //! The engine also says on the session when a running task is to be
 //! cancelled, as soon as the cancellation is recorded rather than on the
@@ -44,8 +48,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::observability::WireMetrics;
 use crate::transport::TlsConfig;
 use crate::wire::session::{
-    self as wire, Activation, Hello, Inbound, Kind, OnSession, Opened, Outbound, Refused, Reply,
-    Task, TaskPoll, WorkflowPoll,
+    self as wire, Activation, Hello, Inbound, Kind, OnSession, Opened, Operation, Outbound,
+    Refused, Reply, Task, TaskPoll, WorkflowPoll,
 };
 use crate::worker::governor::Credit;
 use crate::worker::metrics::WorkerMetrics;
@@ -165,6 +169,7 @@ pub(crate) struct Session {
     stopping: watch::Sender<bool>,
     activations: Route<Activation>,
     tasks: Route<Task>,
+    operations: Route<Operation>,
     declared: Mutex<Declared>,
     calls: Mutex<Calls>,
     cancel_task: Mutex<Option<CancelTask>>,
@@ -190,6 +195,7 @@ impl Session {
             stopping: watch::Sender::new(false),
             activations: Route::new(),
             tasks: Route::new(),
+            operations: Route::new(),
             declared: Mutex::new(Declared::default()),
             calls: Mutex::new(Calls::default()),
             cancel_task: Mutex::new(None),
@@ -349,6 +355,25 @@ impl Session {
             shutdown,
         );
         source.hand_back = Some(|task| wire::release_task(task, "worker shutting down"));
+        Some(source)
+    }
+
+    /// The source the actor driver's first poller takes operations from;
+    /// `None` if taken already. The hello registers the actor handlers.
+    pub(crate) fn actor_operations(
+        self: &Arc<Self>,
+        shutdown: watch::Receiver<bool>,
+    ) -> Option<StreamSource<Operation>> {
+        let inbox = self.operations.take()?;
+        let mut source = StreamSource::new(
+            Arc::clone(self),
+            Kind::ActorOperation,
+            String::new(),
+            inbox,
+            shutdown,
+        );
+        source.hand_back =
+            Some(|operation| wire::release_actor_operation(operation, "worker shutting down"));
         Some(source)
     }
 
@@ -549,12 +574,8 @@ impl Session {
             Inbound::Task(task) => {
                 let _ = self.tasks.sender.send((lineage, *task));
             }
-            Inbound::ActorOperation(operation_id) => {
-                // Never granted credit for: actor operations are polled.
-                tracing::warn!(
-                    %operation_id,
-                    "The engine pushed an actor operation this worker did not ask for"
-                );
+            Inbound::ActorOperation(operation) => {
+                let _ = self.operations.sender.send((lineage, *operation));
             }
             Inbound::Reply(reply) => {
                 let waiting = self
@@ -578,8 +599,8 @@ impl Session {
                 }
             }
             Inbound::CancelActorOperation(operation_id) => {
-                // Actor operations are polled: a cancelled one is stopped
-                // the way a polled one is.
+                // Not yet sent by the engine; a cancelled operation is
+                // stopped as a polled one is.
                 tracing::debug!(
                     %operation_id,
                     "The engine asked on the worker session to cancel an actor operation"

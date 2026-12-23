@@ -141,6 +141,9 @@ struct Stops {
     registration: Option<(ShutdownHandle, JoinHandle<()>)>,
     /// Registers the actor handlers again when the actor service asks.
     re_registration: Option<JoinHandle<()>>,
+    /// On the session, registers the actor handlers once the worker polls
+    /// instead.
+    actor_registration: Option<JoinHandle<()>>,
     /// The worker session, on the stream transport, and what keeps it open.
     session: Option<(Arc<crate::worker::session::Session>, JoinHandle<()>)>,
 }
@@ -246,10 +249,11 @@ impl Host {
             gate.watch();
         }
 
-        // On the stream transport, one session for the workflow and task
-        // drivers: their first pollers take what it pushes. Opened once they
-        // have said what they do with their work.
-        let session = (config.transport == Transport::Stream && (needed.workflows || needed.tasks))
+        // On the stream transport, one session for the workflow, task and
+        // actor drivers: their first pollers take what it pushes. Opened once
+        // they have said what they do with their work.
+        let session = (config.transport == Transport::Stream
+            && (needed.workflows || needed.tasks || needed.actors))
             .then(crate::worker::session::Session::new);
 
         let mut eager_tasks = None;
@@ -346,19 +350,36 @@ impl Host {
                     "actor type {bare} was registered with no operation"
                 )));
             }
-            let service = actors::ActorService::connect(&config, &wire).await?;
+            let service = actors::ActorService::connect(&config, &wire, session.clone()).await?;
             let metadata = actors::registration_metadata(&config);
-            let registration_id = service
-                .register(&config.identity, &registrations.actor_handlers, &metadata)
-                .await?;
+            // On the session, its hello registers the handlers.
+            let registration_id = match &session {
+                Some(_) => None,
+                None => Some(
+                    service
+                        .register(&config.identity, &registrations.actor_handlers, &metadata)
+                        .await?,
+                ),
+            };
             let (driver, work, results, events) = ActorDriver::new({
-                let mut driver_config = config.actor_driver(Some(registration_id));
+                let mut driver_config = config.actor_driver(registration_id);
                 driver_config.wire = Arc::clone(&wire);
                 driver_config.budget_share = shares.as_ref().map(|shares| shares.actor.clone());
                 driver_config.pressure = pressure.clone();
+                driver_config.session = session.clone();
                 driver_config
             })
             .await?;
+            if let Some(session) = &session {
+                stops.actor_registration = Some(actors::register_on_fallback(
+                    Arc::clone(session),
+                    service.clone(),
+                    config.identity.clone(),
+                    registrations.actor_handlers.clone(),
+                    metadata.clone(),
+                    driver.registration_handle(),
+                ));
+            }
             stops.re_registration = Some(actors::follow_re_registration(
                 service.clone(),
                 config.identity.clone(),
@@ -389,10 +410,13 @@ impl Host {
             // The session is the worker's registration, and reports its load.
             // Registered the polling way only once the worker polls instead.
             Some(session) => {
-                let hello = session.hello(crate::wire::session::base_hello(
-                    &registration_config,
-                    crate::worker::lifecycle::worker_instance_id(),
-                ));
+                let hello = crate::wire::session::with_actor_handlers(
+                    session.hello(crate::wire::session::base_hello(
+                        &registration_config,
+                        crate::worker::lifecycle::worker_instance_id(),
+                    )),
+                    &registrations.actor_handlers,
+                );
                 let running = session.start(
                     stream_connect(&config, &wire),
                     hello,
@@ -773,6 +797,9 @@ impl Host {
         }
         if let Some(tasks) = &self.inner.tasks {
             tasks.sessions().close_all();
+        }
+        if let Some(actor_registration) = stops.actor_registration {
+            actor_registration.abort();
         }
         if let Some(re_registration) = stops.re_registration {
             re_registration.abort();

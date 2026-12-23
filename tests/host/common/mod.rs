@@ -116,6 +116,10 @@ pub struct Script {
     pub resumes_sessions: bool,
     /// The tasks handed back on sessions, by token.
     pub released_tasks: Vec<Vec<u8>>,
+    /// Actor operations to push on a session, against its actor credit.
+    pub pushed_operations: VecDeque<ActorOperation>,
+    /// The actor operations handed back on sessions, by id.
+    pub released_operations: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -804,6 +808,28 @@ impl Engine {
             Message::AppendStream(r) => {
                 Answer::AppendStream(self.append_run_stream(Request::new(r)).await?.into_inner())
             }
+            Message::CompleteActorOperation(r) => {
+                if !r.service_id.is_empty() {
+                    return Err(Status::invalid_argument("service_id is not this session's"));
+                }
+                Answer::CompleteActorOperation(
+                    self.complete_actor_operation(Request::new(r))
+                        .await?
+                        .into_inner(),
+                )
+            }
+            Message::GetState(r) => {
+                Answer::GetState(self.get_state(Request::new(r)).await?.into_inner())
+            }
+            Message::SetState(r) => {
+                Answer::SetState(self.set_state(Request::new(r)).await?.into_inner())
+            }
+            Message::DeleteState(r) => {
+                Answer::DeleteState(self.delete_state(Request::new(r)).await?.into_inner())
+            }
+            Message::ListStateKeys(r) => {
+                Answer::ListStateKeys(self.list_state_keys(Request::new(r)).await?.into_inner())
+            }
             // Several heartbeats in one message, each handled as a
             // heartbeat of its own.
             Message::TaskHeartbeats(r) => {
@@ -849,6 +875,10 @@ fn report_name(message: &worker_message::Message) -> Option<&'static str> {
         Message::TaskHeartbeats(_) => "TaskHeartbeats",
         Message::AppendStream(_) => "AppendStream",
         Message::CompleteActorOperation(_) => "CompleteActorOperation",
+        Message::GetState(_) => "GetState",
+        Message::SetState(_) => "SetState",
+        Message::DeleteState(_) => "DeleteState",
+        Message::ListStateKeys(_) => "ListStateKeys",
         _ => return None,
     })
 }
@@ -910,6 +940,9 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                             }
                             Some(worker_message::Message::ReleaseTask(release)) => {
                                 engine.script().released_tasks.push(release.task_token);
+                            }
+                            Some(worker_message::Message::ReleaseActorOperation(release)) => {
+                                engine.script().released_operations.push(release.operation_id);
                             }
                             Some(report) => {
                                 let Some(name) = report_name(&report) else { continue };
@@ -974,6 +1007,17 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                             runs,
                             ..Default::default()
                         })),
+                        ..Default::default()
+                    }));
+                }
+                let operations = credit.entry(WorkKind::ActorOperation as i32).or_default();
+                while *operations > 0 {
+                    let Some(operation) = script.pushed_operations.pop_front() else {
+                        break;
+                    };
+                    *operations -= 1;
+                    let _ = out.send(Ok(EngineMessage {
+                        message: Some(engine_message::Message::ActorOperation(operation)),
                         ..Default::default()
                     }));
                 }

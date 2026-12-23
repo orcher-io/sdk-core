@@ -121,12 +121,21 @@ pub(crate) struct ActorService {
     namespace: String,
     /// Applied to state values written and removed from those read.
     seal: Option<crate::payload::PayloadSeal>,
+    /// The worker's identity, which the session speaks for.
+    identity: String,
+    /// The worker session, on the stream transport: state calls go on it
+    /// while it is open.
+    session: Option<std::sync::Arc<crate::worker::session::Session>>,
 }
+
+/// How long a state call made on the session waits for its answer.
+const SESSION_ANSWER: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl ActorService {
     pub(crate) async fn connect(
         config: &HostConfig,
         wire: &std::sync::Arc<crate::observability::WireMetrics>,
+        session: Option<std::sync::Arc<crate::worker::session::Session>>,
     ) -> Result<Self> {
         let channel = crate::transport::channel::connect_channel(
             &config.connection.url,
@@ -144,7 +153,45 @@ impl ActorService {
             organization_id: config.connection.organization_id.clone(),
             namespace: config.connection.namespace.clone(),
             seal: config.connection.payload_seal.clone(),
+            identity: config.identity.clone(),
+            session,
         })
+    }
+
+    /// `request` on the session while it is open and takes it, otherwise
+    /// as the unary call `unary` makes.
+    async fn call<R, F, Fut>(&self, request: R, unary: F) -> Result<R::Answer>
+    where
+        R: crate::wire::session::OnSession + Clone,
+        F: FnOnce(
+            ActorServiceClient<crate::transport::instrument::WireChannel>,
+            tonic::Request<R>,
+        ) -> Fut,
+        Fut: std::future::Future<
+            Output = std::result::Result<tonic::Response<R::Answer>, tonic::Status>,
+        >,
+    {
+        if let Some(session) = &self.session {
+            let sent = session
+                .call(
+                    &self.namespace,
+                    &self.identity,
+                    || request.clone(),
+                    SESSION_ANSWER,
+                )
+                .await;
+            match sent {
+                crate::worker::session::Sent::Answered(answer) => return Ok(answer),
+                crate::worker::session::Sent::Failed(status) => {
+                    return Err(crate::wire::status::error(status))
+                }
+                crate::worker::session::Sent::Unary => {}
+            }
+        }
+        unary(self.client.clone(), self.request(request))
+            .await
+            .map(tonic::Response::into_inner)
+            .map_err(crate::wire::status::error)
     }
 
     fn request<T>(&self, body: T) -> tonic::Request<T> {
@@ -203,19 +250,18 @@ impl ActorService {
         state_key: &str,
     ) -> Result<Option<StateValue>> {
         let mut response = self
-            .client
-            .clone()
-            .get_state(self.request(GetStateRequest {
-                namespace: self.namespace.clone(),
-                actor_name: scope.actor_name.clone(),
-                key: scope.key.clone(),
-                state_key: state_key.to_string(),
-                execution_id: scope.execution_id.clone(),
-                ..Default::default()
-            }))
-            .await
-            .map_err(crate::wire::status::error)?
-            .into_inner();
+            .call(
+                GetStateRequest {
+                    namespace: self.namespace.clone(),
+                    actor_name: scope.actor_name.clone(),
+                    key: scope.key.clone(),
+                    state_key: state_key.to_string(),
+                    execution_id: scope.execution_id.clone(),
+                    ..Default::default()
+                },
+                |mut client, request| async move { client.get_state(request).await },
+            )
+            .await?;
         crate::wire::seal::open_state(self.seal.as_ref(), &mut response)?;
         Ok(response.exists.then_some(StateValue {
             value: response.value,
@@ -243,12 +289,10 @@ impl ActorService {
         };
         crate::wire::seal::seal_state(self.seal.as_ref(), &mut request)?;
         let response = self
-            .client
-            .clone()
-            .set_state(self.request(request))
-            .await
-            .map_err(crate::wire::status::error)?
-            .into_inner();
+            .call(request, |mut client, request| async move {
+                client.set_state(request).await
+            })
+            .await?;
         if !response.success {
             return Err(Error::WorkerError(format!(
                 "the actor service did not write {state_key}: {}",
@@ -260,38 +304,36 @@ impl ActorService {
 
     pub(crate) async fn delete(&self, scope: &StateScope, state_key: &str) -> Result<bool> {
         let response = self
-            .client
-            .clone()
-            .delete_state(self.request(DeleteStateRequest {
-                namespace: self.namespace.clone(),
-                actor_name: scope.actor_name.clone(),
-                key: scope.key.clone(),
-                state_key: state_key.to_string(),
-                execution_id: scope.execution_id.clone(),
-                operation_id: scope.operation_id.clone(),
-                ..Default::default()
-            }))
-            .await
-            .map_err(crate::wire::status::error)?
-            .into_inner();
+            .call(
+                DeleteStateRequest {
+                    namespace: self.namespace.clone(),
+                    actor_name: scope.actor_name.clone(),
+                    key: scope.key.clone(),
+                    state_key: state_key.to_string(),
+                    execution_id: scope.execution_id.clone(),
+                    operation_id: scope.operation_id.clone(),
+                    ..Default::default()
+                },
+                |mut client, request| async move { client.delete_state(request).await },
+            )
+            .await?;
         Ok(response.existed)
     }
 
     pub(crate) async fn keys(&self, scope: &StateScope, prefix: &str) -> Result<Vec<String>> {
         let response = self
-            .client
-            .clone()
-            .list_state_keys(self.request(ListStateKeysRequest {
-                namespace: self.namespace.clone(),
-                actor_name: scope.actor_name.clone(),
-                key: scope.key.clone(),
-                execution_id: scope.execution_id.clone(),
-                prefix: prefix.to_string(),
-                ..Default::default()
-            }))
-            .await
-            .map_err(crate::wire::status::error)?
-            .into_inner();
+            .call(
+                ListStateKeysRequest {
+                    namespace: self.namespace.clone(),
+                    actor_name: scope.actor_name.clone(),
+                    key: scope.key.clone(),
+                    execution_id: scope.execution_id.clone(),
+                    prefix: prefix.to_string(),
+                    ..Default::default()
+                },
+                |mut client, request| async move { client.list_state_keys(request).await },
+            )
+            .await?;
         Ok(response.keys)
     }
 }
@@ -337,6 +379,40 @@ pub(crate) fn follow_re_registration(
                     %error,
                     "Registering the actor handlers again failed; the next heartbeat asks again"
                 ),
+            }
+        }
+    })
+}
+
+/// On the session, the hello registers the actor handlers. Once the worker
+/// polls instead, registers them with the actor service and points the
+/// driver's polls and heartbeats at that registration.
+pub(crate) fn register_on_fallback(
+    session: std::sync::Arc<crate::worker::session::Session>,
+    service: ActorService,
+    service_id: String,
+    handlers: Vec<ActorHandler>,
+    metadata: HashMap<String, String>,
+    registration: RegistrationHandle,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        session.fell_back().await;
+        let mut wait = std::time::Duration::from_millis(500);
+        loop {
+            match service.register(&service_id, &handlers, &metadata).await {
+                Ok(registration_id) => {
+                    tracing::info!(
+                        %registration_id,
+                        "Actor handlers registered: the worker polls for its operations"
+                    );
+                    registration.set(registration_id);
+                    return;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "Registering the actor handlers failed; trying again");
+                    tokio::time::sleep(wait).await;
+                    wait = (wait * 2).min(std::time::Duration::from_secs(30));
+                }
             }
         }
     })

@@ -118,6 +118,11 @@ pub struct ActorDriverConfig {
     /// driver's pollers claim no new work. `None` (the default): load never
     /// holds the driver back.
     pub(crate) pressure: Option<crate::worker::governor::PressureGate>,
+    /// The worker session, on the stream transport: the driver's first
+    /// poller takes the operations it pushes, its handlers are registered
+    /// by the session's hello rather than `RegisterHandlers`, and its
+    /// reports go on it while it is open.
+    pub(crate) session: Option<std::sync::Arc<crate::worker::session::Session>>,
 }
 
 // Written by hand so the secret is never printed; destructured so that a new
@@ -144,6 +149,7 @@ impl std::fmt::Debug for ActorDriverConfig {
             wire: _,
             budget_share,
             pressure,
+            session,
         } = self;
         f.debug_struct("ActorDriverConfig")
             .field("server_url", server_url)
@@ -164,6 +170,7 @@ impl std::fmt::Debug for ActorDriverConfig {
             .field("payload_seal", payload_seal)
             .field("budget_share", budget_share)
             .field("pressure", pressure)
+            .field("session", session)
             .finish()
     }
 }
@@ -190,6 +197,7 @@ impl Default for ActorDriverConfig {
             wire: crate::observability::WireMetrics::new(),
             budget_share: None,
             pressure: None,
+            session: None,
         }
     }
 }
@@ -359,6 +367,10 @@ impl ActorDriver {
             .with_credits(Arc::clone(&credits))
             .with_registration(registration.clone())
             .with_namespace(config.namespace.clone());
+            let poller = match &config.session {
+                Some(session) => poller.with_session(Arc::clone(session)),
+                None => poller,
+            };
 
             let poller_id = poller_idx;
             tokio::spawn(async move {
@@ -423,7 +435,7 @@ impl ActorDriver {
             shutdown: self.shutdown.clone(),
             eager_task_injector: None,
             heartbeats: None,
-            session: None,
+            session: self.config.session.clone(),
         }
     }
 
@@ -575,7 +587,10 @@ impl ActorDriver {
                 }
 
                 _ = heartbeat_ticker.tick(), if self.config.enable_heartbeat => {
-                    self.send_heartbeat().await;
+                    // On the session, the session keeps the registration.
+                    if !self.on_session() {
+                        self.send_heartbeat().await;
+                    }
                 }
 
                 // Reap finished reports so the set does not grow without bound.
@@ -684,6 +699,15 @@ impl ActorDriver {
     /// service ends its open polls and hands it nothing more. Whether it did:
     /// false with no registration, against a server that cannot end one, or
     /// when the notice fails or takes longer than [`DEREGISTER_TIMEOUT`].
+    /// Whether the worker session carries this driver's work and keeps its
+    /// registration: until the worker polls instead.
+    fn on_session(&self) -> bool {
+        self.config
+            .session
+            .as_ref()
+            .is_some_and(|session| !session.has_fallen_back())
+    }
+
     async fn deregister(&self) -> bool {
         let Some(registration_id) = self.registration.get() else {
             return false;
