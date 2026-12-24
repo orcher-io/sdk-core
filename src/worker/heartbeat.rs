@@ -270,6 +270,8 @@ struct Registry {
     running: Mutex<HashMap<Vec<u8>, Weak<Beat>>>,
     /// Cancelled when the driver stops: every heartbeat stops with it.
     stopped: CancellationToken,
+    /// The worker session, told which tasks have started.
+    session: Option<std::sync::Weak<crate::worker::session::Session>>,
 }
 
 impl fmt::Debug for TaskHeartbeats {
@@ -296,9 +298,18 @@ impl TaskHeartbeats {
                 auto,
                 running: Mutex::new(HashMap::new()),
                 stopped: CancellationToken::new(),
+                session: session.as_ref().map(Arc::downgrade),
             }),
         };
         if let Some(session) = session {
+            // Every task started and not yet reported is held: running, or
+            // with its result on the way.
+            let registry = Arc::downgrade(&heartbeats.inner);
+            session.on_held_tasks(move || {
+                registry.upgrade().map_or_else(Vec::new, |registry| {
+                    registry.running.lock().keys().cloned().collect()
+                })
+            });
             // Held weakly: the session outlives the driver.
             let registry = Arc::downgrade(&heartbeats.inner);
             session.on_task_cancel(move |token| {
@@ -345,6 +356,11 @@ impl TaskHeartbeats {
                 .running
                 .lock()
                 .insert(task.task_token.clone(), Arc::downgrade(&beat));
+            // Listed as started before it stops being listed as pushed, so
+            // it is never missing from what the session says it holds.
+            if let Some(session) = self.inner.session.as_ref().and_then(|s| s.upgrade()) {
+                session.task_started(&task.task_token);
+            }
             // The same attempt handed over twice: the older stream stops, so
             // the attempt has only one.
             if let Some(previous) = previous.and_then(|p| p.upgrade()) {

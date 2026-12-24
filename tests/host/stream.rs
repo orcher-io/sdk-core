@@ -351,6 +351,31 @@ async fn a_moved_session_is_resumed() {
     host.shutdown().await;
 }
 
+/// A resumed stream first tells the engine every task the worker holds,
+/// so one the engine started for it and lost on the way is offered again at
+/// once. The first stream says nothing: nothing was held before it.
+#[tokio::test]
+async fn a_resumed_session_lists_the_tasks_it_holds() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.serves_sessions = true;
+        script.resumes_sessions = true;
+        script.pushed_tasks.push_back(task("charge_0", "token-1"));
+    }
+    let host = stream_worker(&engine).await;
+    // The language holds the task and sends no result.
+    let assignment = host.typed().next_task().await.expect("a task");
+    assert_eq!(assignment.token, b"token-1");
+    assert!(engine.script().held_tasks.is_empty());
+
+    engine.script().session_moves = 1;
+    eventually("the second hello", || engine.script().hellos.len() >= 2).await;
+    eventually("the held tasks", || !engine.script().held_tasks.is_empty()).await;
+    assert_eq!(engine.script().held_tasks, [vec![b"token-1".to_vec()]]);
+    host.shutdown().await;
+}
+
 /// On the session, the hello registers the actor handlers, operations are
 /// pushed against the actor credit, and their completions and state calls
 /// go on the session, leaving the service id to it.
