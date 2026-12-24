@@ -57,6 +57,18 @@ fn batch_size(batch_polls: bool, credits: &Credits, last_poll_worked: bool) -> u
     }
 }
 
+/// How many credits the worker session may hold for the engine at once:
+/// every one free, since the engine serves them with several claims of its
+/// own. Like a poll, just one while a budget shared with other drivers
+/// brings no work.
+fn stream_batch(credits: &Credits, last_round_worked: bool) -> usize {
+    if credits.is_shared() && !last_round_worked {
+        1
+    } else {
+        usize::MAX
+    }
+}
+
 /// What one round of taking work from the worker session came to.
 enum Round<T> {
     /// Work arrived, each item with the credit it used.
@@ -1230,7 +1242,7 @@ impl WorkflowExecutionPoller {
                 None => return Round::Nothing,
             }
         }
-        let batch = batch_size(true, &credits, self.last_poll_worked);
+        let batch = stream_batch(&credits, self.last_poll_worked);
         while stream.stashed() + in_hand.len() < batch {
             match credits.try_acquire_extra() {
                 Some(credit) => in_hand.push(credit),
@@ -2080,7 +2092,7 @@ impl TaskExecutionPoller {
                 None => return Round::Nothing,
             }
         }
-        let batch = batch_size(true, &credits, self.last_poll_worked);
+        let batch = stream_batch(&credits, self.last_poll_worked);
         while stream.stashed() + in_hand.len() < batch {
             match credits.try_acquire_extra() {
                 Some(credit) => in_hand.push(credit),
@@ -2577,7 +2589,7 @@ impl ActorOperationPoller {
                 None => return Round::Nothing,
             }
         }
-        let batch = batch_size(true, &credits, self.last_poll_worked);
+        let batch = stream_batch(&credits, self.last_poll_worked);
         while stream.stashed() + in_hand.len() < batch {
             match credits.try_acquire_extra() {
                 Some(credit) => in_hand.push(credit),
