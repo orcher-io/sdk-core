@@ -66,6 +66,24 @@ counts, so they are much steadier than timings, but an overloaded engine
 times out claims and polls, and retries change the counts; check
 `rpc_errors` and the success rate before reading a difference.
 
+## Transports
+
+`--transport stream` runs the Rust worker on the worker session's stream
+(`WorkerSession.Open`), where the engine pushes work and the worker reports on
+the stream, instead of long-polling; it needs an engine started with
+`ORCHER_WORKER_SESSIONS_ENABLED=true` (`BENCH_ENGINE_ENV` passes it to
+`run.sh`'s engine). The proxy passes the stream through and counts it as one
+`Open` call with its bytes each way; it does not decode the work pushed on it,
+so the poll-derived columns (bytes and journal entries per activation, RPCs per
+activation) read 0, and the worker's own counts, CPU and the Postgres columns
+are what compare. The default, `poll`, is what every run before it measured.
+
+```bash
+BENCH_ENGINE_ENV=ORCHER_WORKER_SESSIONS_ENABLED=true bench/run.sh poll-label --only throughput-10
+BENCH_ENGINE_ENV=ORCHER_WORKER_SESSIONS_ENABLED=true bench/run.sh stream-label --only throughput-10 --transport stream
+bench/compare.sh bench/results/poll-label.json bench/results/stream-label.json
+```
+
 ## Python and TypeScript workers
 
 `--worker python` or `--worker typescript` runs the same scenarios on a worker

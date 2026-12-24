@@ -116,6 +116,36 @@ async fn grants_no_more_credit_than_the_budget() {
     host.shutdown().await;
 }
 
+/// The engine is granted every free credit, not one poll's worth: it serves
+/// them with several claims of its own, so a worker on the stream keeps as
+/// much work coming as one with several pollers.
+#[tokio::test]
+async fn grants_every_free_credit() {
+    let engine = Engine::default();
+    engine.script().serves_sessions = true;
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_concurrency(1, 40, 1)
+            .with_transport(Transport::Stream),
+        Registrations::new([] as [&str; 0], ["charge"], [] as [&str; 0]),
+    )
+    .await
+    .unwrap();
+    let outstanding = || -> i64 {
+        engine
+            .script()
+            .session_credits
+            .iter()
+            .filter(|credit| credit.kind == WorkKind::Task as i32)
+            .map(|credit| i64::from(credit.grant) - i64::from(credit.withdraw))
+            .sum()
+    };
+    eventually("every free credit granted", || outstanding() == 40).await;
+    host.shutdown().await;
+}
+
 /// An engine that does not serve sessions: the worker registers and polls,
 /// as on the polling transport.
 #[tokio::test]

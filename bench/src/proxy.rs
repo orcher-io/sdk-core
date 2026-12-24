@@ -16,8 +16,11 @@
 //! engine. The worker-to-proxy side stays one connection per driver either
 //! way; see the README for what that does and does not show.
 //!
-//! Every RPC the worker makes is unary, so each request and response is
-//! read whole, counted and passed on, trailers included.
+//! Every unary RPC's request and response is read whole, counted and passed
+//! on, trailers included. The worker session (`WorkerSession.Open`, the
+//! stream transport) is a stream both ways: it is passed through as it
+//! flows, counted as one call with the bytes each way, and the work pushed
+//! on it is not decoded here (the worker counts what it handled).
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -30,6 +33,7 @@ use std::task::{Context, Poll};
 use bytes::{Buf, Bytes};
 use http::{HeaderMap, HeaderValue, Request, Response};
 use http_body::{Body, Frame, SizeHint};
+use http_body_util::combinators::BoxBody;
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::client::conn::http2::SendRequest;
@@ -41,6 +45,18 @@ use orcher_proto::orcher::v1::{
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
+
+/// A body the proxy sends either way: a unary message played back, or a
+/// stream passed through as it flows.
+pub type ProxyBody = BoxBody<Bytes, hyper::Error>;
+
+/// A unary body played back, as the proxy sends it.
+fn played(body: Replay) -> ProxyBody {
+    body.map_err(|never| match never {}).boxed()
+}
+
+/// The method whose calls are streams both ways.
+const STREAM_METHOD: &str = "Open";
 
 /// How the proxy connects to the engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,7 +233,7 @@ impl Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
         let counts = Arc::new(Counts::default());
-        let shared: Arc<tokio::sync::Mutex<Option<SendRequest<Replay>>>> = Arc::default();
+        let shared: Arc<tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>> = Arc::default();
         let accepting = counts.clone();
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -255,7 +271,7 @@ impl Proxy {
     }
 }
 
-async fn connect_upstream(engine: &str, counts: &Counts) -> Option<SendRequest<Replay>> {
+async fn connect_upstream(engine: &str, counts: &Counts) -> Option<SendRequest<ProxyBody>> {
     let stream = TcpStream::connect(engine).await.ok()?;
     let _ = stream.set_nodelay(true);
     let (send, connection) =
@@ -270,10 +286,10 @@ async fn connect_upstream(engine: &str, counts: &Counts) -> Option<SendRequest<R
 async fn upstream_for(
     engine: &str,
     mode: Upstream,
-    own: &tokio::sync::Mutex<Option<SendRequest<Replay>>>,
-    shared: &tokio::sync::Mutex<Option<SendRequest<Replay>>>,
+    own: &tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>,
+    shared: &tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>,
     counts: &Counts,
-) -> Option<SendRequest<Replay>> {
+) -> Option<SendRequest<ProxyBody>> {
     let slot = match mode {
         Upstream::Mirror => own,
         Upstream::Shared => shared,
@@ -290,7 +306,7 @@ async fn serve_connection(
     stream: TcpStream,
     engine: String,
     mode: Upstream,
-    shared: Arc<tokio::sync::Mutex<Option<SendRequest<Replay>>>>,
+    shared: Arc<tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>>,
     counts: Arc<Counts>,
 ) {
     let open = counts.open.fetch_add(1, Ordering::Relaxed) + 1;
@@ -298,7 +314,7 @@ async fn serve_connection(
         stats.connections_opened += 1;
         stats.peak_open_connections = stats.peak_open_connections.max(open);
     });
-    let own: Arc<tokio::sync::Mutex<Option<SendRequest<Replay>>>> = Arc::default();
+    let own: Arc<tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>> = Arc::default();
     let in_flight = Arc::new(AtomicU64::new(0));
     let service_counts = counts.clone();
     let service = hyper::service::service_fn(move |request: Request<Incoming>| {
@@ -330,10 +346,10 @@ async fn forward(
     request: Request<Incoming>,
     engine: &str,
     mode: Upstream,
-    own: &tokio::sync::Mutex<Option<SendRequest<Replay>>>,
-    shared: &tokio::sync::Mutex<Option<SendRequest<Replay>>>,
-    counts: &Counts,
-) -> Response<Replay> {
+    own: &tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>,
+    shared: &tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>,
+    counts: &Arc<Counts>,
+) -> Response<ProxyBody> {
     let (mut parts, body) = request.into_parts();
     let method = parts
         .uri
@@ -342,6 +358,9 @@ async fn forward(
         .next()
         .unwrap_or_default()
         .to_string();
+    if method == STREAM_METHOD {
+        return forward_stream(parts, body, engine, mode, own, shared, counts).await;
+    }
     let Ok(body) = body.collect().await else {
         return unavailable("the worker's request could not be read");
     };
@@ -360,7 +379,7 @@ async fn forward(
         record(counts, &method, request_bytes, 0, Some("unreachable"), None);
         return unavailable("the engine could not be reached");
     };
-    let upstream_request = Request::from_parts(parts, Replay::new(request_body, None));
+    let upstream_request = Request::from_parts(parts, played(Replay::new(request_body, None)));
     let response = match send.send_request(upstream_request).await {
         Ok(response) => response,
         Err(_) => {
@@ -399,7 +418,99 @@ async fn forward(
         error.as_deref(),
         ok.then_some(&data),
     );
-    Response::from_parts(parts, Replay::new(data, trailers))
+    Response::from_parts(parts, played(Replay::new(data, trailers)))
+}
+
+/// Pass a call that streams both ways through as it flows: one call, its
+/// bytes each way counted frame by frame.
+async fn forward_stream(
+    mut parts: http::request::Parts,
+    body: Incoming,
+    engine: &str,
+    mode: Upstream,
+    own: &tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>,
+    shared: &tokio::sync::Mutex<Option<SendRequest<ProxyBody>>>,
+    counts: &Arc<Counts>,
+) -> Response<ProxyBody> {
+    let method = STREAM_METHOD;
+    let path = parts
+        .uri
+        .path_and_query()
+        .map(|p| p.as_str().to_string())
+        .unwrap_or_default();
+    parts.uri = match format!("http://{engine}{path}").parse() {
+        Ok(uri) => uri,
+        Err(_) => return unavailable("bad request path"),
+    };
+    let Some(mut send) = upstream_for(engine, mode, own, shared, counts).await else {
+        record(counts, method, 0, 0, Some("unreachable"), None);
+        return unavailable("the engine could not be reached");
+    };
+    record(counts, method, 0, 0, None, None);
+    let upstream_body = Counted {
+        inner: body,
+        counts: counts.clone(),
+        request: true,
+    };
+    let upstream_request = Request::from_parts(parts, upstream_body.boxed());
+    match send.send_request(upstream_request).await {
+        Ok(response) => {
+            let (parts, body) = response.into_parts();
+            let body = Counted {
+                inner: body,
+                counts: counts.clone(),
+                request: false,
+            };
+            Response::from_parts(parts, body.boxed())
+        }
+        Err(_) => {
+            counts.with(|stats| stats.methods.entry(method.to_string()).or_default().errors += 1);
+            unavailable("the engine connection failed")
+        }
+    }
+}
+
+/// A streamed body whose data frames are counted as they pass.
+struct Counted {
+    inner: Incoming,
+    counts: Arc<Counts>,
+    /// The worker's side (request bytes), or the engine's (response bytes).
+    request: bool,
+}
+
+impl Body for Counted {
+    type Data = Bytes;
+    type Error = hyper::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, hyper::Error>>> {
+        let polled = Pin::new(&mut self.inner).poll_frame(cx);
+        if let Poll::Ready(Some(Ok(frame))) = &polled {
+            if let Some(data) = frame.data_ref() {
+                let bytes = data.len() as u64;
+                let request = self.request;
+                self.counts.with(|stats| {
+                    let m = stats.methods.entry(STREAM_METHOD.to_string()).or_default();
+                    if request {
+                        m.request_bytes += bytes;
+                    } else {
+                        m.response_bytes += bytes;
+                    }
+                });
+            }
+        }
+        polled
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.inner.size_hint()
+    }
 }
 
 /// The call's error, `code: message`, or `None` when it succeeded.
@@ -520,8 +631,8 @@ fn decode(method: &str, message: &[u8]) -> Seen {
     }
 }
 
-fn unavailable(message: &str) -> Response<Replay> {
-    let mut response = Response::new(Replay::new(Bytes::new(), None));
+fn unavailable(message: &str) -> Response<ProxyBody> {
+    let mut response = Response::new(played(Replay::new(Bytes::new(), None)));
     let headers = response.headers_mut();
     headers.insert("content-type", HeaderValue::from_static("application/grpc"));
     headers.insert("grpc-status", HeaderValue::from_static("14"));

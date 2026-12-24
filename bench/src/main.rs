@@ -33,6 +33,7 @@ static ALLOCATOR: stats::Counting = stats::Counting;
 const USAGE: &str = "usage:
   orcher-bench suite --engine HOST:PORT --pg URL [--pg URL]... --label NAME --out DIR
                      [--only a,b] [--upstream mirror|shared] [--worker rust|python|typescript]
+                     [--transport poll|stream]
                      [--meta key=value]...
                      [--in-flight N,N,... [--secs S] [--worker-processes K] [--stop-at-p99-ms MS]]
       --pg again for each further database of a sharded engine: latencies are
@@ -98,6 +99,7 @@ struct SuiteArgs {
     only: Option<Vec<String>>,
     upstream: proxy::Upstream,
     language: scenarios::Language,
+    transport: worker::WorkerTransport,
     meta: BTreeMap<String, String>,
     ramp: Option<Ramp>,
 }
@@ -124,6 +126,7 @@ fn parse_suite(args: &[String]) -> Result<SuiteArgs, String> {
     let mut only = None;
     let mut upstream = proxy::Upstream::Mirror;
     let mut language = scenarios::Language::Rust;
+    let mut transport = worker::WorkerTransport::Poll;
     let mut meta = BTreeMap::new();
     let mut args = args.iter();
     while let Some(flag) = args.next() {
@@ -198,6 +201,11 @@ fn parse_suite(args: &[String]) -> Result<SuiteArgs, String> {
                 language = scenarios::Language::named(&name)
                     .ok_or_else(|| format!("unknown worker {name}: rust, python or typescript"))?;
             }
+            "--transport" => {
+                let name = value()?;
+                transport = worker::WorkerTransport::named(&name)
+                    .ok_or_else(|| format!("unknown transport {name}: poll or stream"))?;
+            }
             "--meta" => {
                 let pair = value()?;
                 let (key, value) = pair
@@ -225,6 +233,12 @@ fn parse_suite(args: &[String]) -> Result<SuiteArgs, String> {
     if pg.is_empty() {
         return Err("--pg is required".to_string());
     }
+    if transport == worker::WorkerTransport::Stream && language != scenarios::Language::Rust {
+        return Err(format!(
+            "--transport stream needs the rust worker: the {} worker only polls",
+            language.name()
+        ));
+    }
     Ok(SuiteArgs {
         engine: engine.ok_or("--engine is required")?,
         pg,
@@ -233,6 +247,7 @@ fn parse_suite(args: &[String]) -> Result<SuiteArgs, String> {
         only,
         upstream,
         language,
+        transport,
         meta,
         ramp,
     })
@@ -259,6 +274,7 @@ async fn suite(args: &[String]) -> Result<(), String> {
         pg: pg::Pg::connect_all(&args.pg).await?,
         upstream: args.upstream,
         language: args.language,
+        transport: args.transport,
     };
     let mut results = report::Results {
         label: args.label.clone(),
@@ -272,6 +288,9 @@ async fn suite(args: &[String]) -> Result<(), String> {
     results
         .meta
         .insert("worker".into(), args.language.name().to_string());
+    results
+        .meta
+        .insert("transport".into(), args.transport.name().to_string());
     results
         .meta
         .insert("os".into(), std::env::consts::OS.to_string());
