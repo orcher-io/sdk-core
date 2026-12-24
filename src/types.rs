@@ -54,7 +54,12 @@ impl fmt::Display for WorkflowExecution {
 // Convert at the call site: both have the same fields, `data` and `metadata`.
 
 /// Status of a workflow execution.
+///
+/// New statuses can be added in a minor release, so a `match` on it needs a
+/// wildcard arm. A status this version doesn't know reads as
+/// [`Unknown`](Self::Unknown), never as [`Running`](Self::Running).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum WorkflowStatus {
     /// Workflow is running
     Running,
@@ -70,6 +75,14 @@ pub enum WorkflowStatus {
     TimedOut,
     /// Workflow was restarted as a fresh run
     RestartedFresh,
+    /// The run was reset: it ended here, and the reset carries on in a new
+    /// run.
+    Reset,
+    /// Submitted and not yet claimed by a worker.
+    Pending,
+    /// A status the engine reported that this version doesn't know. Neither
+    /// terminal nor running: ask again, or wait on the run's result.
+    Unknown,
 }
 
 impl WorkflowStatus {
@@ -83,6 +96,7 @@ impl WorkflowStatus {
                 | Self::Terminated
                 | Self::TimedOut
                 | Self::RestartedFresh
+                | Self::Reset
         )
     }
 
@@ -102,6 +116,9 @@ impl fmt::Display for WorkflowStatus {
             Self::Terminated => write!(f, "TERMINATED"),
             Self::TimedOut => write!(f, "TIMED_OUT"),
             Self::RestartedFresh => write!(f, "RESTARTED_FRESH"),
+            Self::Reset => write!(f, "RESET"),
+            Self::Pending => write!(f, "PENDING"),
+            Self::Unknown => write!(f, "UNKNOWN"),
         }
     }
 }

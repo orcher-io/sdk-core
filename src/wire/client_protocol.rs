@@ -133,6 +133,9 @@ pub(crate) fn status(status: WorkflowStatus) -> proto::WorkflowStatus {
         WorkflowStatus::Terminated => P::Terminated,
         WorkflowStatus::TimedOut => P::TimedOut,
         WorkflowStatus::RestartedFresh => P::RestartedFresh,
+        WorkflowStatus::Reset => P::Reset,
+        WorkflowStatus::Pending => P::Pending,
+        WorkflowStatus::Unknown => P::Unknown,
     }
 }
 
@@ -146,7 +149,10 @@ fn status_from(status: i32) -> Option<WorkflowStatus> {
         P::Terminated => Some(WorkflowStatus::Terminated),
         P::TimedOut => Some(WorkflowStatus::TimedOut),
         P::RestartedFresh => Some(WorkflowStatus::RestartedFresh),
-        P::Unspecified => None,
+        P::Reset => Some(WorkflowStatus::Reset),
+        P::Pending => Some(WorkflowStatus::Pending),
+        // Not a status a run can be listed by.
+        P::Unknown | P::Unspecified => None,
     }
 }
 
