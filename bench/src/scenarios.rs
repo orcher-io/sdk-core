@@ -539,6 +539,8 @@ pub struct Bench {
     pub upstream: Upstream,
     /// The language of the workers the scenarios run on.
     pub language: Language,
+    /// How those workers receive their work.
+    pub transport: crate::worker::WorkerTransport,
 }
 
 /// The language a measured worker is written in.
@@ -636,6 +638,7 @@ impl Bench {
                 task_concurrency: scenario.task_concurrency,
                 workflow_pollers: 4,
                 task_pollers: 4,
+                transport: self.transport,
             },
         )
         .await?;
@@ -657,6 +660,7 @@ impl Bench {
                         task_concurrency: 1,
                         workflow_pollers: 4,
                         task_pollers: 1,
+                        transport: self.transport,
                     },
                 )
                 .await?,
@@ -684,6 +688,7 @@ impl Bench {
                         task_concurrency: scenario.task_concurrency,
                         workflow_pollers: 4,
                         task_pollers: 4,
+                        transport: self.transport,
                     },
                 )
                 .await?,

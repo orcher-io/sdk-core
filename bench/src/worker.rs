@@ -13,7 +13,7 @@ use std::time::Duration;
 use orcher_proto::host::v1::{task_outcome, TaskAssignment, TaskHeartbeat, TaskOutcome};
 use orcher_proto::kernel::v1::RunActivation;
 use orcher_proto::prost::Message;
-use orcher_sdk_core::{EncodedHost, Host, HostConfig, Registrations};
+use orcher_sdk_core::{EncodedHost, Host, HostConfig, Registrations, Transport};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -33,6 +33,38 @@ pub struct WorkerSetup {
     pub task_concurrency: u32,
     pub workflow_pollers: usize,
     pub task_pollers: usize,
+    /// How the worker receives its work. A worker in another language polls.
+    #[serde(default)]
+    pub transport: WorkerTransport,
+}
+
+/// How a measured worker receives its work.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerTransport {
+    /// Long-polling, the default.
+    #[default]
+    Poll,
+    /// The worker session's stream (`WorkerSession.Open`).
+    Stream,
+}
+
+impl WorkerTransport {
+    /// The name `--transport` takes.
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "poll" => Some(Self::Poll),
+            "stream" => Some(Self::Stream),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Poll => "poll",
+            Self::Stream => "stream",
+        }
+    }
 }
 
 /// What the worker has done, and what it has cost so far. A worker in
@@ -93,7 +125,11 @@ pub async fn run(setup: WorkerSetup) -> Result<(), String> {
         .with_concurrency(setup.workflow_concurrency, setup.task_concurrency, 1)
         .with_pollers(setup.workflow_pollers, setup.task_pollers, 1)
         .with_shutdown_grace(Duration::from_secs(2))
-        .with_sdk("orcher-bench", env!("CARGO_PKG_VERSION"));
+        .with_sdk("orcher-bench", env!("CARGO_PKG_VERSION"))
+        .with_transport(match setup.transport {
+            WorkerTransport::Poll => Transport::Poll,
+            WorkerTransport::Stream => Transport::Stream,
+        });
     let registrations = Registrations::new(
         setup.workflows.then_some(program::WORKFLOW_TYPE),
         setup.tasks.then_some(program::TASK_TYPE),

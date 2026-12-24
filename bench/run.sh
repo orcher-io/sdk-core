@@ -2,7 +2,7 @@
 # Runs the benchmark suite against an isolated engine and Postgres.
 #
 #   bench/run.sh LABEL [--engine-version V | --engine-image IMAGE] [--only a,b]
-#                      [--upstream mirror|shared]
+#                      [--upstream mirror|shared] [--transport poll|stream]
 #                      [--in-flight N,N,... [--secs S] [--worker-processes K] [--stop-at-p99-ms MS]]
 #
 # Starts Postgres 17 (with pg_stat_statements) and the engine image
@@ -58,6 +58,7 @@ while [ $# -gt 0 ]; do
     --upstream) SUITE_ARGS+=(--upstream "$2"); shift 2 ;;
     --in-flight|--secs|--worker-processes|--stop-at-p99-ms) SUITE_ARGS+=("$1" "$2"); shift 2 ;;
     --worker) WORKER=$2; SUITE_ARGS+=(--worker "$2"); shift 2 ;;
+    --transport) SUITE_ARGS+=(--transport "$2"); shift 2 ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
