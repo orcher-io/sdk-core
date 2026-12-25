@@ -48,11 +48,8 @@ pub use seal::PayloadSeal;
 /// place in the text alone, such as "the JSON doesn't fit `my_app::Order` at
 /// line 1, column 10".
 ///
-/// serde_json's own messages can repeat what they read: a string where a
-/// number belongs, an unknown variant or field. An error's text can reach
-/// the engine as a failure's message, which is never encrypted, so it must
-/// hold none of the value. The full message is logged at debug level, on
-/// this machine only.
+/// serde_json's own messages can repeat what they read, and error messages
+/// must not repeat the value. The full message is logged at debug level.
 pub(crate) fn read_failure<T: ?Sized>(error: &serde_json::Error) -> String {
     read_failure_of(Some(std::any::type_name::<T>()), error)
 }

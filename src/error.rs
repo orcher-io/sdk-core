@@ -758,17 +758,20 @@ impl Error {
     /// Converts a `serde_json` error.
     ///
     /// Syntax and data errors become [`Error::Deserialization`]; I/O and other
-    /// errors become [`Error::Serialization`]. An error from reading text
-    /// says only what kind of error it is and where: serde_json's own message
-    /// can repeat the value it read, and an error's text can reach the engine
-    /// unencrypted.
+    /// errors become [`Error::Serialization`]. The text says what kind of
+    /// error it is and where, not what was read: error messages must not
+    /// repeat the value.
     pub fn from_serde_json(error: serde_json::Error) -> Self {
         if error.is_io() {
             Self::Serialization(format!("IO error during serialization: {}", error))
         } else if error.line() > 0 || error.is_syntax() || error.is_eof() {
             Self::Deserialization(crate::payload::read_failure_of(None, &error))
         } else if error.is_data() {
-            Self::Deserialization(error.to_string())
+            // No place in a text: from a value, or writing one.
+            tracing::debug!(%error, "a value could not be converted");
+            Self::Deserialization(
+                "the value doesn't fit the type it is converted to or from".to_string(),
+            )
         } else {
             Self::Serialization(error.to_string())
         }
