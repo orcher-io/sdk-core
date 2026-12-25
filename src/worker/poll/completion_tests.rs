@@ -702,6 +702,39 @@ async fn a_final_refusal_is_not_retried_and_does_not_trip_the_breaker() {
     }
 }
 
+/// A run whose completion the engine refused, as an engine older than the
+/// SDK refuses a command it does not know, is sent its next completion only
+/// after a pause, and is no longer paused once one is taken.
+#[tokio::test(start_paused = true)]
+async fn a_run_whose_completion_was_refused_is_completed_again_only_after_a_pause() {
+    let engine = Engine::default();
+    engine.0.lock().unwrap().always = Some(Code::InvalidArgument);
+    let addr = serve(engine.clone()).await;
+    let harness = completer_for(format!("http://{addr}"), quick());
+    let report = |token: &str| Report::Complete {
+        workflow_id: "wf-refused".into(),
+        run_id: "exec-refused".into(),
+        token: token.as_bytes().to_vec(),
+        stream_entry_id: token.into(),
+        commands: vec![],
+        query_results: vec![],
+        update_results: vec![],
+    };
+    let first = report("act1.YQ");
+    assert!(!first.waits());
+    harness.completer.send(first).await;
+    assert_eq!(engine.calls(), 1);
+
+    engine.0.lock().unwrap().always = None;
+    let second = report("act2.Yg");
+    assert!(second.waits(), "held, so its slot goes back meanwhile");
+    let started = tokio::time::Instant::now();
+    harness.completer.send(second).await;
+    assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+    assert_eq!(engine.calls(), 2);
+    assert!(!report("act3.Yw").waits(), "taken: no longer paused");
+}
+
 /// An engine that keeps refusing is given up on after the configured number
 /// of attempts, and its refusals leave the breaker closed.
 #[tokio::test]
