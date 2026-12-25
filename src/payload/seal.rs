@@ -220,9 +220,13 @@ impl PayloadSeal {
         // A sealed value opens to the JSON it was written from. Bytes still
         // marked as encoded, or gzip's, mean an `encoding` changed in storage
         // to skip a layer: handing them on would make them the value.
-        let still_encoded = opened
-            .encoding()
-            .is_some_and(|encoding| encoding.starts_with("binary/"));
+        // A codec that names no layer need not restore the encoding (the
+        // chain then decodes in order, as it always did), so only the gzip
+        // bytes say so there.
+        let still_encoded = self.chain.names_every_layer()
+            && opened
+                .encoding()
+                .is_some_and(|encoding| encoding.starts_with("binary/"));
         if still_encoded || opened.data.starts_with(&GZIP_MAGIC) {
             return Err(Error::codec(
                 "a sealed payload did not open to a plain value: its `encoding` does not match \
@@ -638,5 +642,46 @@ mod tests {
             assert!(seal.open(edited.as_bytes()).is_err(), "{edited}");
             assert!(seal.clone().sealed_only().open(edited.as_bytes()).is_err());
         }
+    }
+
+    /// Two codecs with the same layer, such as two keys, each undo their
+    /// own layer.
+    #[test]
+    fn two_codecs_with_one_layer_each_undo_their_own() {
+        let seal = PayloadSeal::new(
+            CodecChain::new()
+                .with_codec(EncryptionPayloadCodec::new(&[1; 32]))
+                .with_codec(EncryptionPayloadCodec::new(&[2; 32])),
+        )
+        .sealed_only();
+        let sealed = seal.seal(b"{\"a\":1}").unwrap();
+        assert!(String::from_utf8_lossy(&sealed).contains("encrypted+encrypted"));
+        assert_eq!(seal.open(&sealed).unwrap().unwrap(), b"{\"a\":1}".to_vec());
+    }
+
+    /// A codec that names no layer is read in order, as before, even if it
+    /// leaves its encoding in place when decoding.
+    #[test]
+    fn a_codec_without_a_layer_may_leave_its_encoding() {
+        struct Xor;
+        impl PayloadCodec for Xor {
+            fn encode(&self, payload: &Payload) -> Result<Payload> {
+                let mut out = Payload::new(
+                    payload.data.iter().map(|b| b ^ 9).collect(),
+                    payload.metadata.clone(),
+                );
+                out.set_metadata_string("encoding", "binary/xor");
+                Ok(out)
+            }
+            fn decode(&self, payload: &Payload) -> Result<Payload> {
+                Ok(Payload::new(
+                    payload.data.iter().map(|b| b ^ 9).collect(),
+                    payload.metadata.clone(),
+                ))
+            }
+        }
+        let seal = PayloadSeal::new(CodecChain::new().with_codec(Xor));
+        let sealed = seal.seal(b"{\"a\":1}").unwrap();
+        assert_eq!(seal.open(&sealed).unwrap().unwrap(), b"{\"a\":1}".to_vec());
     }
 }

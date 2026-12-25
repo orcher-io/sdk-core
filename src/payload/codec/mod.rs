@@ -205,7 +205,7 @@ impl CodecChain {
     /// the wrong key, altered data), if a layer appears more often than the
     /// chain writes it, or, with `strict`, if a required layer is missing.
     pub fn decode_layers(&self, payload: &Payload, strict: bool) -> Result<Payload> {
-        if self.codecs.iter().any(|codec| codec.layer().is_none()) {
+        if !self.names_every_layer() {
             return self.decode_in_order(payload);
         }
         let encoding = payload.encoding().unwrap_or_default();
@@ -251,12 +251,18 @@ impl CodecChain {
             }
         }
         let mut current = payload.clone();
+        // A layer that appears more than once was written by as many codecs:
+        // each is undone by the next of them, last added first.
+        let mut undone: Vec<&str> = Vec::new();
         for layer in carried.iter().rev() {
+            let before = undone.iter().filter(|done| *done == layer).count();
+            undone.push(layer);
             let codec = self
                 .codecs
                 .iter()
                 .rev()
-                .find(|codec| codec.layer() == Some(*layer));
+                .filter(|codec| codec.layer() == Some(*layer))
+                .nth(before);
             current = match codec {
                 Some(codec) => codec.decode(&current)?,
                 None if *layer == gzip::LAYER => GzipPayloadCodec::default().decode(&current)?,
@@ -277,6 +283,12 @@ impl CodecChain {
             ));
         }
         Ok(current)
+    }
+
+    /// Whether every codec names its [`layer`](PayloadCodec::layer), so
+    /// payloads are decoded by the layers they carry.
+    pub(crate) fn names_every_layer(&self) -> bool {
+        self.codecs.iter().all(|codec| codec.layer().is_some())
     }
 
     /// Whether `layer` is one a codec writes: one of this chain's, or one
