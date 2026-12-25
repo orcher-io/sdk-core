@@ -48,6 +48,20 @@ pub(crate) fn open_activation(
     Ok(())
 }
 
+/// Opens the payloads of `entries`, one part of an activation's journal
+/// read after it (`super::journal_parts`), with a budget of its own: each
+/// part is a message of its own.
+pub(crate) fn open_journal_part(
+    with: Option<&PayloadSeal>,
+    entries: &mut [JournalEntry],
+) -> Result<()> {
+    let o = &mut Opening::new(with);
+    for entry in entries {
+        open_journal_entry(o, entry)?;
+    }
+    Ok(())
+}
+
 /// Opens the payloads one journal entry records.
 ///
 /// Every kind of entry is named, the ones that record no payload too, so a

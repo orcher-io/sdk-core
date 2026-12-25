@@ -106,3 +106,6 @@ codegen-units = 4
 [workspace.lints.clippy]
 # See [lints] above: the struct update is there for fields not yet added.
 needless_update = "allow"
+
+[patch.crates-io]
+orcher-proto = { git = "https://github.com/orcher-io/protos", rev = "064b28e" }

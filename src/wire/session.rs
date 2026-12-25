@@ -143,6 +143,7 @@ nothing_filled_in! {
     FailWorkflowExecutionRequest,
     ReleaseWorkflowExecutionRequest,
     CheckpointWorkflowExecutionRequest,
+    ReadActivationJournalRequest,
     RecordReplayVerdictRequest,
     CompleteTaskExecutionRequest,
     FailTaskExecutionRequest,
@@ -179,6 +180,7 @@ on_session! {
     ReleaseWorkflowExecutionRequest => ReleaseWorkflowExecutionResponse as ReleaseWorkflow,
     CheckpointWorkflowExecutionRequest => CheckpointWorkflowExecutionResponse as CheckpointWorkflows,
     RecordReplayVerdictRequest => RecordReplayVerdictResponse as ReplayVerdict,
+    ReadActivationJournalRequest => ReadActivationJournalResponse as ReadJournal,
     CompleteTaskExecutionRequest => CompleteTaskExecutionResponse as CompleteTask,
     FailTaskExecutionRequest => FailTaskExecutionResponse as FailTask,
     CancelTaskExecutionRequest => CancelTaskExecutionResponse as CancelTask,
@@ -421,6 +423,7 @@ pub(crate) fn hello(
         base.verify_activations = poll.verify_activations;
         base.renews_claims = poll.renews_claims;
         base.candidate_activations = poll.candidate_activations;
+        base.reads_journal_parts = poll.reads_journal_parts;
     }
     if let Some(poll) = tasks {
         base.task_capabilities = poll.task_capabilities;

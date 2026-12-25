@@ -798,3 +798,88 @@ async fn a_worker_without_a_release_asks_for_no_verify_activations() {
     assert!(engine.script().polled_verify.iter().all(|asked| !asked));
     host.shutdown().await;
 }
+
+/// A journal too large for one message comes in parts: the worker says it
+/// reads them, reads the rest page by page after the entries it has, and
+/// the language gets the activation resolved from the whole journal.
+#[tokio::test]
+async fn a_journal_sent_in_parts_reaches_the_language_whole() {
+    let engine = Engine::default();
+    let mut whole = activation("act-1");
+    let rest: Vec<_> = whole.journal.drain(1..).collect();
+    whole.journal_end_entry_id = 3;
+    {
+        let mut script = engine.script();
+        script.activations.push_back(whole);
+        for (i, entry) in rest.into_iter().enumerate() {
+            script.journal_pages.push_back(Ok(
+                orcher_proto::orcher::v1::ReadActivationJournalResponse {
+                    entries: vec![entry],
+                    complete: i == 1,
+                    ..Default::default()
+                },
+            ));
+        }
+    }
+    let host = workflow_worker(&engine).await;
+
+    let run = host.typed().next_activation().await.expect("an activation");
+    assert_eq!(run.activation_id, b"act-1");
+    let kinds: Vec<&str> = run
+        .resolutions
+        .iter()
+        .map(|r| match r.what.as_ref().unwrap() {
+            resolution::What::Started(_) => "started",
+            resolution::What::Step(_) => "step",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(kinds, ["started", "step"]);
+    let (asked, reads) = {
+        let script = engine.script();
+        let reads: Vec<_> = script
+            .journal_reads
+            .iter()
+            .map(|read| (read.stream_entry_id.clone(), read.after_entry_id))
+            .collect();
+        (
+            script.polled_journal_parts.iter().all(|&parts| parts),
+            reads,
+        )
+    };
+    assert!(asked);
+    assert_eq!(reads, [("act-1".to_string(), 1), ("act-1".to_string(), 2)]);
+    host.shutdown().await;
+}
+
+/// Parts that do not join on exactly leave the activation unrun: it is
+/// handed back for the engine to offer again.
+#[tokio::test]
+async fn a_journal_whose_parts_do_not_join_is_handed_back() {
+    let engine = Engine::default();
+    let mut whole = activation("act-1");
+    let mut rest: Vec<_> = whole.journal.drain(1..).collect();
+    whole.journal_end_entry_id = 3;
+    {
+        let mut script = engine.script();
+        script.activations.push_back(whole);
+        // Entry 2 is missing.
+        script.journal_pages.push_back(Ok(
+            orcher_proto::orcher::v1::ReadActivationJournalResponse {
+                entries: vec![rest.pop().unwrap()],
+                complete: true,
+                ..Default::default()
+            },
+        ));
+    }
+    let host = workflow_worker(&engine).await;
+
+    eventually("the activation handed back", || {
+        !engine.script().releases.is_empty()
+    })
+    .await;
+    let release = engine.script().releases[0].clone();
+    assert_eq!(release.execution_id, "run-1");
+    assert!(!release.history_missing);
+    host.shutdown().await;
+}

@@ -39,6 +39,14 @@ pub struct Script {
     pub verdicts: Vec<RecordReplayVerdictRequest>,
     /// Whether each workflow poll asked for verify activations.
     pub polled_verify: Vec<bool>,
+    /// Whether each workflow poll said it reads journals in parts.
+    pub polled_journal_parts: Vec<bool>,
+    /// The pages of an activation's journal to answer reads with, in order.
+    pub journal_pages: VecDeque<
+        std::result::Result<orcher_proto::orcher::v1::ReadActivationJournalResponse, tonic::Code>,
+    >,
+    /// Every read of an activation's journal.
+    pub journal_reads: Vec<orcher_proto::orcher::v1::ReadActivationJournalRequest>,
     /// Whether heartbeats are answered with a cancellation request.
     pub cancel_requested: bool,
     pub completed: Vec<CompleteTaskExecutionRequest>,
@@ -217,6 +225,21 @@ impl WorkerService for Engine {
 
 #[tonic::async_trait]
 impl ExecutionService for Engine {
+    async fn read_activation_journal(
+        &self,
+        request: tonic::Request<orcher_proto::orcher::v1::ReadActivationJournalRequest>,
+    ) -> std::result::Result<
+        tonic::Response<orcher_proto::orcher::v1::ReadActivationJournalResponse>,
+        tonic::Status,
+    > {
+        let mut script = self.script();
+        script.journal_reads.push(request.into_inner());
+        match script.journal_pages.pop_front() {
+            Some(Ok(page)) => Ok(tonic::Response::new(page)),
+            Some(Err(code)) => Err(tonic::Status::new(code, "refused by the script")),
+            None => Err(tonic::Status::failed_precondition("no page scripted")),
+        }
+    }
     async fn append_run_stream(
         &self,
         request: tonic::Request<orcher_proto::orcher::v1::AppendRunStreamRequest>,
@@ -316,6 +339,7 @@ impl ExecutionService for Engine {
             let mut script = self.script();
             let poll = request.into_inner();
             script.polled_verify.push(poll.verify_activations);
+            script.polled_journal_parts.push(poll.reads_journal_parts);
             script.polled_step_ids.push(poll.supported_step_ids);
             script.activations.pop_front()
         };
