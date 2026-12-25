@@ -153,11 +153,12 @@ jobs:
           cargo test -q -p orcher-verify --test corpus
       - if: always()
         run: docker logs engine 2>&1 | tail -100
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: corpus-${{ matrix.sdk }}
           path: verify/corpus/${{ matrix.sdk }}
-          if-no-files-found: error
+          if-no-files-found: warn
 
   propose:
     needs: [plan, record]

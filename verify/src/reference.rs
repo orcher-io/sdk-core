@@ -25,6 +25,7 @@ use orcher_proto::{
     CompleteWorkflowExecutionRequest, FailWorkflowExecutionRequest, PollWorkflowExecutionResponse,
     QueryResultType, RetryPolicy as EngineRetryPolicy, UpdateResultType,
 };
+use orcher_sdk_core::kernel::step_ids::{self, StepKind};
 use orcher_sdk_core::worker::record::Recorded;
 
 use crate::framing::{read_frame, write_frame};
@@ -164,9 +165,7 @@ pub fn answer(vector: &Vector, answers: Answers) -> Result<RunActivationResult, 
         .filter(|call| step_of(call).is_some_and(|step| !issued_steps.contains(&step)))
         .collect();
     calls.extend(issued);
-    for (seq, call) in calls.iter_mut().enumerate() {
-        call.seq = seq as u64;
-    }
+    number(&mut calls);
 
     match answers {
         Answers::Recorded => {}
@@ -278,6 +277,53 @@ fn recorded_steps(history: &PollWorkflowExecutionResponse) -> Vec<Command> {
         }
     }
     calls
+}
+
+/// Gives every call its number in the run's call sequence.
+///
+/// A step whose id is the kernel scheme's for its kind (`timer-4`) keeps
+/// the number in it: a call that made no command, such as an event wait the
+/// engine satisfied, still took a number when the code ran. Every other call
+/// takes the lowest number left, in order, and the calls are put in
+/// sequence order.
+fn number(calls: &mut [Command]) {
+    let numbered: Vec<Option<u64>> = calls.iter().map(kernel_seq).collect();
+    let taken: HashSet<u64> = numbered.iter().flatten().copied().collect();
+    if taken.len() != numbered.iter().flatten().count() {
+        // Two calls claim one number: not ids of the kernel's scheme.
+        for (seq, call) in calls.iter_mut().enumerate() {
+            call.seq = seq as u64;
+        }
+        return;
+    }
+    let mut next = 0;
+    for (call, seq) in calls.iter_mut().zip(numbered) {
+        call.seq = seq.unwrap_or_else(|| {
+            while taken.contains(&next) {
+                next += 1;
+            }
+            next += 1;
+            next - 1
+        });
+    }
+    calls.sort_by_key(|call| call.seq);
+}
+
+/// The number in `call`'s step id, when the id is the one the kernel's
+/// scheme gives a call of its kind with that number.
+fn kernel_seq(call: &Command) -> Option<u64> {
+    let kind = match call.what.as_ref()? {
+        What::RunTask(_) => StepKind::Task,
+        What::StartTimer(_) => StepKind::Timer,
+        What::StartChild(_) => StepKind::Child,
+        What::SendEvent(_) => StepKind::SendEvent,
+        What::RecordValue(_) => StepKind::Value,
+        What::AwaitEvent(_) => StepKind::AwaitEvent,
+        _ => return None,
+    };
+    let (_, number) = call.step_id.rsplit_once('-')?;
+    let seq: u64 = number.parse().ok()?;
+    (step_ids::id_for(kind, seq) == call.step_id).then_some(seq)
 }
 
 /// The step a call is, as the determinism check names it, kind first.
@@ -459,5 +505,33 @@ fn failure(message: String) -> Failure {
     Failure {
         message,
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timer(step_id: &str) -> Command {
+        Command {
+            step_id: step_id.to_string(),
+            what: Some(What::StartTimer(StartTimer::default())),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_kernel_step_id_keeps_its_number_and_others_fill_the_gaps() {
+        let mut calls = vec![timer("timer-1"), timer("legacy"), timer("timer-3")];
+        number(&mut calls);
+        let numbered: Vec<_> = calls.iter().map(|c| (c.seq, c.step_id.as_str())).collect();
+        assert_eq!(numbered, [(0, "legacy"), (1, "timer-1"), (3, "timer-3")]);
+    }
+
+    #[test]
+    fn ids_that_claim_one_number_twice_are_numbered_in_order() {
+        let mut calls = vec![timer("timer-1"), timer("timer-1")];
+        number(&mut calls);
+        assert_eq!(calls.iter().map(|c| c.seq).collect::<Vec<_>>(), [0, 1]);
     }
 }
