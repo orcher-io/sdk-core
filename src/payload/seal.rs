@@ -29,7 +29,10 @@ use std::sync::Arc;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
 
-use super::codec::{CodecChain, PayloadCodec};
+use super::codec::{CodecChain, PayloadCodec, DEFAULT_MAX_DECODED_BYTES};
+
+/// The first bytes of gzip data, which no JSON value starts with.
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 use super::Payload;
 use crate::error::{Error, Result};
 
@@ -70,6 +73,8 @@ pub struct PayloadSeal {
     chain: Arc<CodecChain>,
     /// Refuse values that are not sealed.
     sealed_only: bool,
+    /// The most the payloads of one message open to, in all.
+    max_opened_bytes: usize,
 }
 
 impl From<Arc<CodecChain>> for PayloadSeal {
@@ -78,6 +83,7 @@ impl From<Arc<CodecChain>> for PayloadSeal {
         Self {
             chain,
             sealed_only: false,
+            max_opened_bytes: DEFAULT_MAX_DECODED_BYTES,
         }
     }
 }
@@ -94,6 +100,7 @@ impl std::fmt::Debug for PayloadSeal {
         f.debug_struct("PayloadSeal")
             .field("codecs", &self.chain.len())
             .field("sealed_only", &self.sealed_only)
+            .field("max_opened_bytes", &self.max_opened_bytes)
             .finish()
     }
 }
@@ -105,6 +112,7 @@ impl PayloadSeal {
         Self {
             chain: Arc::new(chain),
             sealed_only: false,
+            max_opened_bytes: DEFAULT_MAX_DECODED_BYTES,
         }
     }
 
@@ -125,6 +133,22 @@ impl PayloadSeal {
     /// Whether values that are not sealed are refused.
     pub fn is_sealed_only(&self) -> bool {
         self.sealed_only
+    }
+
+    /// Refuses a message whose payloads open to more than `max` bytes in
+    /// all, so several payloads that each stay under a codec's own limit
+    /// (such as [`GzipPayloadCodec::max_decoded_bytes`]) cannot together
+    /// fill the worker's memory. The default is [`DEFAULT_MAX_DECODED_BYTES`].
+    ///
+    /// [`GzipPayloadCodec::max_decoded_bytes`]: super::codec::GzipPayloadCodec::max_decoded_bytes
+    pub fn with_max_opened_bytes(mut self, max: usize) -> Self {
+        self.max_opened_bytes = max;
+        self
+    }
+
+    /// The most the payloads of one message open to, in all.
+    pub fn max_opened_bytes(&self) -> usize {
+        self.max_opened_bytes
     }
 
     /// `plain` as the engine is to store it.
@@ -190,11 +214,22 @@ impl PayloadSeal {
         // or taken out of it since then leaves it readable. With
         // `sealed_only`, a value without the layer of a required codec, such
         // as encryption, is refused like a plain one.
-        Ok(Some(
-            self.chain
-                .decode_layers(&Payload::new(data, metadata), self.sealed_only)?
-                .data,
-        ))
+        let opened = self
+            .chain
+            .decode_layers(&Payload::new(data, metadata), self.sealed_only)?;
+        // A sealed value opens to the JSON it was written from. Bytes still
+        // marked as encoded, or gzip's, mean an `encoding` changed in storage
+        // to skip a layer: handing them on would make them the value.
+        let still_encoded = opened
+            .encoding()
+            .is_some_and(|encoding| encoding.starts_with("binary/"));
+        if still_encoded || opened.data.starts_with(&GZIP_MAGIC) {
+            return Err(Error::codec(
+                "a sealed payload did not open to a plain value: its `encoding` does not match \
+                 its data",
+            ));
+        }
+        Ok(Some(opened.data))
     }
 }
 
@@ -206,37 +241,72 @@ pub(crate) fn seal(seal: Option<&PayloadSeal>, bytes: &mut Vec<u8>) -> Result<()
     Ok(())
 }
 
-/// Opens `bytes` in place if they are sealed.
+/// Opens `bytes` in place if they are sealed: the one payload of a message.
 ///
 /// # Errors
 ///
-/// Fails if they are sealed and cannot be opened, which includes there being
-/// no seal configured: handing the envelope on as if it were the value would
-/// surface far from here as a value of the wrong shape.
+/// As [`Opening::open`].
 pub(crate) fn open(seal: Option<&PayloadSeal>, bytes: &mut Vec<u8>) -> Result<()> {
-    match seal {
-        Some(seal) => {
-            if let Some(plain) = seal.open(bytes)? {
-                *bytes = plain;
-            }
-            Ok(())
+    Opening::new(seal).open(bytes)
+}
+
+/// Opens the payloads of one message, within one budget of opened bytes
+/// ([`PayloadSeal::max_opened_bytes`]) for all of them: a message holds
+/// every payload it carries at once.
+pub(crate) struct Opening<'a> {
+    seal: Option<&'a PayloadSeal>,
+    left: usize,
+}
+
+impl<'a> Opening<'a> {
+    pub(crate) fn new(seal: Option<&'a PayloadSeal>) -> Self {
+        Self {
+            seal,
+            left: seal.map_or(DEFAULT_MAX_DECODED_BYTES, PayloadSeal::max_opened_bytes),
         }
-        None => match Envelope::read(bytes) {
-            None => Ok(()),
-            Some(envelope) => {
+    }
+
+    /// Opens `bytes` in place if they are sealed.
+    ///
+    /// # Errors
+    ///
+    /// Fails if they are sealed and cannot be opened, which includes there
+    /// being no seal configured for a layer that takes a key: handing the
+    /// envelope on as if it were the value would surface far from here as a
+    /// value of the wrong shape. Fails too once the message's payloads have
+    /// opened to more than its budget.
+    pub(crate) fn open(&mut self, bytes: &mut Vec<u8>) -> Result<()> {
+        let opened = match self.seal {
+            Some(seal) => seal.open(bytes)?,
+            None => {
+                let Some(envelope) = Envelope::read(bytes) else {
+                    return Ok(());
+                };
                 // Only compressed: written while compression was on, which
                 // takes no key to undo.
-                if let Ok(Some(plain)) = PayloadSeal::new(CodecChain::new()).open(bytes) {
-                    *bytes = plain;
-                    return Ok(());
+                match PayloadSeal::new(CodecChain::new()).open(bytes) {
+                    Ok(opened) => opened,
+                    Err(error) => {
+                        return Err(Error::codec(format!(
+                            "a payload arrived encoded as `{}` and no payload codec is \
+                             configured to read it ({error})",
+                            envelope.metadata.get("encoding").map_or("", String::as_str)
+                        )))
+                    }
                 }
-                Err(Error::codec(format!(
-                    "a payload arrived encoded as `{}` and no payload codec is configured to \
-                     read it",
-                    envelope.metadata.get("encoding").map_or("", String::as_str)
-                )))
             }
-        },
+        };
+        let Some(plain) = opened else {
+            return Ok(());
+        };
+        self.left = self.left.checked_sub(plain.len()).ok_or_else(|| {
+            Error::codec(
+                "the payloads of one message open to more bytes than allowed \
+                 (PayloadSeal::with_max_opened_bytes)",
+            )
+        })?;
+        *bytes = plain;
+        Ok(())
     }
 }
 
@@ -458,5 +528,115 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("`encrypted`"), "{error}");
+    }
+
+    fn envelope(encoding: &str, data: &[u8]) -> Vec<u8> {
+        serde_json::to_vec(&Envelope {
+            metadata: BTreeMap::from([("encoding".to_string(), encoding.to_string())]),
+            data: BASE64.encode(data),
+        })
+        .unwrap()
+    }
+
+    fn gzipped(data: &[u8]) -> Vec<u8> {
+        GzipPayloadCodec::default()
+            .encode(&Payload::json(data.to_vec()))
+            .unwrap()
+            .data
+    }
+
+    /// No chain writes a layer twice, so a payload that does is refused,
+    /// rather than expanding once per layer.
+    #[test]
+    fn a_layer_repeated_is_refused() {
+        let twice = envelope("binary/gzip+gzip", &gzipped(&gzipped(b"{\"a\":1}")));
+        let thrice = envelope(
+            "binary/gzip+gzip+gzip",
+            &gzipped(&gzipped(&gzipped(b"{\"a\":1}"))),
+        );
+        for stored in [&twice, &thrice] {
+            let mut bytes = stored.clone();
+            let error = open(None, &mut bytes).unwrap_err().to_string();
+            assert!(error.contains("times"), "{error}");
+            let error = PayloadSeal::new(chain(&["gzip", "encrypted"]))
+                .open(stored)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("times"), "{error}");
+        }
+    }
+
+    /// The payloads of one message share one budget of opened bytes.
+    #[test]
+    fn the_payloads_of_one_message_open_within_one_budget() {
+        let value = vec![b'7'; 600];
+        let seal = PayloadSeal::new(chain(&["gzip"])).with_max_opened_bytes(1_000);
+        let sealed = seal.seal(&value).unwrap();
+        let mut opening = Opening::new(Some(&seal));
+        let mut first = sealed.clone();
+        opening.open(&mut first).unwrap();
+        assert_eq!(first, value);
+        let mut second = sealed.clone();
+        let error = opening.open(&mut second).unwrap_err().to_string();
+        assert!(error.contains("with_max_opened_bytes"), "{error}");
+        // A new message has a budget of its own.
+        let mut again = sealed;
+        Opening::new(Some(&seal)).open(&mut again).unwrap();
+        // A plain value takes nothing from it.
+        let mut plain = value.clone();
+        let mut opening = Opening::new(Some(&seal));
+        opening.open(&mut plain).unwrap();
+        opening.open(&mut plain).unwrap();
+    }
+
+    /// A codec that names its layer is required unless it says otherwise,
+    /// so a custom encryption codec need not remember to say so.
+    #[test]
+    fn a_custom_codec_with_a_layer_is_required() {
+        struct Kms;
+        impl PayloadCodec for Kms {
+            fn encode(&self, payload: &Payload) -> Result<Payload> {
+                Ok(payload.clone())
+            }
+            fn decode(&self, _: &Payload) -> Result<Payload> {
+                Err(Error::codec("no kms here"))
+            }
+            fn layer(&self) -> Option<&str> {
+                Some("kms")
+            }
+        }
+        let seal = PayloadSeal::new(CodecChain::new().with_codec(Kms)).sealed_only();
+        for forged in [
+            envelope("binary/gzip", &gzipped(b"{\"admin\":true}")),
+            envelope("binary/x", b"{\"admin\":true}"),
+        ] {
+            let error = seal.open(&forged).unwrap_err().to_string();
+            assert!(error.contains("`kms`"), "{error}");
+        }
+    }
+
+    /// Under sealed_only a missing required layer is refused before any
+    /// layer is undone: the data here is not gzip at all.
+    #[test]
+    fn a_missing_required_layer_is_refused_before_decoding() {
+        let seal = PayloadSeal::new(chain(&["gzip", "encrypted"])).sealed_only();
+        let error = seal
+            .open(&envelope("binary/gzip", b"not gzip"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("`encrypted`"), "{error}");
+    }
+
+    /// An `encoding` edited in storage to skip a layer does not make the
+    /// layer's bytes the value.
+    #[test]
+    fn an_encoding_that_skips_a_layer_is_refused() {
+        let seal = PayloadSeal::new(chain(&["gzip", "encrypted"]));
+        let sealed = String::from_utf8(seal.seal(b"{\"a\":1}").unwrap()).unwrap();
+        assert!(sealed.contains("binary/gzip+encrypted"), "{sealed}");
+        for edited in [sealed.replace("gzip+", ""), sealed.replace("gzip+", "x+")] {
+            assert!(seal.open(edited.as_bytes()).is_err(), "{edited}");
+            assert!(seal.clone().sealed_only().open(edited.as_bytes()).is_err());
+        }
     }
 }

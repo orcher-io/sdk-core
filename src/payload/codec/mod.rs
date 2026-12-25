@@ -106,19 +106,28 @@ pub trait PayloadCodec: Send + Sync {
     }
 
     /// Whether a payload must carry this codec's [`layer`](Self::layer) to
-    /// be read by a chain that has it, as an encryption codec's must: one
-    /// without it could be a sealed value replaced unnoticed.
+    /// be read by a chain that has it, where only sealed values are taken: a
+    /// payload without it could be a sealed value replaced unnoticed. `true`,
+    /// the default, suits any codec that protects a value; a codec that only
+    /// reshapes one, such as compression, returns `false`.
     fn required(&self) -> bool {
-        false
+        true
     }
 }
 
-/// The outermost layer of `encoding`: `gzip` in `binary/encrypted+gzip`,
-/// `encrypted` in `binary/encrypted`. `None` for an encoding that is not
-/// `binary/...`, which no codec wrote.
-fn outer_layer(encoding: &str) -> Option<&str> {
-    let layers = encoding.strip_prefix("binary/")?;
-    layers.rsplit('+').next().filter(|layer| !layer.is_empty())
+/// The layers of `encoding`, innermost first: `["encrypted", "gzip"]` for
+/// `binary/encrypted+gzip`. Empty for an encoding that is not `binary/...`,
+/// which no codec wrote.
+fn layers(encoding: &str) -> Vec<&str> {
+    encoding
+        .strip_prefix("binary/")
+        .map(|layers| {
+            layers
+                .split('+')
+                .filter(|layer| !layer.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Several codecs composed into one.
@@ -187,55 +196,95 @@ impl CodecChain {
     /// was added to the chain or taken out of it is read as it was written.
     /// A gzip layer is undone even with no gzip codec in the chain: it takes
     /// no key. With `strict`, a payload without the layer of a
-    /// [`required`](PayloadCodec::required) codec is refused.
+    /// [`required`](PayloadCodec::required) codec is refused before anything
+    /// is undone.
     ///
     /// # Errors
     ///
     /// Fails if a layer cannot be undone (one this chain has no codec for,
-    /// the wrong key, altered data), or, with `strict`, a required layer is
-    /// missing.
+    /// the wrong key, altered data), if a layer appears more often than the
+    /// chain writes it, or, with `strict`, if a required layer is missing.
     pub fn decode_layers(&self, payload: &Payload, strict: bool) -> Result<Payload> {
         if self.codecs.iter().any(|codec| codec.layer().is_none()) {
             return self.decode_in_order(payload);
         }
-        let mut current = payload.clone();
-        let mut undone: Vec<String> = Vec::new();
-        // Each codec at most once, plus a gzip layer it may not have.
-        for _ in 0..=self.codecs.len() + 1 {
-            let encoding = current.encoding().unwrap_or_default();
-            let Some(layer) = outer_layer(&encoding).map(str::to_string) else {
-                break;
-            };
-            let codec = self
-                .codecs
-                .iter()
-                .rev()
-                .find(|codec| codec.layer() == Some(layer.as_str()));
-            current = match codec {
-                Some(codec) => codec.decode(&current)?,
-                None if layer == gzip::LAYER => GzipPayloadCodec::default().decode(&current)?,
-                None if is_codec_layer(&layer) => {
-                    return Err(crate::error::Error::codec(format!(
-                        "a payload is encoded with `{layer}`, which no codec in this chain \
-                         undoes"
-                    )))
-                }
-                // A base encoding such as `binary/protobuf`: nothing left to
-                // undo.
-                None => break,
-            };
-            undone.push(layer);
+        let encoding = payload.encoding().unwrap_or_default();
+        let all = layers(&encoding);
+        // A base encoding such as `protobuf` in `binary/protobuf+gzip` is
+        // not a layer: the layers are the codec layers outside it.
+        let base = all
+            .iter()
+            .rposition(|layer| !self.is_codec_layer(layer))
+            .map_or(0, |at| at + 1);
+        let carried = &all[base..];
+        if let Some(layer) = all[..base].iter().find(|layer| self.is_codec_layer(layer)) {
+            return Err(crate::error::Error::codec(format!(
+                "a payload is encoded with `{layer}` inside its base encoding `{encoding}`"
+            )));
         }
-        for codec in &self.codecs {
-            if let Some(layer) = codec.layer() {
-                if strict && codec.required() && !undone.iter().any(|u| u == layer) {
+        if strict {
+            for codec in self.codecs.iter().filter(|codec| codec.required()) {
+                let layer = codec.layer().unwrap_or_default();
+                if !carried.contains(&layer) {
                     return Err(crate::error::Error::codec(format!(
                         "a payload arrived without the `{layer}` layer this chain requires"
                     )));
                 }
             }
         }
+        // No chain writes a layer more often than it has codecs for it (a
+        // gzip layer at most once without one), so a payload that repeats
+        // one was not written by a chain: undoing it again and again would
+        // let a small payload expand without end.
+        for layer in carried {
+            let times = carried.iter().filter(|other| *other == layer).count();
+            let codecs = self
+                .codecs
+                .iter()
+                .filter(|codec| codec.layer() == Some(*layer))
+                .count();
+            if times > codecs.max(usize::from(*layer == gzip::LAYER)) {
+                return Err(crate::error::Error::codec(format!(
+                    "a payload is encoded with `{layer}` {times} times, more than this chain \
+                     writes it"
+                )));
+            }
+        }
+        let mut current = payload.clone();
+        for layer in carried.iter().rev() {
+            let codec = self
+                .codecs
+                .iter()
+                .rev()
+                .find(|codec| codec.layer() == Some(*layer));
+            current = match codec {
+                Some(codec) => codec.decode(&current)?,
+                None if *layer == gzip::LAYER => GzipPayloadCodec::default().decode(&current)?,
+                None => {
+                    return Err(crate::error::Error::codec(format!(
+                        "a payload is encoded with `{layer}`, which no codec in this chain \
+                         undoes"
+                    )))
+                }
+            };
+        }
+        // Each codec removes its own layer; one that left a layer in place
+        // would hand encoded bytes on as the value.
+        let left = current.encoding().unwrap_or_default();
+        if layers(&left).iter().any(|layer| self.is_codec_layer(layer)) {
+            return Err(crate::error::Error::codec(
+                "a payload still carries codec layers after every layer was undone",
+            ));
+        }
         Ok(current)
+    }
+
+    /// Whether `layer` is one a codec writes: one of this chain's, or one
+    /// of this crate's codecs'.
+    fn is_codec_layer(&self, layer: &str) -> bool {
+        layer == gzip::LAYER
+            || layer == encryption::LAYER
+            || self.codecs.iter().any(|codec| codec.layer() == Some(layer))
     }
 
     fn decode_in_order(&self, payload: &Payload) -> Result<Payload> {
@@ -246,11 +295,6 @@ impl CodecChain {
         }
         Ok(current)
     }
-}
-
-/// Whether `layer` is one a codec of this crate writes.
-fn is_codec_layer(layer: &str) -> bool {
-    layer == gzip::LAYER || layer == encryption::LAYER
 }
 
 impl Default for CodecChain {

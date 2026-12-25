@@ -172,6 +172,11 @@ impl PayloadCodec for GzipPayloadCodec {
         Some(LAYER)
     }
 
+    /// Compression protects nothing: a value without it is as trustworthy.
+    fn required(&self) -> bool {
+        false
+    }
+
     fn encode(&self, payload: &Payload) -> Result<Payload> {
         let mut encoder = GzEncoder::new(&payload.data[..], self.compression_level);
         let mut compressed_data = Vec::new();

@@ -19,7 +19,7 @@ use orcher_proto::orcher::v1::{
 };
 
 use crate::error::Result;
-use crate::payload::seal::{open, seal};
+use crate::payload::seal::{open, seal, Opening};
 use crate::payload::PayloadSeal;
 
 /// The failure type a task attempt is failed with, and the error code an
@@ -33,15 +33,17 @@ pub(crate) fn open_activation(
     with: Option<&PayloadSeal>,
     activation: &mut PollWorkflowExecutionResponse,
 ) -> Result<()> {
-    open(with, &mut activation.input)?;
+    // One budget for the whole activation: it holds every payload at once.
+    let o = &mut Opening::new(with);
+    o.open(&mut activation.input)?;
     for query in &mut activation.queries {
-        open(with, &mut query.query_args)?;
+        o.open(&mut query.query_args)?;
     }
     for update in &mut activation.updates {
-        open(with, &mut update.args)?;
+        o.open(&mut update.args)?;
     }
     for entry in &mut activation.journal {
-        open_journal_entry(with, entry)?;
+        open_journal_entry(o, entry)?;
     }
     Ok(())
 }
@@ -50,37 +52,37 @@ pub(crate) fn open_activation(
 ///
 /// Every kind of entry is named, the ones that record no payload too, so a
 /// kind added to the protocol does not compile until it is placed here.
-fn open_journal_entry(with: Option<&PayloadSeal>, entry: &mut JournalEntry) -> Result<()> {
+fn open_journal_entry(o: &mut Opening<'_>, entry: &mut JournalEntry) -> Result<()> {
     use journal_entry::Attributes as A;
     let Some(attributes) = entry.attributes.as_mut() else {
         return Ok(());
     };
     match attributes {
-        A::WorkflowExecutionStarted(a) => open(with, &mut a.input),
-        A::WorkflowExecutionCompleted(a) => open(with, &mut a.result),
-        A::WorkflowExecutionFailed(a) => open_failure(with, a.failure.as_mut()),
-        A::WorkflowExecutionCanceled(a) => open(with, &mut a.details),
-        A::WorkflowExecutionRestartedFresh(a) => open(with, &mut a.input),
-        A::WorkflowExecutionTerminated(a) => open(with, &mut a.details),
-        A::ExecutionStepFailed(a) => open_failure(with, a.failure.as_mut()),
-        A::TaskScheduled(a) => open(with, &mut a.input),
-        A::TaskCompleted(a) => open(with, &mut a.result),
-        A::TaskFailed(a) => open_failure(with, a.failure.as_mut()),
-        A::TaskCanceled(a) => open(with, &mut a.details),
-        A::EventReceived(a) => open(with, &mut a.payload),
+        A::WorkflowExecutionStarted(a) => o.open(&mut a.input),
+        A::WorkflowExecutionCompleted(a) => o.open(&mut a.result),
+        A::WorkflowExecutionFailed(a) => open_failure(o, a.failure.as_mut()),
+        A::WorkflowExecutionCanceled(a) => o.open(&mut a.details),
+        A::WorkflowExecutionRestartedFresh(a) => o.open(&mut a.input),
+        A::WorkflowExecutionTerminated(a) => o.open(&mut a.details),
+        A::ExecutionStepFailed(a) => open_failure(o, a.failure.as_mut()),
+        A::TaskScheduled(a) => o.open(&mut a.input),
+        A::TaskCompleted(a) => o.open(&mut a.result),
+        A::TaskFailed(a) => open_failure(o, a.failure.as_mut()),
+        A::TaskCanceled(a) => o.open(&mut a.details),
+        A::EventReceived(a) => o.open(&mut a.payload),
         A::StepCompleted(a) => {
-            open(with, &mut a.result)?;
-            open_failure(with, a.failure.as_mut())
+            o.open(&mut a.result)?;
+            open_failure(o, a.failure.as_mut())
         }
-        A::UpdateAccepted(a) => open(with, &mut a.args),
+        A::UpdateAccepted(a) => o.open(&mut a.args),
         A::UpdateCompleted(a) => {
-            open(with, &mut a.result)?;
-            open_failure(with, a.failure.as_mut())
+            o.open(&mut a.result)?;
+            open_failure(o, a.failure.as_mut())
         }
-        A::ChildWorkflowExecutionCompleted(a) => open(with, &mut a.result),
-        A::ChildWorkflowExecutionFailed(a) => open_failure(with, a.failure.as_mut()),
-        A::ChildWorkflowExecutionCanceled(a) => open(with, &mut a.details),
-        A::ChildWorkflowExecutionTerminated(a) => open(with, &mut a.details),
+        A::ChildWorkflowExecutionCompleted(a) => o.open(&mut a.result),
+        A::ChildWorkflowExecutionFailed(a) => open_failure(o, a.failure.as_mut()),
+        A::ChildWorkflowExecutionCanceled(a) => o.open(&mut a.details),
+        A::ChildWorkflowExecutionTerminated(a) => o.open(&mut a.details),
         // These record no payload.
         A::WorkflowExecutionTimedOut(_)
         | A::WorkflowExecutionCancelRequested(_)
@@ -259,10 +261,10 @@ fn seal_failure(with: Option<&PayloadSeal>, failure: Option<&mut Failure>) -> Re
 
 /// Opens the details of `failure` and of every failure in its chain of
 /// causes.
-fn open_failure(with: Option<&PayloadSeal>, failure: Option<&mut Failure>) -> Result<()> {
+fn open_failure(o: &mut Opening<'_>, failure: Option<&mut Failure>) -> Result<()> {
     let mut next = failure;
     while let Some(failure) = next {
-        open(with, &mut failure.details)?;
+        o.open(&mut failure.details)?;
         next = failure.cause.as_deref_mut();
     }
     Ok(())
