@@ -1074,11 +1074,21 @@ impl WorkflowClient {
     /// # }
     /// ```
     pub async fn list_workflows(&self, options: ListWorkflowsOptions) -> Result<WorkflowListPage> {
+        // No run is listed as unknown: that is only how a status this
+        // version doesn't know reads. A filter of nothing else matches none.
+        let asked = !options.status_filter.is_empty();
         let status_filter: Vec<i32> = options
             .status_filter
             .into_iter()
+            .filter(|status| *status != WorkflowStatus::Unknown)
             .map(crate::wire::client::status_number)
             .collect();
+        if asked && status_filter.is_empty() {
+            return Ok(WorkflowListPage {
+                executions: Vec::new(),
+                next_page_token: Vec::new(),
+            });
+        }
 
         let request = ListWorkflowsRequest {
             namespace: self.namespace.clone(),

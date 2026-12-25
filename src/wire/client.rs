@@ -19,7 +19,11 @@ pub(crate) fn status(value: i32) -> WorkflowStatus {
         x if x == ProtoStatus::Terminated as i32 => WorkflowStatus::Terminated,
         x if x == ProtoStatus::TimedOut as i32 => WorkflowStatus::TimedOut,
         x if x == ProtoStatus::RestartedFresh as i32 => WorkflowStatus::RestartedFresh,
-        _ => WorkflowStatus::Running,
+        x if x == ProtoStatus::Reset as i32 => WorkflowStatus::Reset,
+        x if x == ProtoStatus::Pending as i32 => WorkflowStatus::Pending,
+        // Never Running: a caller would keep waiting on a run that may
+        // have ended.
+        _ => WorkflowStatus::Unknown,
     }
 }
 
@@ -34,6 +38,9 @@ pub(crate) fn status_number(status: WorkflowStatus) -> i32 {
         WorkflowStatus::Terminated => ProtoStatus::Terminated as i32,
         WorkflowStatus::TimedOut => ProtoStatus::TimedOut as i32,
         WorkflowStatus::RestartedFresh => ProtoStatus::RestartedFresh as i32,
+        WorkflowStatus::Reset => ProtoStatus::Reset as i32,
+        WorkflowStatus::Pending => ProtoStatus::Pending as i32,
+        WorkflowStatus::Unknown => ProtoStatus::Unspecified as i32,
     }
 }
 
@@ -406,9 +413,29 @@ mod tests {
             WorkflowStatus::Terminated,
             WorkflowStatus::TimedOut,
             WorkflowStatus::RestartedFresh,
+            WorkflowStatus::Reset,
+            WorkflowStatus::Pending,
+            WorkflowStatus::Unknown,
         ] {
             assert_eq!(status(status_number(status_)), status_);
         }
+    }
+
+    /// A status the engine adds later is unknown here, not running: a
+    /// caller would otherwise keep waiting on a run that may have ended.
+    #[test]
+    fn a_status_not_known_is_unknown() {
+        assert_eq!(status(0), WorkflowStatus::Unknown);
+        assert_eq!(status(1_000), WorkflowStatus::Unknown);
+        assert!(!WorkflowStatus::Unknown.is_terminal());
+        assert!(!WorkflowStatus::Unknown.is_running());
+    }
+
+    #[test]
+    fn a_reset_run_has_ended_and_a_pending_one_has_not() {
+        assert!(WorkflowStatus::Reset.is_terminal());
+        assert!(!WorkflowStatus::Pending.is_terminal());
+        assert!(!WorkflowStatus::Pending.is_running());
     }
 
     /// A described retry policy reaches the language bindings in the same
