@@ -25,6 +25,7 @@ on:
       - "src/**"
       - "Cargo.toml"
       - ".github/workflows/c-libraries.yml"
+      - ".github/zig-requirements.txt"
   workflow_call:
     inputs:
       tag:
@@ -76,8 +77,8 @@ jobs:
       - name: Install cargo-zigbuild
         if: matrix.zig
         run: |
-          pip install ziglang
-          cargo install --locked cargo-zigbuild
+          pip install --require-hashes --no-deps -r .github/zig-requirements.txt
+          cargo install --locked cargo-zigbuild --version 0.25.1
       - name: Build (Linux)
         if: matrix.zig
         env:
@@ -85,7 +86,22 @@ jobs:
         run: cargo zigbuild -p orcher-core-c --profile release-c --target ${{ matrix.zig }}
       - name: Build
         if: ${{ !matrix.zig }}
+        env:
+          # Windows: the C runtime linked in, so the DLL loads on a machine
+          # without the Visual C++ runtime, and never takes one from
+          # elsewhere on the search path.
+          RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
         run: cargo build -p orcher-core-c --profile release-c --target ${{ matrix.target }}
+      - name: Check the library needs no Visual C++ runtime
+        if: contains(matrix.target, 'windows')
+        shell: bash
+        run: |
+          lib=target/${{ matrix.target }}/release-c/${{ matrix.lib }}
+          imports=$(llvm-readobj --coff-imports "$lib" | grep -i 'Name:' || true)
+          echo "$imports"
+          if echo "$imports" | grep -qiE 'vcruntime|msvcp|api-ms-win-crt'; then
+            echo "::error::$lib needs the Visual C++ runtime"; exit 1
+          fi
       - name: Check the library needs no libgcc_s
         if: matrix.zig && !matrix.musl
         run: |
