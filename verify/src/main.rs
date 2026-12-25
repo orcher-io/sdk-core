@@ -8,7 +8,7 @@ use orcher_verify::judge::PayloadComparison;
 use orcher_verify::reference::{self, Answers};
 use orcher_verify::runner::{self, Options as VectorOptions};
 use orcher_verify::scenarios;
-use orcher_verify::vectors::{self, Files, Vector, SDKS};
+use orcher_verify::vectors::{self, Files, Vector};
 
 const USAGE: &str = "\
 Checks a workflow runtime in any language against the ORCHER kernel protocol.
@@ -33,9 +33,16 @@ Usage:
       serves, and judges each by what a client observes. Exits 1 if any
       scenario fails unexpectedly.
 
+  orcher-verify corpus-add --from <dir> --sdk <sdk> --sdk-version <v>
+                           --engine-version <v> [--corpus <dir>]
+      Adds the runs a contract suite recorded under <dir>
+      (ORCHER_RECORD_ACTIVATIONS) to the replay corpus as a new snapshot
+      (default corpus: verify/corpus). A snapshot is never changed.
+
 Options for vectors, list and reference-runtime:
   --sdk <sdk>         Only the vectors recorded from this SDK's contract suite
-                      (rust, python, typescript); may be given more than once.
+                      (rust, python, typescript, or another a --vectors
+                      directory holds); may be given more than once.
   --vectors <dir>     Read the vectors from this directory (with index.json)
                       instead of the ones built in.
   --timeout <secs>    How long to wait for each answer (default 30).
@@ -84,6 +91,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     if command == "scenarios" {
         return scenarios(rest);
     }
+    if command == "corpus-add" {
+        return corpus_add(rest);
+    }
 
     let mut sdks: Vec<String> = Vec::new();
     let mut files = Files::Embedded;
@@ -100,8 +110,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             .split_first()
             .ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
-            "--sdk" if SDKS.contains(&value.as_str()) => sdks.push(value.clone()),
-            "--sdk" => return Err(format!("no vectors are recorded from SDK {value:?}")),
+            "--sdk" if !value.is_empty() => sdks.push(value.clone()),
             "--vectors" => files = Files::Dir(value.into()),
             "--timeout" => {
                 let secs: u64 = value
@@ -260,4 +269,53 @@ fn scenarios(mut rest: &[String]) -> Result<ExitCode, String> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn corpus_add(mut rest: &[String]) -> Result<ExitCode, String> {
+    let (mut from, mut corpus) = (None, std::path::PathBuf::from("verify/corpus"));
+    let (mut sdk, mut sdk_version, mut engine_version) = (None, None, None);
+    while let Some((flag, after)) = rest.split_first() {
+        let (value, after) = after
+            .split_first()
+            .ok_or_else(|| format!("{flag} needs a value"))?;
+        match flag.as_str() {
+            "--from" => from = Some(std::path::PathBuf::from(value)),
+            "--corpus" => corpus = value.into(),
+            "--sdk" => sdk = Some(value.clone()),
+            "--sdk-version" => sdk_version = Some(value.trim_start_matches('v').to_string()),
+            "--engine-version" => engine_version = Some(value.trim_start_matches('v').to_string()),
+            _ => return Err(format!("unknown option {flag:?}")),
+        }
+        rest = after;
+    }
+    let need =
+        |value: Option<String>, flag: &str| value.ok_or_else(|| format!("corpus-add needs {flag}"));
+    let recorded = orcher_verify::corpus::Recorded {
+        sdk: need(sdk, "--sdk")?,
+        sdk_version: need(sdk_version, "--sdk-version")?,
+        engine_version: need(engine_version, "--engine-version")?,
+        recorded_on: today(),
+    };
+    let from = from.ok_or_else(|| "corpus-add needs --from".to_string())?;
+    let dir = orcher_verify::corpus::add(&from, &corpus, &recorded).map_err(|e| e.to_string())?;
+    println!("{}", dir.display());
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Today's date, `YYYY-MM-DD`, in UTC.
+fn today() -> String {
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() / 86_400) as i64;
+    // Howard Hinnant's days-from-civil, inverted.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }

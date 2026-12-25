@@ -167,6 +167,23 @@ is stale. After adding or changing recordings, write it again with
 ORCHER_BLESS_VECTORS=1 cargo test -p orcher-verify
 ```
 
+## The replay corpus
+
+[`corpus/`](https://github.com/orcher-io/sdk-core/tree/main/verify/corpus)
+keeps what each released SDK sent each released engine, one frozen snapshot
+per pair, laid out like `vectors/`. Unlike the vectors, a snapshot is never
+blessed or changed: the kernel must keep reading every one exactly as when it
+was added. Any snapshot runs like the vectors:
+
+```sh
+orcher-verify vectors --vectors verify/corpus/rust/0.18.7+engine-0.7.18 --runtime my-runtime
+```
+
+`orcher-verify corpus-add --from <recording> --sdk <sdk> --sdk-version <v>
+--engine-version <v>` adds a snapshot from a recording made with
+`ORCHER_RECORD_ACTIVATIONS`; [corpus/README.md](corpus/README.md) says how
+they are recorded.
+
 ## The reference runtime
 
 `orcher-verify reference-runtime` runs no workflow code: it answers each

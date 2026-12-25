@@ -206,8 +206,24 @@ pub fn load(files: &Files) -> io::Result<(Index, Vec<Vector>)> {
 /// [`io::ErrorKind::InvalidData`] for a file that is not a recorded message.
 pub fn index_of(dir: &Path) -> io::Result<Index> {
     let mut vectors = Vec::new();
-    for sdk in SDKS {
-        let sdk_dir = dir.join("replay").join(sdk);
+    // The built-in SDKs first, in their order, then any other a corpus
+    // snapshot holds.
+    let present: Vec<String> = sorted_dirs(&dir.join("replay"))?
+        .iter()
+        .map(|dir| name_of(dir))
+        .collect();
+    let sdks = SDKS
+        .iter()
+        .map(|sdk| sdk.to_string())
+        .filter(|sdk| present.contains(sdk))
+        .chain(
+            present
+                .iter()
+                .filter(|sdk| !SDKS.contains(&sdk.as_str()))
+                .cloned(),
+        );
+    for sdk in sdks {
+        let sdk_dir = dir.join("replay").join(&sdk);
         let resolutions = format!("replay/{sdk}/resolutions.json");
         for workflow in sorted_dirs(&sdk_dir)? {
             for run in sorted_dirs(&workflow)? {
