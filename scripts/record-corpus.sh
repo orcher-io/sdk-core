@@ -25,6 +25,11 @@ verify="$core/target/release/orcher-verify"
 
 cd "$checkout"
 export ORCHER_RECORD_ACTIVATIONS="$recording"
+# The suite's driver is this checkout's orcher-verify, not the revision the
+# release pinned: what is recorded is the SDK's worker, and the driver must
+# know what the engine expects now (an older one called actors in the wrong
+# namespace).
+export ORCHER_VERIFY="$verify"
 case "$sdk" in
   rust)
     contract/run.sh || echo "record-corpus: the contract suite failed; its runs are recorded anyway" >&2
@@ -48,7 +53,7 @@ case "$sdk" in
     exit 2
     ;;
 esac
-unset ORCHER_RECORD_ACTIVATIONS
+unset ORCHER_RECORD_ACTIVATIONS ORCHER_VERIFY
 
 cd "$core"
 "$verify" corpus-add --from "$recording" --sdk "$sdk" \
