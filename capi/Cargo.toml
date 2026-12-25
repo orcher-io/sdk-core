@@ -24,7 +24,7 @@ futures = "0.3"
 jni-sys = "0.4"
 
 [dev-dependencies]
-orcher-proto = "0.37"
+orcher-proto = "0.38"
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tonic = "0.12"
