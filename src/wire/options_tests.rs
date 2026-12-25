@@ -152,6 +152,46 @@ fn a_seal_needs_a_whole_key() {
 }
 
 #[test]
+fn a_seal_carries_its_budget_for_opened_bytes() {
+    let budget = |seal: host::PayloadSeal| {
+        connect_options(
+            &host::ConnectOptions {
+                payload_seal: Some(seal),
+                ..connection()
+            }
+            .encode_to_vec(),
+        )
+        .unwrap()
+        .payload_seal
+        .map(|seal| seal.max_opened_bytes())
+    };
+    let gzip = host::PayloadCompression::Gzip as i32;
+    assert_eq!(
+        budget(host::PayloadSeal {
+            compression: gzip,
+            ..Default::default()
+        }),
+        Some(crate::payload::codec::DEFAULT_MAX_DECODED_BYTES)
+    );
+    assert_eq!(
+        budget(host::PayloadSeal {
+            compression: gzip,
+            max_opened_bytes: 1 << 30,
+            ..Default::default()
+        }),
+        Some(1 << 30)
+    );
+    // A budget alone: a worker without codecs still reads gzip within it.
+    assert_eq!(
+        budget(host::PayloadSeal {
+            max_opened_bytes: 1 << 30,
+            ..Default::default()
+        }),
+        Some(1 << 30)
+    );
+}
+
+#[test]
 fn state_calls_carry_their_scope() {
     let scope = Some(host::StateScope {
         actor_name: "Cart".into(),
