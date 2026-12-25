@@ -13,6 +13,8 @@
 //! recorded.
 //!
 //! - [`vectors`]: the vectors, their index and how they are read.
+//! - [`corpus`]: runs recorded by released SDKs against released engines,
+//!   kept as they were recorded.
 //! - [`framing`]: the messages on the runtime's stdin and stdout.
 //! - [`judge`]: whether an answer is the recorded one.
 //! - [`runner`]: runs a runtime against the vectors.
@@ -26,6 +28,7 @@
 //! The vectors, the framing and the scenarios are documented for runtime
 //! authors in `verify/README.md`.
 
+pub mod corpus;
 pub mod framing;
 pub mod judge;
 pub mod reference;

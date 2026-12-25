@@ -26,6 +26,30 @@ fn every_committed_recording_replays() {
     }
 }
 
+/// The replay corpus: runs released SDKs recorded against released engines
+/// (`verify/corpus`, see orcher-verify's `corpus`), one snapshot each.
+#[test]
+fn every_corpus_snapshot_replays() {
+    let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("verify/corpus");
+    let dirs = |dir: &std::path::Path| {
+        let mut dirs: Vec<_> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        dirs.sort();
+        dirs
+    };
+    for sdk in dirs(&corpus) {
+        for snapshot in dirs(&sdk) {
+            for recorded in dirs(&snapshot.join("replay")) {
+                replay_all(&recorded);
+            }
+        }
+    }
+}
+
 /// A corpus outside the repository, when one is given.
 #[test]
 fn every_recording_in_the_given_corpus_replays() {

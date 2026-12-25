@@ -50,6 +50,18 @@ jobs:
       # Builds both crates exactly as crates.io would receive them.
       - run: cargo package --workspace --exclude orcher-bench --exclude orcher-verify --exclude orcher-core-c
 
+  # Snapshots in the replay corpus are never changed, only added.
+  corpus:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The replay corpus is append-only
+        run: scripts/check-corpus-append-only.sh "${{ github.event.pull_request.base.sha }}"
+
   # On a release PR: the new version must be at least as big a step as the
   # public API changed by, so a breaking change is never released as a patch,
   # which every language SDK would then pick up without being changed for it.

@@ -33,6 +33,38 @@ fn the_kernel_resolves_every_committed_recording_as_expected() {
     assert!(checked > 0, "no activations checked");
 }
 
+/// The replay corpus (`verify/corpus`, see orcher-verify's `corpus`): runs
+/// released SDKs recorded against released engines. The kernel must resolve
+/// every activation exactly as it did when the snapshot was added, for an
+/// open run of that release depends on it: never blessed.
+#[test]
+fn the_kernel_resolves_every_corpus_snapshot_as_when_it_was_added() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("verify/corpus");
+    let mut snapshots = 0;
+    for sdk in dirs(&corpus) {
+        for snapshot in dirs(&sdk) {
+            for recorded in dirs(&snapshot.join("replay")) {
+                compare(&recorded);
+                snapshots += 1;
+            }
+        }
+    }
+    eprintln!("{snapshots} corpus snapshots resolved as when they were added");
+}
+
+/// The directories in `dir`, sorted; none if it does not exist.
+fn dirs(dir: &Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<_> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.is_dir())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
 /// Each recorded activation of the runs under `dir`, keyed by run and its
 /// place among the run's activations, resolved by the kernel.
 fn resolved(dir: &Path) -> BTreeMap<String, RunActivation> {
@@ -59,20 +91,33 @@ fn resolved(dir: &Path) -> BTreeMap<String, RunActivation> {
 /// many there are.
 fn check(dir: &Path) -> usize {
     let resolved = resolved(dir);
-    let expected_path = dir.join("resolutions.json");
     if std::env::var_os("ORCHER_BLESS_RESOLUTIONS").is_some_and(|v| !v.is_empty()) {
-        let encoded: BTreeMap<&String, String> = resolved
-            .iter()
-            .map(|(key, activation)| (key, hex(&activation.encode_to_vec())))
-            .collect();
-        std::fs::write(
-            &expected_path,
-            serde_json::to_string_pretty(&encoded).expect("encode") + "\n",
-        )
-        .expect("write the expected resolutions");
-        return resolved.len();
+        return bless(dir, &resolved);
     }
+    compare_with(dir, &resolved)
+}
 
+/// Checks every activation recorded under `dir` against its expected
+/// resolution; returns how many there are.
+fn compare(dir: &Path) -> usize {
+    compare_with(dir, &resolved(dir))
+}
+
+fn bless(dir: &Path, resolved: &BTreeMap<String, RunActivation>) -> usize {
+    let encoded: BTreeMap<&String, String> = resolved
+        .iter()
+        .map(|(key, activation)| (key, hex(&activation.encode_to_vec())))
+        .collect();
+    std::fs::write(
+        dir.join("resolutions.json"),
+        serde_json::to_string_pretty(&encoded).expect("encode") + "\n",
+    )
+    .expect("write the expected resolutions");
+    resolved.len()
+}
+
+fn compare_with(dir: &Path, resolved: &BTreeMap<String, RunActivation>) -> usize {
+    let expected_path = dir.join("resolutions.json");
     let expected: BTreeMap<String, String> = serde_json::from_str(
         &std::fs::read_to_string(&expected_path).expect("read the expected resolutions"),
     )
@@ -83,7 +128,7 @@ fn check(dir: &Path) -> usize {
             "{key}: expected, but no such activation is recorded"
         ));
     }
-    for (key, activation) in &resolved {
+    for (key, activation) in resolved {
         match expected.get(key) {
             None => problems.push(format!("{key}: recorded, but has no expected resolution")),
             Some(encoded) => {
