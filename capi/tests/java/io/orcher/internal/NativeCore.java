@@ -17,6 +17,8 @@ final class NativeCore {
             long runtime, long[] ids, long[] statuses, long[] handles, byte[][] data, long timeoutMillis);
 
     static native void cancel(long runtime, long id);
+    static native int logNext(long runtime, long id);
+    static native int logLevel(int level);
 
     static native int hostStart(long runtime, long id, byte[] options);
 

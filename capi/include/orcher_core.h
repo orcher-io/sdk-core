@@ -123,6 +123,18 @@ int64_t orcher_host_release_run(const OrcherHost *host, const uint8_t *run_id,
 int64_t orcher_host_report_pressure(const OrcherHost *host, const uint8_t *pressure,
                                     size_t len, OrcherBytes *out); /* kernel Pressure */
 
+/* Core's log records, which tracing would otherwise drop in a language that
+ * loads this library. Process-wide: one queue of 1,024 records, the oldest
+ * dropped when full (LogRecord.dropped_before counts them).
+ * orcher_log_next completes ORCHER_OK with an encoded
+ * orcher.host.v1.LogRecord once there is one; keep one pull running and
+ * re-issue it after each record. Only core's own targets are kept. */
+int32_t orcher_log_next(const OrcherRuntime *runtime, uint64_t id);
+/* The least severe level kept, as an orcher.host.v1.LogLevel number (1 trace
+ * to 5 error), or 0 for none; 4 (warn) until set. Returns the level before,
+ * or -1 for a number that is no level. */
+int32_t orcher_log_level(int32_t level);
+
 /* The client. Connects on its first call. */
 int64_t orcher_client_connect(const OrcherRuntime *runtime, const uint8_t *options,
                               size_t len, OrcherClient **client,

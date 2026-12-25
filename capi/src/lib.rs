@@ -24,6 +24,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 mod jni;
+mod logs;
 
 use futures::future::{AbortHandle, Abortable};
 use futures::FutureExt;
@@ -260,6 +261,7 @@ pub extern "C" fn orcher_runtime_new(worker_threads: u32) -> *mut OrcherRuntime 
             let Ok(tokio) = builder.build() else {
                 return std::ptr::null_mut();
             };
+            logs::install();
             let shared = Arc::new(Shared {
                 handle: tokio.handle().clone(),
                 tokio: Mutex::new(Some(tokio)),
@@ -377,6 +379,41 @@ pub unsafe extern "C" fn orcher_cancel(runtime: *const OrcherRuntime, id: u64) {
     if let Some(abort) = shared.queue().running.get(&id) {
         abort.abort();
     }
+}
+
+// ============================================================================
+// Logs
+// ============================================================================
+
+/// The next of core's log records, as request `id`: an encoded
+/// `orcher.host.v1.LogRecord`, once there is one. Records are process-wide:
+/// one pull at a time is enough, re-issued after each record. Like any
+/// pull it can be cancelled with `orcher_cancel`, and it ends without
+/// completing when the runtime is freed. -1 for a NULL runtime, 0 once
+/// queued.
+#[no_mangle]
+pub unsafe extern "C" fn orcher_log_next(runtime: *const OrcherRuntime, id: u64) -> i32 {
+    if runtime.is_null() {
+        return -1;
+    }
+    (*runtime).shared.spawn(id, "orcher_log_next", async {
+        use orcher_proto::prost::Message;
+        (
+            ORCHER_OK,
+            logs::next().await.encode_to_vec(),
+            std::ptr::null_mut(),
+        )
+    });
+    0
+}
+
+/// Sets the least severe level of the records kept, as an
+/// `orcher.host.v1.LogLevel` number (1 trace to 5 error), or 0 to keep
+/// none; warn (4) until set. Process-wide. Returns the level before, or -1
+/// for a number that is no level (nothing changes then).
+#[no_mangle]
+pub extern "C" fn orcher_log_level(level: i32) -> i32 {
+    logs::set_level(level).map_or(-1, i32::from)
 }
 
 // ============================================================================

@@ -25,6 +25,13 @@ The contract is [`include/orcher_core.h`](include/orcher_core.h).
   `ORCHER_ERROR`.
 - **Calls that never wait** (`orcher_host_heartbeat`, `_checkpoint_activation`,
   `_release_run`, `_report_pressure`) answer at once.
+- **Logs.** Core logs through tracing, which a language loading the
+  library would never see. The first runtime installs a subscriber that
+  keeps core's own events (warn and above until `orcher_log_level` says
+  otherwise) in a process-wide queue of 1,024, dropping the oldest when
+  full. The language keeps one `orcher_log_next` pull running and writes
+  each `orcher.host.v1.LogRecord` it completes with through its own logging.
+  Records carry ids and messages, never payloads or tokens.
 - **Memory.** Bytes the library hands out belong to the language until it
   passes them to `orcher_bytes_free`. Empty bytes are always `NULL`/0,
   never a dangling pointer a garbage collector could trip on. Bytes passed
