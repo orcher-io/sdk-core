@@ -96,8 +96,14 @@ jobs:
         if: contains(matrix.target, 'windows')
         shell: bash
         run: |
+          set -euo pipefail
+          rustup component add llvm-tools
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          readobj="$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-readobj"
           lib=target/${{ matrix.target }}/release-c/${{ matrix.lib }}
-          imports=$(llvm-readobj --coff-imports "$lib" | grep -i 'Name:' || true)
+          # Fails if the tool fails or lists nothing: every DLL imports
+          # something (kernel32), so an empty list is no proof.
+          imports=$("$readobj" --coff-imports "$lib" | grep -i 'Name:')
           echo "$imports"
           if echo "$imports" | grep -qiE 'vcruntime|msvcp|api-ms-win-crt'; then
             echo "::error::$lib needs the Visual C++ runtime"; exit 1
