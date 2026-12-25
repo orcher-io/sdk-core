@@ -62,12 +62,15 @@ pub(crate) enum Outbound {
     Held {
         runs: Vec<String>,
     },
-    /// Every task the worker holds now, on a stream that carries on from
-    /// one that ended: running, or with a result sent and not yet answered.
-    /// A task started under this worker before and not listed was lost on
-    /// the way, and the engine offers it again at once.
-    HeldTasks {
-        tokens: Vec<Vec<u8>>,
+    /// The work the worker holds now, on a stream that carries on from one
+    /// that ended. Tasks by token: running, or with a result sent and not yet
+    /// answered. Runs by execution id: whose current activation it has and
+    /// has not yet seen answered. Work started under this worker before and
+    /// not listed was lost on the way, and the engine offers it again at
+    /// once. `None` says nothing about that kind.
+    Holding {
+        tasks: Option<Vec<Vec<u8>>>,
+        activations: Option<Vec<String>>,
     },
     Ping {
         nonce: u64,
@@ -220,9 +223,13 @@ impl Outbound {
                 replace: true,
                 ..Default::default()
             }),
-            Outbound::HeldTasks { tokens } => Message::Held(proto::HeldWork {
-                tasks_held: Some(proto::HeldTasks {
-                    task_tokens: tokens,
+            Outbound::Holding { tasks, activations } => Message::Held(proto::HeldWork {
+                tasks_held: tasks.map(|task_tokens| proto::HeldTasks {
+                    task_tokens,
+                    ..Default::default()
+                }),
+                activations_held: activations.map(|execution_ids| proto::HeldActivations {
+                    execution_ids,
                     ..Default::default()
                 }),
                 // Says nothing about runs: they are told on their own.
@@ -613,9 +620,10 @@ mod tests {
     }
 
     #[test]
-    fn held_tasks_leave_the_runs_as_they_are() {
-        let message = Outbound::HeldTasks {
-            tokens: vec![b"task-1".to_vec()],
+    fn held_work_leaves_the_runs_as_they_are() {
+        let message = Outbound::Holding {
+            tasks: Some(vec![b"task-1".to_vec()]),
+            activations: Some(vec!["run-1".to_string()]),
         }
         .encode();
         let Some(worker_message::Message::Held(held)) = message.message else {
@@ -627,5 +635,29 @@ mod tests {
             held.tasks_held.expect("tasks told").task_tokens,
             [b"task-1".to_vec()]
         );
+        assert_eq!(
+            held.activations_held
+                .expect("activations told")
+                .execution_ids,
+            ["run-1"]
+        );
+    }
+
+    #[test]
+    fn held_work_of_one_kind_says_nothing_of_the_other() {
+        let message = Outbound::Holding {
+            tasks: None,
+            activations: Some(Vec::new()),
+        }
+        .encode();
+        let Some(worker_message::Message::Held(held)) = message.message else {
+            panic!("not a held message");
+        };
+        assert!(held.tasks_held.is_none());
+        assert!(held
+            .activations_held
+            .expect("told: none")
+            .execution_ids
+            .is_empty());
     }
 }

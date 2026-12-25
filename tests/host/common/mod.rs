@@ -118,6 +118,8 @@ pub struct Script {
     pub released_tasks: Vec<Vec<u8>>,
     /// Each list of the tasks a session said it holds, by token.
     pub held_tasks: Vec<Vec<Vec<u8>>>,
+    /// Each list of the runs whose activation a session said it holds.
+    pub held_activations: Vec<Vec<String>>,
     /// Actor operations to push on a session, against its actor credit.
     pub pushed_operations: VecDeque<ActorOperation>,
     /// The actor operations handed back on sessions, by id.
@@ -948,6 +950,12 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                             Some(worker_message::Message::Held(held)) => {
                                 if let Some(tasks) = held.tasks_held {
                                     engine.script().held_tasks.push(tasks.task_tokens);
+                                }
+                                if let Some(activations) = held.activations_held {
+                                    engine
+                                        .script()
+                                        .held_activations
+                                        .push(activations.execution_ids);
                                 }
                             }
                             Some(worker_message::Message::ReleaseActorOperation(release)) => {

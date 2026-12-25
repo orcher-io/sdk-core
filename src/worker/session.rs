@@ -181,6 +181,9 @@ pub(crate) struct Session {
     /// by token.
     pushed_tasks: Mutex<std::collections::HashSet<Vec<u8>>>,
     started_tasks: Mutex<Option<StartedTasks>>,
+    /// The activations pushed on a stream whose answer the engine has not
+    /// yet acknowledged: activation token to the run's execution id.
+    held_activations: Mutex<HashMap<Vec<u8>, String>>,
 }
 
 impl std::fmt::Debug for Session {
@@ -209,6 +212,7 @@ impl Session {
             cancel_task: Mutex::new(None),
             pushed_tasks: Mutex::new(std::collections::HashSet::new()),
             started_tasks: Mutex::new(None),
+            held_activations: Mutex::new(HashMap::new()),
         })
     }
 
@@ -337,6 +341,31 @@ impl Session {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(token);
+    }
+
+    /// The workflow driver has the engine's answer to the activation `token`
+    /// names, or has handed it back or given up on it: it is held no longer.
+    pub(crate) fn activation_done(&self, token: &[u8]) {
+        self.held_activations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(token);
+    }
+
+    /// The runs whose current activation this worker holds. `None` when no
+    /// workflow driver takes activations here.
+    fn held_activations(&self) -> Option<Vec<String>> {
+        self.declared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .workflows
+            .as_ref()?;
+        let held = self
+            .held_activations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let runs: std::collections::BTreeSet<&String> = held.values().collect();
+        Some(runs.into_iter().cloned().collect())
     }
 
     /// Every task this worker holds: pushed and not yet started, or started
@@ -506,6 +535,10 @@ impl Session {
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .clear();
+                        self.held_activations
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clear();
                     }
                     // Told before any credit is granted on this stream, so a
                     // task the engine started for this worker and lost on
@@ -513,8 +546,10 @@ impl Session {
                     // timeout. Not on the first stream: nothing was held
                     // before it.
                     if previous.is_some() {
-                        if let Some(tokens) = self.held_tasks() {
-                            let _ = out.send(Outbound::HeldTasks { tokens });
+                        let tasks = self.held_tasks();
+                        let activations = self.held_activations();
+                        if tasks.is_some() || activations.is_some() {
+                            let _ = out.send(Outbound::Holding { tasks, activations });
                         }
                     }
                     *self.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
@@ -629,6 +664,18 @@ impl Session {
     fn route(&self, message: Inbound, lineage: u64) -> bool {
         match message {
             Inbound::Activation(activation) => {
+                // Held from the moment it arrives until its answer is
+                // acknowledged: the engine has claimed it for this worker.
+                // Its token is the one its answer names.
+                if !activation.stream_entry_id.is_empty() {
+                    self.held_activations
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(
+                            activation.stream_entry_id.clone().into_bytes(),
+                            activation.execution_id.clone(),
+                        );
+                }
                 let _ = self.activations.sender.send((lineage, *activation));
             }
             Inbound::Task(task) => {
