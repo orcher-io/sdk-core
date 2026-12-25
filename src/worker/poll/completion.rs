@@ -1032,6 +1032,11 @@ impl Completer {
             .as_ref()
             .map(|eager| eager.reserve(scheduled_tasks(&request.commands)));
         request.eager_task_slots = slots.as_ref().map_or(0, |slots| slots.count() as u32);
+        // The tasks it hands back eagerly are started under this worker, so
+        // the engine can tell which of them a resuming worker no longer holds.
+        if request.worker_instance_id.is_empty() {
+            request.worker_instance_id = crate::worker::lifecycle::worker_instance_id().to_string();
+        }
         let delivery = self
             .deliver(
                 Subject {

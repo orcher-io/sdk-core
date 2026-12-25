@@ -160,6 +160,10 @@ pub(crate) enum Sent<A> {
 /// was running here.
 type CancelTask = Box<dyn Fn(&[u8]) -> bool + Send + Sync>;
 
+/// The tokens of the tasks the task driver has started and not yet seen
+/// reported.
+type StartedTasks = Box<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>;
+
 /// One worker process's session with the engine.
 pub(crate) struct Session {
     /// Where messages for the open stream go; `None` while none is open.
@@ -173,6 +177,13 @@ pub(crate) struct Session {
     declared: Mutex<Declared>,
     calls: Mutex<Calls>,
     cancel_task: Mutex<Option<CancelTask>>,
+    /// The tasks pushed on a stream and not yet started by the task driver,
+    /// by token.
+    pushed_tasks: Mutex<std::collections::HashSet<Vec<u8>>>,
+    started_tasks: Mutex<Option<StartedTasks>>,
+    /// The activations pushed on a stream whose answer the engine has not
+    /// yet acknowledged: activation token to the run's execution id.
+    held_activations: Mutex<HashMap<Vec<u8>, String>>,
 }
 
 impl std::fmt::Debug for Session {
@@ -199,6 +210,9 @@ impl Session {
             declared: Mutex::new(Declared::default()),
             calls: Mutex::new(Calls::default()),
             cancel_task: Mutex::new(None),
+            pushed_tasks: Mutex::new(std::collections::HashSet::new()),
+            started_tasks: Mutex::new(None),
+            held_activations: Mutex::new(HashMap::new()),
         })
     }
 
@@ -311,6 +325,63 @@ impl Session {
     /// session.
     pub(crate) fn on_task_cancel(&self, cancel: impl Fn(&[u8]) -> bool + Send + Sync + 'static) {
         *self.cancel_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(cancel));
+    }
+
+    /// Have `started` list the tasks the task driver has started and not yet
+    /// seen reported, for the engine when a stream carries on from one that
+    /// ended.
+    pub(crate) fn on_held_tasks(&self, started: impl Fn() -> Vec<Vec<u8>> + Send + Sync + 'static) {
+        *self.started_tasks.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(started));
+    }
+
+    /// The task driver has started the task with `token`: it is listed as
+    /// started from here on, not as pushed.
+    pub(crate) fn task_started(&self, token: &[u8]) {
+        self.pushed_tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(token);
+    }
+
+    /// The workflow driver has the engine's answer to the activation `token`
+    /// names, or has handed it back or given up on it: it is held no longer.
+    pub(crate) fn activation_done(&self, token: &[u8]) {
+        self.held_activations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(token);
+    }
+
+    /// The runs whose current activation this worker holds. `None` when no
+    /// workflow driver takes activations here.
+    fn held_activations(&self) -> Option<Vec<String>> {
+        self.declared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .workflows
+            .as_ref()?;
+        let held = self
+            .held_activations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let runs: std::collections::BTreeSet<&String> = held.values().collect();
+        Some(runs.into_iter().cloned().collect())
+    }
+
+    /// Every task this worker holds: pushed and not yet started, or started
+    /// and not yet reported. `None` when no task driver takes tasks here.
+    fn held_tasks(&self) -> Option<Vec<Vec<u8>>> {
+        let started = self.started_tasks.lock().unwrap_or_else(|e| e.into_inner());
+        let started = started.as_ref()?;
+        let mut held: std::collections::HashSet<Vec<u8>> = started().into_iter().collect();
+        held.extend(
+            self.pushed_tasks
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .cloned(),
+        );
+        Some(held.into_iter().collect())
     }
 
     /// The source the workflow driver's first poller takes activations
@@ -457,6 +528,30 @@ impl Session {
                     } else {
                         before.lineage + 1
                     };
+                    if !resumed {
+                        // What the stream before pushed and the task driver
+                        // has not started is dropped with it.
+                        self.pushed_tasks
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clear();
+                        self.held_activations
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clear();
+                    }
+                    // Told before any credit is granted on this stream, so a
+                    // task the engine started for this worker and lost on
+                    // the way is offered again at once, not after its
+                    // timeout. Not on the first stream: nothing was held
+                    // before it.
+                    if previous.is_some() {
+                        let tasks = self.held_tasks();
+                        let activations = self.held_activations();
+                        if tasks.is_some() || activations.is_some() {
+                            let _ = out.send(Outbound::Holding { tasks, activations });
+                        }
+                    }
                     *self.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
                     self.link.send_replace(Link {
                         generation,
@@ -569,9 +664,29 @@ impl Session {
     fn route(&self, message: Inbound, lineage: u64) -> bool {
         match message {
             Inbound::Activation(activation) => {
+                // Held from the moment it arrives until its answer is
+                // acknowledged: the engine has claimed it for this worker.
+                // Its token is the one its answer names.
+                if !activation.stream_entry_id.is_empty() {
+                    self.held_activations
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(
+                            activation.stream_entry_id.clone().into_bytes(),
+                            activation.execution_id.clone(),
+                        );
+                }
                 let _ = self.activations.sender.send((lineage, *activation));
             }
             Inbound::Task(task) => {
+                // Held from the moment it arrives: the engine has started it
+                // under this worker.
+                if !task.task_token.is_empty() {
+                    self.pushed_tasks
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(task.task_token.clone());
+                }
                 let _ = self.tasks.sender.send((lineage, *task));
             }
             Inbound::ActorOperation(operation) => {

@@ -825,6 +825,7 @@ impl WorkflowDriver {
         let wire = Arc::clone(&self.config.wire);
         let credits = Arc::clone(&self.credits);
         let renewals = self.renewals.clone();
+        let session = self.config.session.clone();
         let send = |report: Report, succeeded: bool| {
             // The engine gave the activation to another worker while this one
             // ran it, and will not apply this report: it is dropped, not
@@ -841,6 +842,7 @@ impl WorkflowDriver {
             let metrics = metrics.clone();
             let wire = Arc::clone(&wire);
             let renewals = renewals.clone();
+            let session = session.clone();
             async move {
                 if superseded {
                     let (workflow_id, run_id) = report.run();
@@ -851,6 +853,9 @@ impl WorkflowDriver {
                          this worker ran it; the engine would not apply it"
                     );
                     renewals.forget(report.token());
+                    if let Some(session) = &session {
+                        session.activation_done(report.token());
+                    }
                     if let Some(metrics) = metrics {
                         metrics.workflow_finished(false);
                     }
@@ -881,6 +886,9 @@ impl WorkflowDriver {
                 let token = report.token().to_vec();
                 completer.send(report).await;
                 renewals.forget(&token);
+                if let Some(session) = &session {
+                    session.activation_done(&token);
+                }
                 if let Some((commands, failed)) = reported {
                     wire.record_workflow_report(commands, failed);
                 }
@@ -1094,6 +1102,9 @@ impl WorkflowDriver {
             let release = Report::Release(leftover(task));
             drop(self.credits.give_back(release.token()));
             self.renewals.forget(release.token());
+            if let Some(session) = &self.config.session {
+                session.activation_done(release.token());
+            }
             in_flight.spawn(async move { completer.send(release).await }, None);
         }
     }
