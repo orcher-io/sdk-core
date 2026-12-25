@@ -164,7 +164,14 @@ impl Default for GzipPayloadCodec {
     }
 }
 
+/// The layer [`GzipPayloadCodec`] adds to a payload's `encoding`.
+pub(crate) const LAYER: &str = "gzip";
+
 impl PayloadCodec for GzipPayloadCodec {
+    fn layer(&self) -> Option<&str> {
+        Some(LAYER)
+    }
+
     fn encode(&self, payload: &Payload) -> Result<Payload> {
         let mut encoder = GzEncoder::new(&payload.data[..], self.compression_level);
         let mut compressed_data = Vec::new();

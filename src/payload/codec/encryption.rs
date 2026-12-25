@@ -269,7 +269,19 @@ impl std::fmt::Debug for EncryptionPayloadCodec {
     }
 }
 
+/// The layer [`EncryptionPayloadCodec`] adds to a payload's `encoding`.
+pub(crate) const LAYER: &str = "encrypted";
+
 impl PayloadCodec for EncryptionPayloadCodec {
+    fn layer(&self) -> Option<&str> {
+        Some(LAYER)
+    }
+
+    /// A payload without it could be a sealed value replaced unnoticed.
+    fn required(&self) -> bool {
+        true
+    }
+
     fn encode(&self, payload: &Payload) -> Result<Payload> {
         // A fresh random 96-bit nonce per encryption; GCM breaks if a nonce is
         // reused under the same key.

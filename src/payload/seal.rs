@@ -186,7 +186,15 @@ impl PayloadSeal {
             .into_iter()
             .map(|(key, value)| (key, value.into_bytes()))
             .collect();
-        Ok(Some(self.chain.decode(&Payload::new(data, metadata))?.data))
+        // Each value is read as it was written: a codec added to the chain
+        // or taken out of it since then leaves it readable. With
+        // `sealed_only`, a value without the layer of a required codec, such
+        // as encryption, is refused like a plain one.
+        Ok(Some(
+            self.chain
+                .decode_layers(&Payload::new(data, metadata), self.sealed_only)?
+                .data,
+        ))
     }
 }
 
@@ -215,10 +223,19 @@ pub(crate) fn open(seal: Option<&PayloadSeal>, bytes: &mut Vec<u8>) -> Result<()
         }
         None => match Envelope::read(bytes) {
             None => Ok(()),
-            Some(envelope) => Err(Error::codec(format!(
-                "a payload arrived encoded as `{}` and no payload codec is configured to read it",
-                envelope.metadata.get("encoding").map_or("", String::as_str)
-            ))),
+            Some(envelope) => {
+                // Only compressed: written while compression was on, which
+                // takes no key to undo.
+                if let Ok(Some(plain)) = PayloadSeal::new(CodecChain::new()).open(bytes) {
+                    *bytes = plain;
+                    return Ok(());
+                }
+                Err(Error::codec(format!(
+                    "a payload arrived encoded as `{}` and no payload codec is configured to \
+                     read it",
+                    envelope.metadata.get("encoding").map_or("", String::as_str)
+                )))
+            }
         },
     }
 }
@@ -356,5 +373,90 @@ mod tests {
 
         let lenient = PayloadSeal::new(CodecChain::new().with_codec(GzipPayloadCodec::default()));
         assert_eq!(lenient.open(b"{\"amount\":7}").unwrap(), None);
+    }
+
+    fn chain(codecs: &[&str]) -> CodecChain {
+        codecs
+            .iter()
+            .fold(CodecChain::new(), |chain, codec| match *codec {
+                "gzip" => chain.with_codec(GzipPayloadCodec::default()),
+                "encrypted" => chain.with_codec(EncryptionPayloadCodec::new(&[5; 32])),
+                other => panic!("no codec {other}"),
+            })
+    }
+
+    /// Turning compression on in a system that already encrypts keeps the
+    /// payloads written before readable, and so the runs that hold them.
+    #[test]
+    fn a_value_written_before_compression_was_added_is_read() {
+        let plain = vec![b'a'; 4096];
+        let sealed = PayloadSeal::new(chain(&["encrypted"]))
+            .seal(&plain)
+            .unwrap();
+        for after in [&["encrypted", "gzip"][..], &["gzip", "encrypted"][..]] {
+            let reader = PayloadSeal::new(chain(after)).sealed_only();
+            assert_eq!(
+                reader.open(&sealed).unwrap().as_deref(),
+                Some(&plain[..]),
+                "{after:?}"
+            );
+        }
+    }
+
+    /// Turning compression off again leaves compressed values readable: a
+    /// gzip layer takes no key.
+    #[test]
+    fn a_value_written_before_compression_was_removed_is_read() {
+        let plain = vec![b'a'; 4096];
+        for before in [&["encrypted", "gzip"][..], &["gzip", "encrypted"][..]] {
+            let sealed = PayloadSeal::new(chain(before)).seal(&plain).unwrap();
+            let reader = PayloadSeal::new(chain(&["encrypted"])).sealed_only();
+            assert_eq!(
+                reader.open(&sealed).unwrap().as_deref(),
+                Some(&plain[..]),
+                "{before:?}"
+            );
+        }
+        let compressed = PayloadSeal::new(chain(&["gzip"])).seal(&plain).unwrap();
+        let reader = PayloadSeal::new(chain(&["encrypted"]));
+        assert_eq!(
+            reader.open(&compressed).unwrap().as_deref(),
+            Some(&plain[..])
+        );
+        // With no codec configured at all.
+        let mut bytes = compressed.clone();
+        open(None, &mut bytes).unwrap();
+        assert_eq!(bytes, plain);
+    }
+
+    /// A value without the encryption layer is refused where only sealed
+    /// values are taken, as a plain one is: it could be a sealed value
+    /// replaced. Otherwise it is read, as a plain one is.
+    #[test]
+    fn a_value_written_before_encryption_was_added_is_read_only_when_plain_ones_are() {
+        let compressed = PayloadSeal::new(chain(&["gzip"]))
+            .seal(b"{\"a\":1}")
+            .unwrap();
+        let lenient = PayloadSeal::new(chain(&["gzip", "encrypted"]));
+        assert_eq!(
+            lenient.open(&compressed).unwrap().unwrap(),
+            b"{\"a\":1}".to_vec()
+        );
+        let strict = PayloadSeal::new(chain(&["gzip", "encrypted"])).sealed_only();
+        let error = strict.open(&compressed).unwrap_err().to_string();
+        assert!(error.contains("`encrypted`"), "{error}");
+    }
+
+    /// An encrypted value needs the key, whatever else the reader has.
+    #[test]
+    fn an_encrypted_value_needs_an_encryption_codec() {
+        let sealed = PayloadSeal::new(chain(&["encrypted"]))
+            .seal(b"{\"a\":1}")
+            .unwrap();
+        let error = PayloadSeal::new(chain(&["gzip"]))
+            .open(&sealed)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("`encrypted`"), "{error}");
     }
 }
