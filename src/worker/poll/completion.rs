@@ -612,7 +612,12 @@ impl Report {
     /// Whether sending it waits on purpose, and so should not hold a slot
     /// that new work needs.
     pub(crate) fn waits(&self) -> bool {
-        matches!(self, Report::Retry { .. })
+        match self {
+            Report::Retry { .. } => true,
+            // Sent after a pause: its run's last completion was refused.
+            Report::Complete { run_id, .. } => refused::pause(run_id).is_some(),
+            _ => false,
+        }
     }
 
     /// The activation token it answers.
@@ -646,6 +651,93 @@ impl Report {
             Report::Release(leftover) | Report::Retry { leftover, .. } => {
                 (&leftover.workflow_id, &leftover.run_id)
             }
+        }
+    }
+}
+
+/// The names of the commands a completion carries, for a log line.
+fn command_kinds(commands: &[orcher_proto::orcher::v1::Command]) -> String {
+    let mut kinds: Vec<String> = commands
+        .iter()
+        .map(|command| {
+            CommandType::try_from(command.command_type)
+                .map(|kind| kind.as_str_name().to_string())
+                .unwrap_or_else(|_| format!("unknown({})", command.command_type))
+        })
+        .collect();
+    kinds.dedup();
+    kinds.join(", ")
+}
+
+/// Runs whose last completion the engine did not take, and how many in a
+/// row: the next is sent only after a pause that grows with each.
+///
+/// An engine that refuses a completion (one older than the SDK refuses a
+/// command it does not know) gives the activation up and hands it out
+/// again at once, and the same code answers it the same way: without a
+/// pause the run would be tried as fast as the engine answers.
+pub(crate) mod refused {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
+
+    /// The first pause, doubled for each refusal after it.
+    const FIRST: Duration = Duration::from_secs(1);
+    /// The longest pause.
+    const MOST: Duration = Duration::from_secs(60);
+    /// Runs remembered at most: a run carried on elsewhere is never
+    /// forgotten here.
+    const MAX_RUNS: usize = 10_000;
+
+    fn runs() -> std::sync::MutexGuard<'static, HashMap<String, u32>> {
+        static RUNS: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
+        RUNS.get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Notes a refusal of `run_id`'s completion; how many in a row.
+    pub(crate) fn note(run_id: &str) -> u32 {
+        let mut runs = runs();
+        if runs.len() >= MAX_RUNS && !runs.contains_key(run_id) {
+            runs.clear();
+        }
+        let attempt = runs.entry(run_id.to_string()).or_insert(0);
+        *attempt = attempt.saturating_add(1);
+        *attempt
+    }
+
+    /// The run's completion was taken.
+    pub(crate) fn forget(run_id: &str) {
+        runs().remove(run_id);
+    }
+
+    /// How long to wait before sending `run_id`'s next completion, if its
+    /// last one was refused.
+    pub(crate) fn pause(run_id: &str) -> Option<Duration> {
+        let attempt = *runs().get(run_id)?;
+        let doublings = attempt.saturating_sub(1).min(16);
+        Some(FIRST.saturating_mul(1 << doublings).min(MOST))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_pause_grows_with_each_refusal_and_ends_when_one_is_taken() {
+            let run = "refused-run-pause-test";
+            assert_eq!(pause(run), None);
+            assert_eq!(note(run), 1);
+            assert_eq!(pause(run), Some(Duration::from_secs(1)));
+            note(run);
+            assert_eq!(pause(run), Some(Duration::from_secs(2)));
+            for _ in 0..20 {
+                note(run);
+            }
+            assert_eq!(pause(run), Some(MOST));
+            forget(run);
+            assert_eq!(pause(run), None);
         }
     }
 }
@@ -801,8 +893,43 @@ impl Completer {
                     ..Default::default()
                 };
                 crate::worker::record::completion(&request);
-                self.complete_or_fail_too_large(&workflow_id, &run_id, request)
-                    .await;
+                // The run's last completion was refused: the engine handed
+                // the activation out again at once, and this one would most
+                // likely be refused too. Paused so that the run is tried
+                // again at a pace, not as fast as the engine answers.
+                if let Some(after) = refused::pause(&run_id) {
+                    let mut shutdown = self.shutdown.clone();
+                    tokio::select! {
+                        _ = tokio::time::sleep(after) => {}
+                        _ = shutdown.wait_for(|stopping| *stopping) => {}
+                    }
+                }
+                let kinds = command_kinds(&request.commands);
+                match self
+                    .complete_or_fail_too_large(&workflow_id, &run_id, request)
+                    .await
+                {
+                    Delivery::Delivered(()) => refused::forget(&run_id),
+                    // No longer this worker's: nothing to pace.
+                    Delivery::Declined(Code::FailedPrecondition | Code::NotFound) => {}
+                    Delivery::Declined(_) | Delivery::Abandoned => {
+                        let attempt = refused::note(&run_id);
+                        tracing::error!(
+                            workflow_id = %workflow_id,
+                            run_id = %run_id,
+                            attempt,
+                            commands = %kinds,
+                            retry_in_ms = refused::pause(&run_id)
+                                .unwrap_or_default()
+                                .as_millis() as u64,
+                            "The engine did not take this run's completion (commands: {kinds}). \
+                             The run stays open and its next completion is sent after a pause \
+                             that grows each time. If the engine refuses a command it does not \
+                             know, it is older than this SDK: upgrade the engine to one that \
+                             has it."
+                        );
+                    }
+                }
             }
             Report::Fail {
                 workflow_id,
