@@ -93,12 +93,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: orcher-io/${{ matrix.repo }}
-          ref: ${{ matrix.tag }}
-          path: sdk
-          persist-credentials: false
+      # Outside this checkout: under it, the SDK's Cargo packages would count
+      # as members of this repository's Cargo workspace.
+      - name: Check out the SDK release
+        env:
+          REPO: ${{ matrix.repo }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          git clone -q --depth 1 --branch "$TAG" "https://github.com/orcher-io/$REPO" "$RUNNER_TEMP/sdk"
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
@@ -141,7 +143,9 @@ jobs:
       - name: Record
         env:
           ENGINE: ${{ needs.plan.outputs.engine }}
-        run: scripts/record-corpus.sh "${{ matrix.sdk }}" "${{ matrix.tag }}" "$ENGINE" sdk
+          SDK: ${{ matrix.sdk }}
+          TAG: ${{ matrix.tag }}
+        run: scripts/record-corpus.sh "$SDK" "$TAG" "$ENGINE" "$RUNNER_TEMP/sdk"
       - name: The kernel replays it
         run: |
           cargo test -q --test kernel_resolution
