@@ -44,6 +44,47 @@ pub mod seal;
 
 pub use seal::PayloadSeal;
 
+/// Why JSON could not be read as `T`, by the kind of error, the type and the
+/// place in the text alone, such as "the JSON doesn't fit `my_app::Order` at
+/// line 1, column 10".
+///
+/// serde_json's own messages can repeat what they read: a string where a
+/// number belongs, an unknown variant or field. An error's text can reach
+/// the engine as a failure's message, which is never encrypted, so it must
+/// hold none of the value. The full message is logged at debug level, on
+/// this machine only.
+pub(crate) fn read_failure<T: ?Sized>(error: &serde_json::Error) -> String {
+    read_failure_of(Some(std::any::type_name::<T>()), error)
+}
+
+/// [`read_failure`] for a type that is not known.
+pub(crate) fn read_failure_of(type_name: Option<&str>, error: &serde_json::Error) -> String {
+    use serde_json::error::Category;
+    tracing::debug!(
+        type_name = type_name.unwrap_or("a value"),
+        %error,
+        "JSON could not be read"
+    );
+    let mut text = match error.classify() {
+        Category::Syntax => "the text is not valid JSON".to_string(),
+        Category::Eof => "the JSON ends too early".to_string(),
+        Category::Io => "the JSON could not be read".to_string(),
+        Category::Data => match type_name {
+            Some(name) => format!("the JSON doesn't fit `{name}`"),
+            None => "the JSON doesn't fit the type it is read as".to_string(),
+        },
+    };
+    // serde_json counts from 1; 0 means the error came from no text.
+    if error.line() > 0 {
+        text.push_str(&format!(
+            " at line {}, column {}",
+            error.line(),
+            error.column()
+        ));
+    }
+    text
+}
+
 /// Serialized data together with metadata describing its encoding.
 ///
 /// Mirrors the wire message `orcher_proto::orcher::v1::Payload` field for
@@ -270,7 +311,8 @@ impl Payload {
     ///
     /// Returns [`Error::Deserialization`] if `data` is not valid JSON for `T`.
     pub fn to_json<T: for<'de> Deserialize<'de>>(&self) -> Result<T, Error> {
-        serde_json::from_slice(&self.data).map_err(|e| Error::Deserialization(e.to_string()))
+        serde_json::from_slice(&self.data)
+            .map_err(|e| Error::Deserialization(read_failure::<T>(&e)))
     }
 
     /// Creates a payload holding a plain string.
@@ -592,5 +634,39 @@ mod tests {
 
         let count = payloads.into_iter().count();
         assert_eq!(count, 2);
+    }
+
+    /// A read error says where and what kind, never what it read.
+    #[test]
+    fn a_read_error_holds_none_of_the_value() {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        #[allow(dead_code)]
+        struct Order {
+            amount: u32,
+        }
+        for (json, kind) in [
+            (r#"{"amount":"card 4111-1111"}"#, "doesn't fit"),
+            (r#"{"amount":7,"secret-field":1}"#, "doesn't fit"),
+            (r#"{"amount": 4111 card"#, "not valid JSON"),
+            (r#"{"amount":"#, "ends too early"),
+        ] {
+            let text = Payload::json(json.as_bytes().to_vec())
+                .to_json::<Order>()
+                .map(|_| String::new())
+                .unwrap_or_else(|e| e.to_string());
+            for secret in ["4111", "card", "secret"] {
+                assert!(!text.contains(secret), "{json}: {text}");
+            }
+            assert!(
+                text.contains(kind) || json.contains("secret"),
+                "{json}: {text}"
+            );
+            let via_from =
+                Error::from(serde_json::from_str::<Order>(json).unwrap_err()).to_string();
+            for secret in ["4111", "card", "secret"] {
+                assert!(!via_from.contains(secret), "{json}: {via_from}");
+            }
+        }
     }
 }

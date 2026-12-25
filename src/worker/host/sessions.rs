@@ -263,7 +263,10 @@ fn decode<T: Default + for<'de> Deserialize<'de>>(input: &[u8]) -> Result<T, Tas
         return Ok(T::default());
     }
     serde_json::from_slice(input).map_err(|error| {
-        TaskFailure::new(format!("the session task's input is not valid: {error}"))
-            .with_non_retryable(true)
+        TaskFailure::new(format!(
+            "the session task's input is not valid: {}",
+            crate::payload::read_failure::<T>(&error)
+        ))
+        .with_non_retryable(true)
     })
 }

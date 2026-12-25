@@ -723,8 +723,12 @@ impl WorkflowClient {
         let result_bytes = self
             .query_workflow_raw(workflow_id, run_id, query_name, args_bytes)
             .await?;
-        serde_json::from_slice(&result_bytes)
-            .map_err(|e| Error::deserialization(format!("Failed to deserialize result: {}", e)))
+        serde_json::from_slice(&result_bytes).map_err(|e| {
+            Error::deserialization(format!(
+                "Failed to deserialize result: {}",
+                crate::payload::read_failure::<R>(&e)
+            ))
+        })
     }
 
     /// Queries a running workflow with arguments already encoded, and returns
@@ -837,7 +841,10 @@ impl WorkflowClient {
             .update_workflow_raw(workflow_id, run_id, update_name, args_bytes)
             .await?;
         serde_json::from_slice(&result_bytes).map_err(|e| {
-            Error::deserialization(format!("Failed to deserialize update result: {}", e))
+            Error::deserialization(format!(
+                "Failed to deserialize update result: {}",
+                crate::payload::read_failure::<R>(&e)
+            ))
         })
     }
 
@@ -1312,8 +1319,12 @@ impl WorkflowHandle {
     /// ```
     pub async fn result<T: for<'de> serde::Deserialize<'de>>(&self) -> Result<T> {
         let bytes = self.result_bytes_until(None).await?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| Error::deserialization(format!("Failed to deserialize result: {}", e)))
+        serde_json::from_slice(&bytes).map_err(|e| {
+            Error::deserialization(format!(
+                "Failed to deserialize result: {}",
+                crate::payload::read_failure::<T>(&e)
+            ))
+        })
     }
 
     /// Waits for the workflow's result, giving up after `timeout`.
@@ -1330,8 +1341,12 @@ impl WorkflowHandle {
         let bytes = self
             .result_bytes_until(Some(tokio::time::Instant::now() + timeout))
             .await?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| Error::deserialization(format!("Failed to deserialize result: {}", e)))
+        serde_json::from_slice(&bytes).map_err(|e| {
+            Error::deserialization(format!(
+                "Failed to deserialize result: {}",
+                crate::payload::read_failure::<T>(&e)
+            ))
+        })
     }
 
     /// Waits for a terminal result using the client's polling loop in
