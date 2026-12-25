@@ -99,6 +99,14 @@ fn payload_seal(seal: proto::PayloadSeal) -> Result<Option<PayloadSeal>> {
         chain = chain.with_codec(GzipPayloadCodec::default());
     }
     if seal.encryption_key.is_empty() {
+        // Refusing what is not encrypted with no key to encrypt with would
+        // refuse every value, or with compression alone, accept unencrypted
+        // ones: neither is what was asked.
+        if seal.reject_unencrypted {
+            return Err(Error::Protocol(
+                "PayloadSeal.reject_unencrypted needs an encryption key".into(),
+            ));
+        }
         if !seal.key_id.is_empty() || !seal.decryption_keys.is_empty() {
             return Err(Error::Protocol(
                 "PayloadSeal has a key id or decryption keys but no encryption key".into(),
@@ -131,7 +139,10 @@ fn payload_seal(seal: proto::PayloadSeal) -> Result<Option<PayloadSeal>> {
     if chain.is_empty() && seal.max_opened_bytes == 0 {
         return Ok(None);
     }
-    let opened = PayloadSeal::new(chain);
+    let mut opened = PayloadSeal::new(chain);
+    if seal.reject_unencrypted {
+        opened = opened.sealed_only();
+    }
     // 0: core's default.
     Ok(Some(match usize::try_from(seal.max_opened_bytes) {
         Ok(0) => opened,

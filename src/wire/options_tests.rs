@@ -192,6 +192,54 @@ fn a_seal_carries_its_budget_for_opened_bytes() {
 }
 
 #[test]
+fn a_seal_that_rejects_unencrypted_values_needs_an_encryption_key() {
+    let seal = |seal: host::PayloadSeal| {
+        connect_options(
+            &host::ConnectOptions {
+                payload_seal: Some(seal),
+                ..connection()
+            }
+            .encode_to_vec(),
+        )
+        .map(|options| options.payload_seal.map(|seal| seal.is_sealed_only()))
+    };
+    assert_eq!(
+        seal(host::PayloadSeal {
+            encryption_key: vec![7; 32],
+            reject_unencrypted: true,
+            ..Default::default()
+        })
+        .unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        seal(host::PayloadSeal {
+            encryption_key: vec![7; 32],
+            ..Default::default()
+        })
+        .unwrap(),
+        Some(false)
+    );
+    for without_key in [
+        host::PayloadSeal {
+            reject_unencrypted: true,
+            ..Default::default()
+        },
+        host::PayloadSeal {
+            compression: host::PayloadCompression::Gzip as i32,
+            reject_unencrypted: true,
+            ..Default::default()
+        },
+    ] {
+        let error = seal(without_key).unwrap_err();
+        assert!(
+            error.to_string().contains("needs an encryption key"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn state_calls_carry_their_scope() {
     let scope = Some(host::StateScope {
         actor_name: "Cart".into(),

@@ -23,7 +23,7 @@ futures = "0.3"
 # The JNI functions Java 21 calls (see src/jni.rs): JNI's C types only.
 jni-sys = "0.4"
 # Core's log events, kept for the language (see src/logs.rs).
-orcher-proto = "0.40"
+orcher-proto = "0.41"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 
