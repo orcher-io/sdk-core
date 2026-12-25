@@ -22,9 +22,12 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 futures = "0.3"
 # The JNI functions Java 21 calls (see src/jni.rs): JNI's C types only.
 jni-sys = "0.4"
+# Core's log events, kept for the language (see src/logs.rs).
+orcher-proto = "0.40"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 
 [dev-dependencies]
-orcher-proto = "0.38"
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tonic = "0.12"

@@ -370,3 +370,26 @@ pub unsafe extern "system" fn Java_io_orcher_internal_NativeCore_clientFree(
 ) {
     crate::orcher_client_free(client as *mut OrcherClient);
 }
+
+// ============================================================================
+// Logs
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_io_orcher_internal_NativeCore_logNext(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    runtime: jlong,
+    id: jlong,
+) -> jint {
+    crate::orcher_log_next(runtime as *const OrcherRuntime, id as u64)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_orcher_internal_NativeCore_logLevel(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    level: jint,
+) -> jint {
+    crate::orcher_log_level(level)
+}

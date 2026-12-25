@@ -5,6 +5,7 @@
 int main(void) {
   if (orcher_abi_version() != ORCHER_ABI_VERSION) return 1;
   OrcherRuntime *rt = orcher_runtime_new(1);
+  if (orcher_log_level(4) != 4) return 3;
   OrcherDone done[4];
   uint8_t bad = 0xff;
   orcher_host_start(rt, 7, &bad, 1);

@@ -23,10 +23,23 @@ public final class Smoke {
         long runtime = NativeCore.runtimeNew(1);
         check(runtime != 0, "a runtime");
 
+        // Logs: the level is set and read back, and a pull waits until
+        // cancelled.
+        check(NativeCore.logLevel(3) == 4, "warn until set");
+        check(NativeCore.logLevel(4) == 3, "the level set");
+        check(NativeCore.logLevel(9) == -1, "no such level");
+        check(NativeCore.logNext(0, 1) == -1, "no runtime, no pull");
+        check(NativeCore.logNext(runtime, 99) == 0, "the log pull queued");
+        NativeCore.cancel(runtime, 99);
         long[] ids = new long[4];
         long[] statuses = new long[4];
         long[] handles = new long[4];
         byte[][] data = new byte[4][];
+        int n = 0;
+        for (int i = 0; i < 100 && n == 0; i++) {
+            n = NativeCore.poll(runtime, ids, statuses, handles, data, 100);
+        }
+        check(n == 1 && ids[0] == 99 && statuses[0] == 2, "the log pull cancelled");
 
         // Nothing finished: nothing written.
         data[0] = new byte[] {1};
@@ -35,7 +48,7 @@ public final class Smoke {
 
         // A host that cannot start answers through poll, with its error.
         check(NativeCore.hostStart(runtime, 7, GARBAGE) == 0, "the start queued");
-        int n = 0;
+        n = 0;
         for (int i = 0; i < 100 && n == 0; i++) {
             n = NativeCore.poll(runtime, ids, statuses, handles, data, 100);
         }

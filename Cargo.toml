@@ -12,7 +12,7 @@ categories = ["asynchronous", "network-programming"]
 
 [dependencies]
 # Protocol definitions
-orcher-proto = "0.38"
+orcher-proto = "0.40"
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }

@@ -92,7 +92,7 @@ fn key(what: &str, key: &[u8]) -> Result<[u8; 32]> {
 }
 
 /// The seal the options ask for; `None` when they ask for neither
-/// compression nor encryption.
+/// compression, encryption nor a budget for opened bytes.
 fn payload_seal(seal: proto::PayloadSeal) -> Result<Option<PayloadSeal>> {
     let mut chain = CodecChain::new();
     if seal.compression() == proto::PayloadCompression::Gzip {
@@ -126,7 +126,18 @@ fn payload_seal(seal: proto::PayloadSeal) -> Result<Option<PayloadSeal>> {
         }
         chain = chain.with_codec(codec);
     }
-    Ok((!chain.is_empty()).then(|| PayloadSeal::new(chain)))
+    // A budget alone is a seal too: a worker without codecs still undoes
+    // a gzip layer, within it.
+    if chain.is_empty() && seal.max_opened_bytes == 0 {
+        return Ok(None);
+    }
+    let opened = PayloadSeal::new(chain);
+    // 0: core's default.
+    Ok(Some(match usize::try_from(seal.max_opened_bytes) {
+        Ok(0) => opened,
+        Ok(max) => opened.with_max_opened_bytes(max),
+        Err(_) => opened.with_max_opened_bytes(usize::MAX),
+    }))
 }
 
 fn step_id(scheme: i32) -> Result<StepIdScheme> {
