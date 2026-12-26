@@ -3,12 +3,28 @@
 
 use crate::client::connection::{ClientChannel, Connection};
 use std::collections::HashMap;
+use std::time::Duration;
 
 use crate::error::{Error, Result};
 use orcher_proto::orcher::v1::{
     actor_service_client::ActorServiceClient, ExecutionStatus, InvokeOperationRequest,
     ReadActorStreamRequest,
 };
+
+/// How much longer than the operation's own timeout its call may take, so
+/// the engine's answer that the operation timed out arrives before the call
+/// is cut.
+const OPERATION_CALL_MARGIN: Duration = Duration::from_secs(10);
+
+/// The deadline of the call that invokes an operation allowed `timeout_ms`:
+/// that long and a margin. None for an operation that names no timeout (the
+/// engine's own default applies), whose call gets a client call's usual
+/// deadline.
+fn operation_call_deadline(timeout_ms: Option<u64>) -> Option<Duration> {
+    timeout_ms
+        .filter(|&ms| ms > 0)
+        .map(|ms| Duration::from_millis(ms).saturating_add(OPERATION_CALL_MARGIN))
+}
 
 /// Low-level gRPC client for actor operations.
 ///
@@ -162,10 +178,14 @@ impl ActorClient {
             ..Default::default()
         };
 
+        let mut call = tonic::Request::new(request);
+        if let Some(deadline) = operation_call_deadline(timeout_ms) {
+            call.set_timeout(deadline);
+        }
         let response = self
             .client
             .clone()
-            .invoke_operation(request)
+            .invoke_operation(call)
             .await
             .map_err(crate::wire::status::error)?
             .into_inner();
@@ -223,5 +243,24 @@ impl ActorClient {
             .invoke_operation(actor_name, key, operation, payload, None, None)
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::*;
+
+    #[test]
+    fn an_operations_call_lasts_its_timeout_and_a_margin() {
+        assert_eq!(operation_call_deadline(None), None);
+        assert_eq!(operation_call_deadline(Some(0)), None);
+        assert_eq!(
+            operation_call_deadline(Some(600_000)),
+            Some(Duration::from_secs(610))
+        );
+        assert_eq!(
+            operation_call_deadline(Some(u64::MAX)),
+            Some(Duration::from_millis(u64::MAX).saturating_add(OPERATION_CALL_MARGIN))
+        );
     }
 }
