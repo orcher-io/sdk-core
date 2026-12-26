@@ -148,8 +148,12 @@ impl DataConverter for JsonPayloadConverter {
             )));
         }
 
-        serde_json::from_slice(&payload.data)
-            .map_err(|e| Error::serialization(format!("Failed to deserialize from JSON: {}", e)))
+        serde_json::from_slice(&payload.data).map_err(|e| {
+            Error::serialization(format!(
+                "Failed to deserialize from JSON: {}",
+                crate::payload::read_failure::<T>(&e)
+            ))
+        })
     }
 
     fn encoding(&self) -> &str {
