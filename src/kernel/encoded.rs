@@ -8,12 +8,11 @@
 //! [`recorded_answer`].
 
 use crate::error::Result;
-use crate::proto::host::v1::{ReplayCheck, ReplayViolation};
 use crate::protocol::ExecutionResult;
 use crate::wire::host as wire;
 use crate::worker::record::Recorded;
 use crate::worker::WorkflowExecutionTask;
-use crate::{DeterminismViolation, Difference, ViolationKind, ViolationSeverity};
+use crate::DeterminismViolation;
 
 /// Resolves a recorded activation (an encoded
 /// `orcher.v1.PollWorkflowExecutionResponse`, as `worker::record` reads them)
@@ -84,42 +83,7 @@ pub fn check_recorded(recorded: &[u8], answer: &[u8]) -> Result<Vec<DeterminismV
 ///
 /// Those of [`check_recorded`].
 pub fn replay_check(recorded: &[u8], answer: &[u8]) -> Result<Vec<u8>> {
-    let violations = check_recorded(recorded, answer)?
-        .iter()
-        .map(replay_violation)
-        .collect();
-    Ok(wire::encode(&ReplayCheck { violations }))
-}
-
-fn replay_violation(violation: &DeterminismViolation) -> ReplayViolation {
-    let kind = match violation.difference {
-        Some(Difference::Kind) => "step_kind",
-        Some(Difference::StepId) => "step_id",
-        Some(Difference::TaskType) => "task_type",
-        Some(Difference::WorkflowType) => "workflow_type",
-        Some(Difference::Duration) => "duration",
-        Some(Difference::Order) => "order",
-        Some(Difference::Unreached) => "unreached",
-        Some(Difference::Ended) => "ended",
-        None => match violation.kind {
-            ViolationKind::Journal => "journal",
-            ViolationKind::NonDeterminism => "non_determinism",
-        },
-    };
-    let severity = match violation.severity {
-        ViolationSeverity::Warning => "warning",
-        ViolationSeverity::Error => "error",
-        ViolationSeverity::Critical => "critical",
-    };
-    ReplayViolation {
-        kind: kind.into(),
-        severity: severity.into(),
-        event_id: violation.event_id,
-        step_id: violation.step_id.clone().unwrap_or_default(),
-        description: violation.description.clone(),
-        expected: violation.expected.clone().unwrap_or_default(),
-        actual: violation.actual.clone().unwrap_or_default(),
-    }
+    Ok(wire::replay_check(&check_recorded(recorded, answer)?))
 }
 
 /// What the worker would send for the language's answer to an activation,
