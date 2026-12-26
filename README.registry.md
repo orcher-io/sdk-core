@@ -16,6 +16,7 @@
   <a href="https://docs.rs/orcher-sdk-core"><img src="https://img.shields.io/docsrs/orcher-sdk-core?style=flat-square&labelColor=0a0a0a&color=38BDF0&logo=docsdotrs&logoColor=white" alt="docs.rs"></a>
   <a href="https://github.com/orcher-io/sdk-core/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/orcher-io/sdk-core/ci.yml?branch=main&style=flat-square&labelColor=0a0a0a&color=04B385&logo=github&logoColor=white&label=CI" alt="CI"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-38BDF0?style=flat-square&labelColor=0a0a0a" alt="Apache 2.0"></a>
+  <a href="https://discord.gg/38gKYBUqjZ"><img src="https://img.shields.io/badge/chat-Discord-04B385?style=flat-square&labelColor=0a0a0a&logo=discord&logoColor=white" alt="Discord"></a>
 </div>
 
 <br />

@@ -2,7 +2,7 @@
 name = "orcher-core-c"
 # Released with sdk-core, under its tag; the interface has its own version,
 # ABI_VERSION.
-version = "0.28.1"
+version = "0.29.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["ORCHER Contributors"]
@@ -23,7 +23,7 @@ futures = "0.3"
 # The JNI functions Java 21 calls (see src/jni.rs): JNI's C types only.
 jni-sys = "0.4"
 # Core's log events, kept for the language (see src/logs.rs).
-orcher-proto = "0.41"
+orcher-proto = "0.42"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 

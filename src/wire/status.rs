@@ -5,11 +5,22 @@ use std::sync::Arc;
 use crate::error::{Code, Error, Status, EXECUTION_ID_METADATA_KEY, WORKFLOW_ID_METADATA_KEY};
 
 /// The error for a call the engine refused, its status restated by what
-/// actually happened: a message over a size limit, or an answer from
-/// something other than the engine.
+/// actually happened: a call cut before the engine answered, a message over
+/// a size limit, or an answer from something other than the engine.
 pub(crate) fn error(status: tonic::Status) -> Error {
     if is_own_deadline(&status) {
         return Error::timeout("request");
+    }
+    // A call cut before the engine answered (a stream reset, a connection
+    // torn down as an engine is killed) is no answer: unavailable, which
+    // callers wait out or retry, with the cut's own errors as its source.
+    if crate::transport::cut::is_cut(&status) {
+        let source = Cause::chain(std::error::Error::source(&status))
+            .map(|cause| Arc::new(cause) as Arc<dyn std::error::Error + Send + Sync>);
+        return Error::Status(
+            Status::new(Code::Unavailable, crate::transport::cut::message(&status))
+                .with_source(source),
+        );
     }
     Error::Status(self::status(crate::transport::clarify(status)))
 }
@@ -112,6 +123,21 @@ pub(crate) fn for_workflow(status: tonic::Status, workflow_id: impl Into<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A call cut as an engine is killed is no answer: unavailable, which a
+    /// wait for a result waits out, with the cut still its source.
+    #[test]
+    fn a_cut_call_is_unavailable() {
+        let cut = tonic::Status::from_error(Box::new(h2::Error::from(h2::Reason::INTERNAL_ERROR)));
+        let cut = error(cut);
+        assert!(cut.is_retryable(), "{cut}");
+        let Error::Status(status) = &cut else {
+            panic!("{cut:?}");
+        };
+        assert_eq!(status.code(), Code::Unavailable);
+        assert!(std::error::Error::source(status).is_some());
+        assert!(!error(tonic::Status::internal("a real internal error")).is_retryable());
+    }
 
     /// Every code keeps its number across the conversion.
     #[test]

@@ -66,6 +66,11 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
+/// Whether `stored`, read as it is, holds no value: empty, or JSON `null`.
+fn holds_no_value(stored: &[u8]) -> bool {
+    stored.is_empty() || stored == b"null"
+}
+
 /// A codec chain applied to every payload on its way to the engine and
 /// removed from every payload on its way back.
 #[derive(Clone)]
@@ -116,8 +121,20 @@ impl PayloadSeal {
         }
     }
 
-    /// Refuses every value that is not sealed, except an empty one, rather
-    /// than using it as it is.
+    /// Refuses every value that is not sealed, except one that holds no
+    /// value (empty, or JSON `null`), rather than using it as it is.
+    ///
+    /// `null` (those four bytes exactly) is let through because the engine
+    /// stores it for a value that arrived empty, which a client leaves
+    /// unsealed, and sends it where it has no value (engines up to 0.7.19
+    /// send it as every run's started input in its journal). A client seals
+    /// every value it writes, `null` included.
+    ///
+    /// So whoever can change what the engine stores can't make up a value of
+    /// their own, but they can take one away (an empty one or `null` in its
+    /// place), or put another value sealed with the same key in its place.
+    /// Code must not read a missing value as consent, and a value that
+    /// matters should name what it belongs to, such as the order's id.
     ///
     /// Without this, a plain value is read as it is, which keeps runs
     /// started before the codec was configured readable, but also lets
@@ -191,10 +208,10 @@ impl PayloadSeal {
     /// Fails if `stored` is sealed and cannot be decoded: the wrong key, a
     /// key this chain lacks, or data that was altered. With
     /// [`sealed_only`](Self::sealed_only), also fails if `stored` is not
-    /// empty and not sealed.
+    /// sealed and holds a value: anything but empty or `null`.
     pub fn open(&self, stored: &[u8]) -> Result<Option<Vec<u8>>> {
         let Some(envelope) = Envelope::read(stored) else {
-            if self.sealed_only && !stored.is_empty() && !self.chain.is_empty() {
+            if self.sealed_only && !holds_no_value(stored) && !self.chain.is_empty() {
                 return Err(Error::codec(
                     "a payload arrived that is not sealed, and this seal takes only sealed \
                      payloads (PayloadSeal::sealed_only)",
@@ -311,6 +328,21 @@ impl<'a> Opening<'a> {
         })?;
         *bytes = plain;
         Ok(())
+    }
+
+    /// Opens `bytes` in place if they are sealed, and leaves them as they
+    /// are if not, whatever the seal takes: for a field that may hold the
+    /// engine's own text rather than a payload (a run's cancellation
+    /// details, which engines up to 0.7.19 replace with the reason given).
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open), for bytes that are sealed.
+    pub(crate) fn open_or_engine_text(&mut self, bytes: &mut Vec<u8>) -> Result<()> {
+        if Envelope::read(bytes).is_none() {
+            return Ok(());
+        }
+        self.open(bytes)
     }
 }
 
@@ -444,6 +476,11 @@ mod tests {
         let error = seal.open(b"{\"amount\":7}").unwrap_err();
         assert!(error.to_string().contains("not sealed"), "{error}");
         assert_eq!(seal.open(b"").unwrap(), None);
+        // `null` holds no value either: the engine sends it where it has none.
+        assert_eq!(seal.open(b"null").unwrap(), None);
+        for holds_a_value in [&b"[null]"[..], b"\"null\"", b" null", b"null ", b"{}", b"0"] {
+            assert!(seal.open(holds_a_value).is_err(), "{holds_a_value:?}");
+        }
 
         let lenient = PayloadSeal::new(CodecChain::new().with_codec(GzipPayloadCodec::default()));
         assert_eq!(lenient.open(b"{\"amount\":7}").unwrap(), None);

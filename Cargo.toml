@@ -1,6 +1,6 @@
 [package]
 name = "orcher-sdk-core"
-version = "0.28.1"
+version = "0.29.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["ORCHER Contributors"]
@@ -12,7 +12,7 @@ categories = ["asynchronous", "network-programming"]
 
 [dependencies]
 # Protocol definitions
-orcher-proto = "0.41"
+orcher-proto = "0.42"
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }
@@ -107,5 +107,3 @@ codegen-units = 4
 # See [lints] above: the struct update is there for fields not yet added.
 needless_update = "allow"
 
-[patch.crates-io]
-orcher-proto = { git = "https://github.com/orcher-io/protos", rev = "064b28e" }

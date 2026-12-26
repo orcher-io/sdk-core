@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.29.0](https://github.com/orcher-io/sdk-core/compare/v0.28.1...v0.29.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **worker:** WorkflowStatus is non_exhaustive; a match on it needs a wildcard arm.
+* **client:** WorkflowStatus is non_exhaustive; a match on it needs a wildcard arm.
+
+### Features
+
+* **bench:** measure the worker stream as well as polls ([#267](https://github.com/orcher-io/sdk-core/issues/267)) ([9bd9e7c](https://github.com/orcher-io/sdk-core/commit/9bd9e7c212673a679104d94fc5c4671f1f1055d8))
+* **capi:** hand core's log records to the language ([#274](https://github.com/orcher-io/sdk-core/issues/274)) ([d70c708](https://github.com/orcher-io/sdk-core/commit/d70c708ec3195351fa78d3817f025d4dd1ba6c56))
+* **host:** refuse unencrypted payloads when the host asks ([#280](https://github.com/orcher-io/sdk-core/issues/280)) ([0c4e9fc](https://github.com/orcher-io/sdk-core/commit/0c4e9fc1d44704c6615c36ae624fb52f2c2b51d6))
+* **worker:** tell a resumed worker session the work it holds ([#272](https://github.com/orcher-io/sdk-core/issues/272)) ([de2cc5f](https://github.com/orcher-io/sdk-core/commit/de2cc5f39b397c0dbdb66d121c79e521c009510a))
+
+
+### Bug Fixes
+
+* **capi:** load the Windows library without the Visual C++ runtime ([#275](https://github.com/orcher-io/sdk-core/issues/275)) ([9cd3d26](https://github.com/orcher-io/sdk-core/commit/9cd3d265122be5f55e63b41f93904949c71bdb55))
+* **client:** read a run status this version doesn't know as Unknown ([#271](https://github.com/orcher-io/sdk-core/issues/271)) ([0667ddc](https://github.com/orcher-io/sdk-core/commit/0667ddc4cad8837098c5581c90e26cb8301d7828))
+* **client:** treat a call cut before the engine answered as unavailable ([#279](https://github.com/orcher-io/sdk-core/issues/279)) ([882fae7](https://github.com/orcher-io/sdk-core/commit/882fae70b22d02d3a2c8419045975cd169f3cb16))
+* **payload:** read payloads by the layers they carry ([#273](https://github.com/orcher-io/sdk-core/issues/273)) ([8cbd298](https://github.com/orcher-io/sdk-core/commit/8cbd298e22bc3fbcfe97d45b8099414b6356e031))
+* **payload:** read what current engines send under sealed_only ([#282](https://github.com/orcher-io/sdk-core/issues/282)) ([f5c199d](https://github.com/orcher-io/sdk-core/commit/f5c199d11d8f78ac6ea2c2b200ff6a02e8a74ab3))
+* **payload:** say where JSON could not be read, not what it read ([#277](https://github.com/orcher-io/sdk-core/issues/277)) ([e2b5aa2](https://github.com/orcher-io/sdk-core/commit/e2b5aa23f83694c24d8fa71c53b4bdf2867b813f))
+* **worker:** grant the worker stream every free credit ([#268](https://github.com/orcher-io/sdk-core/issues/268)) ([6408bbf](https://github.com/orcher-io/sdk-core/commit/6408bbfe199caefc6cb36f2e9f7ab15933540d97))
+* **worker:** pause a run whose completion the engine did not take ([#278](https://github.com/orcher-io/sdk-core/issues/278)) ([88ab057](https://github.com/orcher-io/sdk-core/commit/88ab0576bf741e0d1ea6ea09579851755fd934c7))
+
+
+### Documentation
+
+* link the Discord server ([#281](https://github.com/orcher-io/sdk-core/issues/281)) ([83a4285](https://github.com/orcher-io/sdk-core/commit/83a42850b2afa6e1fa4543cb852fe761420c37a3))
+
 ## [0.28.1](https://github.com/orcher-io/sdk-core/compare/v0.28.0...v0.28.1) (2026-12-23)
 
 
