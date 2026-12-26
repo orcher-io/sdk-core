@@ -14,6 +14,11 @@
 //! Layout: `<dir>/<workflow id>/<run id>/<order>-<kind>.pb`, where `<order>`
 //! sorts the run's messages in the order they happened and `<kind>` is
 //! `activation`, `completion` or `failure`.
+//!
+//! `<workflow id>` is the engine's own id for the workflow, not the one its
+//! caller gave: that one may hold characters a path cannot, and may name
+//! more than one workflow over time. The caller's id is in each recorded
+//! activation, as `client_workflow_id`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
