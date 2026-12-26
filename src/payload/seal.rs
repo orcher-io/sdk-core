@@ -130,10 +130,11 @@ impl PayloadSeal {
     /// send it as every run's started input in its journal). A client seals
     /// every value it writes, `null` included.
     ///
-    /// So whoever can change what the engine stores can still take a value
-    /// away, replacing it with an empty one or `null`, though not put one of
-    /// their own in its place: code must not read a missing value as
-    /// consent.
+    /// So whoever can change what the engine stores can't make up a value of
+    /// their own, but they can take one away (an empty one or `null` in its
+    /// place), or put another value sealed with the same key in its place.
+    /// Code must not read a missing value as consent, and a value that
+    /// matters should name what it belongs to, such as the order's id.
     ///
     /// Without this, a plain value is read as it is, which keeps runs
     /// started before the codec was configured readable, but also lets
@@ -295,17 +296,6 @@ impl<'a> Opening<'a> {
     /// envelope on as if it were the value would surface far from here as a
     /// value of the wrong shape. Fails too once the message's payloads have
     /// opened to more than its budget.
-    /// Opens `bytes` in place if they are sealed, and leaves them as they
-    /// are if not, whatever the seal takes: for a field that may hold the
-    /// engine's own text rather than a payload (a run's cancellation
-    /// details, which engines up to 0.7.19 replace with the reason given).
-    pub(crate) fn open_or_engine_text(&mut self, bytes: &mut Vec<u8>) -> Result<()> {
-        if Envelope::read(bytes).is_none() {
-            return Ok(());
-        }
-        self.open(bytes)
-    }
-
     pub(crate) fn open(&mut self, bytes: &mut Vec<u8>) -> Result<()> {
         let opened = match self.seal {
             Some(seal) => seal.open(bytes)?,
@@ -338,6 +328,21 @@ impl<'a> Opening<'a> {
         })?;
         *bytes = plain;
         Ok(())
+    }
+
+    /// Opens `bytes` in place if they are sealed, and leaves them as they
+    /// are if not, whatever the seal takes: for a field that may hold the
+    /// engine's own text rather than a payload (a run's cancellation
+    /// details, which engines up to 0.7.19 replace with the reason given).
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open), for bytes that are sealed.
+    pub(crate) fn open_or_engine_text(&mut self, bytes: &mut Vec<u8>) -> Result<()> {
+        if Envelope::read(bytes).is_none() {
+            return Ok(());
+        }
+        self.open(bytes)
     }
 }
 
