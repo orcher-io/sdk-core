@@ -91,6 +91,30 @@ fn stream_wait(poll_timeout_seconds: i64) -> Duration {
 /// could poll.
 const UNREADABLE_ACTIVATION_HOLD: Duration = Duration::from_secs(10);
 
+/// How long one page of an activation's journal may take to arrive.
+const READ_JOURNAL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Why the rest of an activation's journal was not read.
+#[derive(Debug)]
+enum ReadRest {
+    /// The engine refused or failed the read.
+    Refused(tonic::Status),
+    /// A page did not join on to the journal.
+    Broken(crate::wire::journal_parts::Broken),
+    /// A page holds a payload this worker cannot open.
+    Unreadable(Error),
+}
+
+impl std::fmt::Display for ReadRest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(status) => write!(f, "{}: {}", status.code(), status.message()),
+            Self::Broken(broken) => write!(f, "the parts do not join: {broken}"),
+            Self::Unreadable(error) => error.fmt(f),
+        }
+    }
+}
+
 /// How long the one call that refuses a task or actor operation this worker
 /// cannot open may take.
 const REFUSAL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -624,6 +648,9 @@ impl WorkflowExecutionPoller {
             // that name a release; one that names none moves nothing.
             candidate_activations: config.candidate_activations
                 && config.version_id.as_deref().is_some_and(|v| !v.is_empty()),
+            // A journal too large for one message comes in parts, read
+            // before the activation is run (`wire::journal_parts`).
+            reads_journal_parts: true,
             ..Default::default()
         };
         let histories = (config.history_cache_bytes > 0)
@@ -1434,6 +1461,11 @@ impl WorkflowExecutionPoller {
             self.hand_back_unreadable(response, &error);
             return None;
         }
+        if crate::wire::journal_parts::in_parts(&response) {
+            if let Err(error) = self.read_rest(&mut response).await {
+                return self.hand_back_unread(response, &error);
+            }
+        }
         let joined = match self.histories {
             // A verify activation carries the whole journal, and is no
             // activation of the run here: nothing of it is kept.
@@ -1465,6 +1497,127 @@ impl WorkflowExecutionPoller {
         task.journal = joined.journal;
         task.journal_extended = joined.extended;
         Some((task, claim_term, takes_steps))
+    }
+
+    /// Read the rest of the journal `response` carries the first part of,
+    /// and join it on, each part's payloads opened as it comes.
+    async fn read_rest(
+        &self,
+        response: &mut orcher_proto::orcher::v1::PollWorkflowExecutionResponse,
+    ) -> std::result::Result<(), ReadRest> {
+        use crate::wire::journal_parts;
+        // Half the message limit, so a page and what wraps it always fit.
+        let max_bytes = (self.config.max_message_bytes / 2) as u64;
+        while journal_parts::in_parts(response) {
+            let request = journal_parts::next_page(
+                response,
+                &self.config.namespace,
+                &self.config.identity,
+                crate::worker::lifecycle::worker_instance_id(),
+                max_bytes,
+            );
+            let mut page = self.read_page(request).await?;
+            crate::wire::seal::open_journal_part(
+                self.config.payload_seal.as_ref(),
+                &mut page.entries,
+            )
+            .map_err(ReadRest::Unreadable)?;
+            journal_parts::join(response, page).map_err(ReadRest::Broken)?;
+        }
+        Ok(())
+    }
+
+    /// One page of an activation's journal: on the worker session while it
+    /// serves, otherwise as its own call.
+    async fn read_page(
+        &self,
+        request: orcher_proto::orcher::v1::ReadActivationJournalRequest,
+    ) -> std::result::Result<orcher_proto::orcher::v1::ReadActivationJournalResponse, ReadRest>
+    {
+        let timeout = READ_JOURNAL_TIMEOUT;
+        if let Some(session) = &self.session {
+            let on_session = request.clone();
+            match session
+                .call(
+                    &self.config.namespace,
+                    &self.config.identity,
+                    move || on_session,
+                    timeout,
+                )
+                .await
+            {
+                crate::worker::session::Sent::Answered(page) => return Ok(page),
+                crate::worker::session::Sent::Failed(status) => {
+                    return Err(ReadRest::Refused(status))
+                }
+                crate::worker::session::Sent::Unary => {}
+            }
+        }
+        let mut call = tonic::Request::new(request);
+        call.set_timeout(timeout);
+        if let Some(ref org_id) = self.config.organization_id {
+            if let Ok(value) = org_id.parse() {
+                call.metadata_mut().insert("x-organization-id", value);
+            }
+        }
+        if let Some(ref key) = self.config.api_key {
+            if let Ok(value) = format!("Bearer {}", key).parse() {
+                call.metadata_mut().insert("authorization", value);
+            }
+        }
+        crate::transport::limits::state_receive_limit(&mut call, self.config.max_message_bytes);
+        self.client
+            .clone()
+            .read_activation_journal(call)
+            .await
+            .map(tonic::Response::into_inner)
+            .map_err(|status| ReadRest::Refused(crate::transport::clarify(status)))
+    }
+
+    /// Leave unrun an activation whose journal could not be read whole:
+    /// handed back, so the engine offers it again, unless the engine said
+    /// it is no longer this worker's to run.
+    fn hand_back_unread(
+        &self,
+        response: orcher_proto::orcher::v1::PollWorkflowExecutionResponse,
+        error: &ReadRest,
+    ) -> Option<Polled> {
+        if let ReadRest::Unreadable(error) = error {
+            self.hand_back_unreadable(response, error);
+            return None;
+        }
+        let gone = matches!(
+            error,
+            ReadRest::Refused(status)
+                if matches!(status.code(), tonic::Code::FailedPrecondition | tonic::Code::NotFound)
+        );
+        tracing::warn!(
+            task_queue = %self.config.task_queue,
+            workflow_id = %response.workflow_id,
+            run_id = %response.execution_id,
+            error = %error,
+            "The rest of a workflow activation's journal could not be read, so it is not run{}",
+            if gone {
+                "; the engine no longer has it for this worker"
+            } else {
+                "; it is handed back to the engine to be offered again"
+            }
+        );
+        if !gone {
+            self.release_retried(crate::worker::lifecycle::Leftover {
+                token: crate::worker::poll::completion::activation_token(
+                    response.stream_entry_id.clone().into_bytes(),
+                    Some(response.stream_entry_id.as_str()).filter(|t| !t.is_empty()),
+                ),
+                workflow_id: response.workflow_id,
+                run_id: response.execution_id,
+                retried: false,
+                history_missing: false,
+                verify: false,
+                refused: None,
+            });
+        }
+        None
     }
 
     /// Say that `response` carries a payload this worker cannot open, and
