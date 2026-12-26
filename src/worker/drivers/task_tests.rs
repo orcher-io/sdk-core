@@ -2112,6 +2112,7 @@ async fn eager_tasks_join_the_task_drivers_heartbeats_and_say_so() {
                 heartbeats: injector.heartbeats,
                 credits: injector.credits,
                 default_queue: "default".into(),
+                handed: injector.handed,
             }),
             heartbeats: None,
             session: None,
@@ -2154,6 +2155,60 @@ async fn eager_tasks_join_the_task_drivers_heartbeats_and_say_so() {
     stops_within(running, GRACE + MARGIN).await;
 }
 
+/// A task the engine handed back eagerly with a workflow completion is
+/// outstanding like a polled one: a driver asked to stop waits for its
+/// result and sends it, rather than stopping as if nothing were running.
+#[tokio::test]
+async fn a_stopping_driver_reports_an_eager_task_that_finishes_in_its_grace() {
+    let engine = Engine::default();
+    engine.script().workflow_eager = Some(vec![heartbeating_task("t-e", "tok-e", 600)]);
+    let (addr, _stop) = serve_until_stopped(engine.clone()).await;
+    let mut parts = task_driver_at(addr, TaskDriverConfig::default()).await;
+    let handle = parts.driver.shutdown_handle();
+    let injector = parts.driver.eager_task_injector();
+    let mut driver = parts.driver;
+    let running = tokio::spawn(async move { driver.run().await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let (_shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
+    let completer = Completer {
+        caller: Arc::new(Caller::from(&WorkflowDriverConfig::default())),
+        channel_manager: Arc::new(ChannelManager::new(format!("http://{addr}"))),
+        retry: quick(),
+        shutdown: shutdown_rx,
+        eager_task_injector: Some(EagerTasks {
+            sender: injector.sender,
+            heartbeats: injector.heartbeats,
+            credits: injector.credits,
+            default_queue: "default".into(),
+            handed: injector.handed,
+        }),
+        heartbeats: None,
+        session: None,
+    };
+    completer
+        .send(Report::Complete {
+            workflow_id: "wf-1".into(),
+            run_id: "run-1".into(),
+            token: b"activation-1".to_vec(),
+            stream_entry_id: String::new(),
+            commands: vec![],
+            query_results: vec![],
+            update_results: vec![],
+        })
+        .await;
+    let work = next_work(&mut parts.work_rx).await;
+    assert_eq!(work.task.task_id, "t-e");
+
+    // Asked to stop while the eager task runs; it finishes within the grace.
+    handle.shutdown();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!running.is_finished(), "stopped with an eager task running");
+    parts.result_tx.send(succeeded(&work)).await.unwrap();
+    stops_within(running, GRACE + MARGIN).await;
+    assert_eq!(engine.completes(), vec![b"tok-e".to_vec()]);
+}
+
 /// A completion offers the engine one slot for each task it schedules, as
 /// many as the task driver has credits free: slots the engine hands no task
 /// back for are free again for the next completion, and a task it hands back
@@ -2189,6 +2244,7 @@ async fn a_completion_offers_the_task_slots_that_are_free() {
             heartbeats: injector.heartbeats,
             credits: injector.credits,
             default_queue: "default".into(),
+            handed: injector.handed,
         }),
         heartbeats: None,
         session: None,
@@ -2922,6 +2978,7 @@ mod sealed {
                 heartbeats: None,
                 credits: None,
                 default_queue: "default".into(),
+                handed: None,
             }),
             heartbeats: None,
             session: None,

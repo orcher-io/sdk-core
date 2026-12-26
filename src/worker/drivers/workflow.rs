@@ -785,6 +785,7 @@ impl WorkflowDriver {
                 heartbeats: injector.heartbeats,
                 credits: injector.credits,
                 default_queue: self.config.task_queue.clone(),
+                handed: injector.handed,
             }),
             heartbeats: None,
             session: self.config.session.clone(),
