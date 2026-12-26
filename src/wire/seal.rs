@@ -61,7 +61,9 @@ fn open_journal_entry(o: &mut Opening<'_>, entry: &mut JournalEntry) -> Result<(
         A::WorkflowExecutionStarted(a) => o.open(&mut a.input),
         A::WorkflowExecutionCompleted(a) => o.open(&mut a.result),
         A::WorkflowExecutionFailed(a) => open_failure(o, a.failure.as_mut()),
-        A::WorkflowExecutionCanceled(a) => o.open(&mut a.details),
+        // Engines up to 0.7.19 store the cancellation's reason here, as
+        // text, in place of the details the run ended with.
+        A::WorkflowExecutionCanceled(a) => o.open_or_engine_text(&mut a.details),
         A::WorkflowExecutionRestartedFresh(a) => o.open(&mut a.input),
         A::WorkflowExecutionTerminated(a) => o.open(&mut a.details),
         A::ExecutionStepFailed(a) => open_failure(o, a.failure.as_mut()),
@@ -831,6 +833,67 @@ mod tests {
     #[test]
     fn an_activation_and_its_journal_are_opened() {
         opens(activation, open_activation);
+    }
+
+    /// Engines up to 0.7.19 send `null` as a run's started input in its
+    /// journal, whatever the input was: a seal that takes only sealed
+    /// payloads still opens the activation, whose own input it checks.
+    #[test]
+    fn a_seal_that_takes_only_sealed_payloads_lets_the_journals_null_input_through() {
+        let seal = encrypting(1).sealed_only();
+        let arrived = |input: Vec<u8>, started: &[u8]| PollWorkflowExecutionResponse {
+            input,
+            journal: vec![JournalEntry {
+                entry_id: 1,
+                attributes: Some(journal_entry::Attributes::WorkflowExecutionStarted(
+                    WorkflowExecutionStartedEventAttributes {
+                        input: started.to_vec(),
+                        ..Default::default()
+                    },
+                )),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let sealed = seal.seal(br#"{"n":1}"#).unwrap();
+        let mut activation = arrived(sealed.clone(), b"null");
+        open_activation(Some(&seal), &mut activation).unwrap();
+        assert_eq!(activation.input, br#"{"n":1}"#);
+
+        // `null` where a value arrived empty: in the activation's input and a
+        // step's result too.
+        let mut empty = arrived(b"null".to_vec(), b"null");
+        empty.journal.push(JournalEntry {
+            entry_id: 2,
+            attributes: Some(journal_entry::Attributes::StepCompleted(
+                StepCompletedEventAttributes {
+                    result: b"null".to_vec(),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        });
+        open_activation(Some(&seal), &mut empty).unwrap();
+
+        // A cancellation's details hold the engine's text, read as it is.
+        let mut cancelled = arrived(seal.seal(b"1").unwrap(), b"null");
+        cancelled.journal.push(JournalEntry {
+            entry_id: 2,
+            attributes: Some(journal_entry::Attributes::WorkflowExecutionCanceled(
+                WorkflowExecutionCanceledEventAttributes {
+                    details: b"Canceled".to_vec(),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        });
+        open_activation(Some(&seal), &mut cancelled).unwrap();
+
+        // A plain input is still refused, in the activation or its journal.
+        assert!(
+            open_activation(Some(&seal), &mut arrived(br#"{"n":1}"#.to_vec(), b"null")).is_err()
+        );
+        assert!(open_activation(Some(&seal), &mut arrived(sealed, br#"{"n":1}"#)).is_err());
     }
 
     #[test]
