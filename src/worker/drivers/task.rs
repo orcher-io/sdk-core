@@ -13,7 +13,7 @@ use crate::transport::channel::ChannelManager;
 use crate::worker::governor::{Credits, InFlight, SlotBudget, SlotPermit};
 use crate::worker::heartbeat::{TaskHeartbeat, TaskHeartbeats};
 use crate::worker::poll::completion::{
-    Caller, Completer, CompletionRetryConfig, TaskIds, TaskReport,
+    Caller, Completer, CompletionRetryConfig, HandedTasks, TaskIds, TaskReport,
 };
 use crate::worker::poll::polling::{PollerConfig, TaskExecutionPoller, TaskExecutionTask};
 use orcher_proto::orcher::v1::PollTaskExecutionResponse;
@@ -54,6 +54,10 @@ pub struct EagerTaskInjector {
     /// slots it tells the engine it has for eager tasks; none for a bare work
     /// channel, which offers the room left in the channel instead.
     pub(crate) credits: Option<Arc<Credits>>,
+    /// The task driver's outstanding tasks, which the eager ones join, so
+    /// the driver waits for their results when it stops; none for a bare
+    /// work channel.
+    pub(crate) handed: Option<HandedTasks>,
 }
 
 /// Build an injector from a bare work channel.
@@ -66,6 +70,7 @@ impl From<mpsc::Sender<TaskWork>> for EagerTaskInjector {
             sender,
             heartbeats: None,
             credits: None,
+            handed: None,
         }
     }
 }
@@ -511,6 +516,12 @@ pub struct TaskDriver {
     heartbeats: TaskHeartbeats,
     /// The tasks this driver may have claimed, shared with its pollers.
     credits: Arc<Credits>,
+    /// The tasks handed to the language SDK whose results have not come
+    /// back, polled or eager. This is an upper bound on what is
+    /// outstanding, not an exact count: work the SDK drops without an
+    /// answer never comes back. So shutdown waits on it only while the SDK
+    /// still takes work, and only within the grace.
+    handed: HandedTasks,
 }
 
 impl TaskDriver {
@@ -650,6 +661,7 @@ impl TaskDriver {
             completion_retry: CompletionRetryConfig::default(),
             heartbeats,
             credits,
+            handed: HandedTasks::default(),
         };
 
         Ok((driver, work_receiver, result_sender, session_queue_tx))
@@ -824,6 +836,7 @@ impl TaskDriver {
         let heartbeats = self.heartbeats.clone();
         let wire = Arc::clone(&self.config.wire);
         let credits = Arc::clone(&self.credits);
+        let handed_out = self.handed.clone();
         let send = |report: TaskReport, succeeded: bool| {
             // The task's credit is given back once its report has been sent,
             // or given up on: until then it is still this driver's work.
@@ -834,6 +847,7 @@ impl TaskDriver {
             let default_queue = default_queue.clone();
             let heartbeats = heartbeats.clone();
             let wire = Arc::clone(&wire);
+            let handed_out = handed_out.clone();
             async move {
                 let token = report.token().to_vec();
                 let (result_bytes, failed) = match &report {
@@ -841,7 +855,7 @@ impl TaskDriver {
                     TaskReport::Fail { .. } => (0, true),
                 };
                 completer
-                    .send_task(report, Some(&eager_work), &default_queue)
+                    .send_task(report, Some((&eager_work, &handed_out)), &default_queue)
                     .await;
                 wire.record_task_report(result_bytes, failed);
                 // The task is heartbeated until its outcome has reached the
@@ -876,13 +890,7 @@ impl TaskDriver {
         // started it, so it would wait out its start-to-close timeout) and
         // every result for work already handed over.
         let mut draining: Option<tokio::time::Instant> = None;
-        // Tasks handed to the language SDK whose results have not come back,
-        // keyed by task token, with the ids their report is logged under. The
-        // token is a credential, so it is never logged. This is an upper bound
-        // on what is outstanding, not an exact count: work the SDK drops
-        // without an answer never comes back. So shutdown waits on it only
-        // while the SDK still takes work, and only within the grace.
-        let mut handed: HashMap<Vec<u8>, TaskIds> = HashMap::new();
+        let handed = self.handed.clone();
         // Whether the pollers have been told to stop because the SDK stopped
         // taking work.
         let mut stranded = false;
@@ -943,7 +951,7 @@ impl TaskDriver {
                     if slot.is_some() && room.is_some() && !tasks_closed =>
                 {
                     match (task, room.take()) {
-                        (Some(task), Some(room)) => self.hand_over(task, room, &mut handed),
+                        (Some(task), Some(room)) => self.hand_over(task, room),
                         _ => tasks_closed = true,
                     }
                 }
@@ -952,7 +960,7 @@ impl TaskDriver {
                     match result {
                         Some(result) => {
                             self.heartbeats.reporting(&result.task_token);
-                            let (report, succeeded) = task_report(result, &mut handed);
+                            let (report, succeeded) = task_report(result, &handed);
                             in_flight.spawn(send(report, succeeded), slot.take());
                         }
                         None => results_closed = true,
@@ -1022,7 +1030,7 @@ impl TaskDriver {
         // dropped it would wait out its start-to-close timeout.
         while let Ok(result) = self.result_receiver.try_recv() {
             self.heartbeats.reporting(&result.task_token);
-            let (report, succeeded) = task_report(result, &mut handed);
+            let (report, succeeded) = task_report(result, &handed);
             in_flight.spawn(send(report, succeeded), None);
         }
         // One grace covers the whole shutdown, draining included.
@@ -1040,12 +1048,7 @@ impl TaskDriver {
 
     /// Hand a polled task to the language SDK through the room reserved for
     /// it, so handing it over never waits.
-    fn hand_over(
-        &self,
-        task: TaskExecutionTask,
-        room: mpsc::OwnedPermit<TaskWork>,
-        handed: &mut HashMap<Vec<u8>, TaskIds>,
-    ) {
+    fn hand_over(&self, task: TaskExecutionTask, room: mpsc::OwnedPermit<TaskWork>) {
         // Counted here rather than at the poll: this is where the task is
         // handed to the language SDK, and it is in progress until its report
         // is sent.
@@ -1059,6 +1062,9 @@ impl TaskDriver {
             // For log lines: the id the run's users know it by.
             workflow_id: task.client_workflow_id.clone(),
         };
+        // Outstanding from before it is sent, so a result that comes back
+        // at once finds it.
+        self.handed.insert(token.clone(), ids.clone());
         tracing::debug!(
             task_id = %ids.task_id,
             workflow_id = %ids.workflow_id,
@@ -1080,9 +1086,8 @@ impl TaskDriver {
             if let Some(metrics) = &self.metrics {
                 metrics.task_finished(false);
             }
+            self.handed.remove(&token);
             drop(self.credits.give_back(&token));
-        } else {
-            handed.insert(token, ids);
         }
     }
 
@@ -1118,6 +1123,7 @@ impl TaskDriver {
             sender: self.work_sender.clone(),
             heartbeats: Some(self.heartbeats.clone()),
             credits: Some(Arc::clone(&self.credits)),
+            handed: Some(self.handed.clone()),
         }
     }
 }
@@ -1127,13 +1133,8 @@ const GENERIC_TASK_FAILURE: &str = "TaskExecutionError";
 
 /// Turn a result from the language SDK into the report to send, and whether
 /// the task succeeded.
-fn task_report(
-    result: TaskWorkResult,
-    handed: &mut HashMap<Vec<u8>, TaskIds>,
-) -> (TaskReport, bool) {
-    // A task the workflow driver handed over eagerly never passed through
-    // this driver, so its ids are not known here.
-    let task = handed.remove(&result.task_token).unwrap_or_default();
+fn task_report(result: TaskWorkResult, handed: &HandedTasks) -> (TaskReport, bool) {
+    let task = handed.remove(&result.task_token);
     let token = result.task_token;
     let used = AttemptUse {
         rate_limit: result.rate_limit,

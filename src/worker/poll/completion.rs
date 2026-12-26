@@ -406,6 +406,9 @@ pub(crate) struct EagerTasks {
     /// The queue for an eager task that names none: the one the workflow was
     /// polled from.
     pub(crate) default_queue: String,
+    /// The task driver's outstanding tasks, which the tasks join; none for a
+    /// bare work channel.
+    pub(crate) handed: Option<HandedTasks>,
 }
 
 /// The most tasks one completion asks the engine to hand back with its
@@ -777,12 +780,67 @@ impl TaskReport {
     }
 }
 
-/// Which task a report answers, for its log lines. Empty for a task handed
-/// over eagerly, which the task driver never saw polled.
+/// Which task a report answers, for its log lines.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TaskIds {
     pub(crate) task_id: String,
     pub(crate) workflow_id: String,
+}
+
+impl TaskIds {
+    /// The ids of the task `work` carries.
+    pub(crate) fn of(work: &TaskWork) -> Self {
+        Self {
+            task_id: work.task.task_id.clone(),
+            // For log lines: the id the run's users know it by.
+            workflow_id: work.task.client_workflow_id.clone(),
+        }
+    }
+}
+
+/// The tasks a task driver has handed to the language SDK whose results have
+/// not come back, by task token, whether it polled them or the engine handed
+/// them back eagerly with a completion. Shared with what hands over eager
+/// tasks, so a driver that is stopping waits for those too.
+///
+/// The token is a credential, so it is never logged.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HandedTasks(Arc<parking_lot::Mutex<std::collections::HashMap<Vec<u8>, TaskIds>>>);
+
+impl HandedTasks {
+    pub(crate) fn insert(&self, token: Vec<u8>, ids: TaskIds) {
+        self.0.lock().insert(token, ids);
+    }
+
+    /// The ids of the task under `token`, which is no longer outstanding;
+    /// empty for one never handed over here.
+    pub(crate) fn remove(&self, token: &[u8]) -> TaskIds {
+        self.0.lock().remove(token).unwrap_or_default()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.lock().len()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.lock().is_empty()
+    }
+
+    /// Hand `work` over through `sender`, counted as outstanding from before
+    /// it is sent, so a result that comes back at once finds it. On failure
+    /// it is not outstanding, and the work is given back.
+    pub(crate) fn try_send(
+        &self,
+        sender: &mpsc::Sender<TaskWork>,
+        work: TaskWork,
+    ) -> std::result::Result<(), TaskWork> {
+        let token = work.task.task_token.clone();
+        self.insert(token.clone(), TaskIds::of(&work));
+        sender.try_send(work).map_err(|e| {
+            self.remove(&token);
+            e.into_inner()
+        })
+    }
 }
 
 impl TaskIds {
@@ -1208,7 +1266,11 @@ impl Completer {
                                 &eager.default_queue,
                                 eager.heartbeats.as_ref(),
                             );
-                            if eager.sender.try_send(work).is_err() {
+                            let sent = match &eager.handed {
+                                Some(handed) => handed.try_send(&eager.sender, work),
+                                None => eager.sender.try_send(work).map_err(|e| e.into_inner()),
+                            };
+                            if sent.is_err() {
                                 // Closed: the worker is stopping. The engine
                                 // started the task, so it waits out its
                                 // timeouts, as a polled task does then.
@@ -1287,7 +1349,7 @@ impl Completer {
     pub(crate) async fn send_task(
         &self,
         report: TaskReport,
-        work: Option<&mpsc::Sender<TaskWork>>,
+        work: Option<(&mpsc::Sender<TaskWork>, &HandedTasks)>,
         default_queue: &str,
     ) -> Delivery<()> {
         match report {
@@ -1366,7 +1428,7 @@ impl Completer {
                                 self.heartbeats.as_ref(),
                             );
                             let handed = match work {
-                                Some(work) => work.try_send(eager).map_err(|e| e.into_inner()),
+                                Some((work, handed)) => handed.try_send(work, eager),
                                 None => Err(eager),
                             };
                             if let Err(eager) = handed {
