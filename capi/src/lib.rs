@@ -28,6 +28,7 @@ mod logs;
 
 use futures::future::{AbortHandle, Abortable};
 use futures::FutureExt;
+use orcher_sdk_core::kernel::encoded;
 use orcher_sdk_core::{Connection, EncodedHost, Error, ProtocolClient};
 
 /// The version of this interface. A new function or status keeps it; a
@@ -814,4 +815,92 @@ pub unsafe extern "C" fn orcher_client_call(
         (ORCHER_OK, protocol.call(&call).await, std::ptr::null_mut())
     });
     0
+}
+
+// ============================================================================
+// Replaying recorded activations
+// ============================================================================
+
+/// A call about a recorded activation, answered at once with a status and
+/// bytes in `out` (an encoded `ClientError` on `ORCHER_ERROR`). It needs no
+/// runtime, host or client.
+unsafe fn replay_now(
+    out: *mut OrcherBytes,
+    what: &'static str,
+    call: impl FnOnce() -> Result<Vec<u8>, Error>,
+) -> i64 {
+    if !out.is_null() {
+        out.write(OrcherBytes::EMPTY);
+    }
+    let (status, bytes) = guarded(what, |error| (ORCHER_ERROR, error), || result_bytes(call()));
+    answer(out, bytes);
+    status
+}
+
+/// Whether a recorded activation, an encoded
+/// `orcher.v1.PollWorkflowExecutionResponse`, carries its run's whole
+/// journal: one byte in `out`, 1 when a replay can start from it, 0 when it
+/// cannot.
+///
+/// # Safety
+///
+/// `recorded` points to `recorded_len` readable bytes (or is null with a
+/// length of 0); `out` is null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn orcher_replay_carries_whole_journal(
+    recorded: *const u8,
+    recorded_len: usize,
+    out: *mut OrcherBytes,
+) -> i64 {
+    let recorded = take(recorded, recorded_len);
+    replay_now(out, "orcher_replay_carries_whole_journal", || {
+        Ok(vec![u8::from(encoded::carries_whole_journal(&recorded)?)])
+    })
+}
+
+/// What the language is given for a recorded activation: an encoded
+/// `orcher.kernel.v1.RunActivation` in `out`. `namespace` is the worker's,
+/// UTF-8.
+///
+/// # Safety
+///
+/// As [`orcher_replay_carries_whole_journal`], for `namespace` too.
+#[no_mangle]
+pub unsafe extern "C" fn orcher_replay_resolve(
+    recorded: *const u8,
+    recorded_len: usize,
+    namespace: *const u8,
+    namespace_len: usize,
+    out: *mut OrcherBytes,
+) -> i64 {
+    let recorded = take(recorded, recorded_len);
+    let namespace = take(namespace, namespace_len);
+    replay_now(out, "orcher_replay_resolve", || {
+        let namespace = String::from_utf8(namespace)
+            .map_err(|_| Error::Protocol("orcher_replay_resolve: namespace is not UTF-8".into()))?;
+        encoded::resolve_recorded(&recorded, &namespace)
+    })
+}
+
+/// Checks an answer to a recorded activation, an encoded
+/// `orcher.kernel.v1.RunActivationResult`, against the history the
+/// activation carried: an encoded `orcher.host.v1.ReplayCheck` in `out`,
+/// with no violations when the answer replays it.
+///
+/// # Safety
+///
+/// As [`orcher_replay_carries_whole_journal`], for `result` too.
+#[no_mangle]
+pub unsafe extern "C" fn orcher_replay_check(
+    recorded: *const u8,
+    recorded_len: usize,
+    result: *const u8,
+    result_len: usize,
+    out: *mut OrcherBytes,
+) -> i64 {
+    let recorded = take(recorded, recorded_len);
+    let result = take(result, result_len);
+    replay_now(out, "orcher_replay_check", || {
+        encoded::replay_check(&recorded, &result)
+    })
 }

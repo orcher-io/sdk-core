@@ -145,6 +145,27 @@ void orcher_client_free(OrcherClient *client);
 int32_t orcher_client_call(const OrcherClient *client, uint64_t id,
                            const uint8_t *call, size_t len);
 
+/* Replaying recorded activations (encoded
+ * orcher.v1.PollWorkflowExecutionResponse) in a test. These never wait and
+ * need no runtime. Each returns ORCHER_OK with its answer in out, or
+ * ORCHER_ERROR with an encoded ClientError there. */
+
+/* out is one byte: 1 when the activation carries its run's whole journal (a
+ * replay can start from it), 0 when it does not. */
+int64_t orcher_replay_carries_whole_journal(const uint8_t *recorded, size_t len,
+                                            OrcherBytes *out);
+/* out is the encoded orcher.kernel.v1.RunActivation the language is given.
+ * ns is the worker's namespace, UTF-8. */
+int64_t orcher_replay_resolve(const uint8_t *recorded, size_t len,
+                              const uint8_t *ns, size_t ns_len,
+                              OrcherBytes *out);
+/* Checks an encoded orcher.kernel.v1.RunActivationResult against the history.
+ * out is an encoded orcher.host.v1.ReplayCheck, with no violations when the
+ * answer replays it. */
+int64_t orcher_replay_check(const uint8_t *recorded, size_t len,
+                            const uint8_t *result, size_t result_len,
+                            OrcherBytes *out);
+
 #ifdef __cplusplus
 }
 #endif

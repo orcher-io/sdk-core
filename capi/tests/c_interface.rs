@@ -355,3 +355,204 @@ fn freeing_the_runtime_wakes_the_waiter() {
     assert_eq!(waiter.join().unwrap(), 0);
     assert!(freed.elapsed() < Duration::from_secs(5));
 }
+
+/// Takes the bytes a call wrote to `out`, freeing them.
+fn taken(out: &mut OrcherBytes) -> Vec<u8> {
+    let (ptr, len) = (out.ptr, out.len);
+    out.ptr = std::ptr::null_mut();
+    out.len = 0;
+    if ptr.is_null() {
+        assert_eq!(len, 0);
+        return Vec::new();
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+    unsafe { orcher_bytes_free(ptr, len) };
+    bytes
+}
+
+/// A recorded activation: a run whose journal records the task "charge" as
+/// step "charge_0", done.
+fn charged(history_after_entry_id: i64) -> Vec<u8> {
+    use orcher_proto::orcher::v1::{
+        journal_entry::Attributes, EntryType, JournalEntry, PollWorkflowExecutionResponse,
+        StepCompletedEventAttributes, TaskScheduledEventAttributes,
+    };
+    let entry = |entry_id, entry_type: EntryType, attributes| JournalEntry {
+        entry_id,
+        entry_type: entry_type as i32,
+        attributes: Some(attributes),
+        timestamp: Some(orcher_proto::prost_types::Timestamp {
+            seconds: entry_id,
+            nanos: 0,
+        }),
+        ..Default::default()
+    };
+    PollWorkflowExecutionResponse {
+        workflow_id: "order-7".into(),
+        execution_id: "run-1".into(),
+        workflow_type: "checkout".into(),
+        task_queue: "orders".into(),
+        stream_entry_id: "act-1".into(),
+        history_after_entry_id,
+        journal: vec![
+            entry(
+                1,
+                EntryType::WorkflowExecutionStarted,
+                Attributes::WorkflowExecutionStarted(Default::default()),
+            ),
+            entry(
+                2,
+                EntryType::TaskScheduled,
+                Attributes::TaskScheduled(TaskScheduledEventAttributes {
+                    task_id: "charge_0".into(),
+                    task_type: "charge".into(),
+                    ..Default::default()
+                }),
+            ),
+            entry(
+                3,
+                EntryType::StepCompleted,
+                Attributes::StepCompleted(StepCompletedEventAttributes {
+                    step_name: "charge_0".into(),
+                    result: br#""ok""#.to_vec(),
+                    execution_attempt: 1,
+                    ..Default::default()
+                }),
+            ),
+        ],
+        ..Default::default()
+    }
+    .encode_to_vec()
+}
+
+/// An answer to `charged` that runs `task_type` at step "charge_0".
+fn charging(task_type: &str, satisfied: bool) -> Vec<u8> {
+    use orcher_proto::kernel::v1::{
+        command, run_activation_result, Command, Commands, RunActivationResult, RunTask,
+    };
+    RunActivationResult {
+        activation_id: b"act-1".to_vec(),
+        outcome: Some(run_activation_result::Outcome::Commands(Commands {
+            commands: vec![Command {
+                seq: 0,
+                satisfied,
+                step_id: "charge_0".into(),
+                what: Some(command::What::RunTask(RunTask {
+                    task_type: task_type.into(),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+    .encode_to_vec()
+}
+
+/// The replay calls answer at once, with no runtime: whether a recorded
+/// activation is a history to replay, what the language is given for it,
+/// and whether an answer replays it.
+#[test]
+fn recorded_activations_are_replayed_without_a_runtime() {
+    use orcher_proto::kernel::v1::RunActivation;
+
+    let mut out = OrcherBytes {
+        ptr: std::ptr::null_mut(),
+        len: 0,
+    };
+    for (history_after, whole) in [(0, 1u8), (2, 0u8)] {
+        let recorded = charged(history_after);
+        let status = unsafe {
+            orcher_replay_carries_whole_journal(recorded.as_ptr(), recorded.len(), &mut out)
+        };
+        assert_eq!(status, ORCHER_OK);
+        assert_eq!(taken(&mut out), vec![whole]);
+    }
+
+    let recorded = charged(0);
+    let ns = b"default";
+    let status = unsafe {
+        orcher_replay_resolve(
+            recorded.as_ptr(),
+            recorded.len(),
+            ns.as_ptr(),
+            ns.len(),
+            &mut out,
+        )
+    };
+    assert_eq!(status, ORCHER_OK);
+    let activation = RunActivation::decode(taken(&mut out).as_slice()).unwrap();
+    assert_eq!(activation.activation_id, b"act-1".to_vec());
+
+    for (task_type, satisfied, violations) in [("charge", true, 0), ("refund", false, 1)] {
+        let answer = charging(task_type, satisfied);
+        let status = unsafe {
+            orcher_replay_check(
+                recorded.as_ptr(),
+                recorded.len(),
+                answer.as_ptr(),
+                answer.len(),
+                &mut out,
+            )
+        };
+        assert_eq!(status, ORCHER_OK);
+        let check = host::ReplayCheck::decode(taken(&mut out).as_slice()).unwrap();
+        assert_eq!(check.violations.len(), violations, "{check:?}");
+        if violations > 0 {
+            assert_eq!(check.violations[0].kind, "task_type");
+            assert_eq!(check.violations[0].step_id, "charge_0");
+        }
+    }
+
+    // Bytes that are not the messages, or a namespace that is not UTF-8, are
+    // refused with an encoded error.
+    let garbage = [0xffu8, 0xff, 0xff];
+    let refused = |status: i64, out: &mut OrcherBytes| {
+        assert_eq!(status, ORCHER_ERROR);
+        let error = client::ClientError::decode(taken(out).as_slice()).unwrap();
+        assert!(!error.message.is_empty());
+    };
+    unsafe {
+        refused(
+            orcher_replay_carries_whole_journal(garbage.as_ptr(), garbage.len(), &mut out),
+            &mut out,
+        );
+        refused(
+            orcher_replay_resolve(
+                garbage.as_ptr(),
+                garbage.len(),
+                ns.as_ptr(),
+                ns.len(),
+                &mut out,
+            ),
+            &mut out,
+        );
+        refused(
+            orcher_replay_resolve(
+                recorded.as_ptr(),
+                recorded.len(),
+                garbage.as_ptr(),
+                garbage.len(),
+                &mut out,
+            ),
+            &mut out,
+        );
+        refused(
+            orcher_replay_check(
+                recorded.as_ptr(),
+                recorded.len(),
+                garbage.as_ptr(),
+                garbage.len(),
+                &mut out,
+            ),
+            &mut out,
+        );
+    }
+
+    // With nowhere to write, the call still answers its status.
+    let status = unsafe {
+        orcher_replay_carries_whole_journal(recorded.as_ptr(), recorded.len(), std::ptr::null_mut())
+    };
+    assert_eq!(status, ORCHER_OK);
+}

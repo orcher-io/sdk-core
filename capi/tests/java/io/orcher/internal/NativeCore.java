@@ -63,4 +63,10 @@ final class NativeCore {
     static native void hostFree(long host);
 
     static native void clientFree(long client);
+
+    static native long replayCarriesWholeJournal(byte[] recorded, byte[][] answer);
+
+    static native long replayResolve(byte[] recorded, byte[] namespace, byte[][] answer);
+
+    static native long replayCheck(byte[] recorded, byte[] result, byte[][] answer);
 }

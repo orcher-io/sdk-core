@@ -68,6 +68,24 @@ pub fn check_recorded(recorded: &[u8], answer: &[u8]) -> Result<Vec<DeterminismV
     Ok(super::check_activation(&task, &result))
 }
 
+/// [`check_recorded`], answered as an encoded `orcher.host.v1.ReplayCheck`,
+/// for a language that reads messages rather than Rust values: no
+/// violations when the answer replays its history.
+///
+/// A violation's `kind` names what differed (`step_kind`, `step_id`,
+/// `task_type`, `workflow_type`, `duration`, `order`, `unreached`, `ended`),
+/// or `journal` for a malformed journal and `non_determinism` for a
+/// difference with no more detail. Its `severity` is `warning`, `error` or
+/// `critical`. Both are text, so a value added later reaches an older
+/// language SDK as it is.
+///
+/// # Errors
+///
+/// Those of [`check_recorded`].
+pub fn replay_check(recorded: &[u8], answer: &[u8]) -> Result<Vec<u8>> {
+    Ok(wire::replay_check(&check_recorded(recorded, answer)?))
+}
+
 /// What the worker would send for the language's answer to an activation,
 /// an encoded `orcher.kernel.v1.RunActivationResult`.
 ///
