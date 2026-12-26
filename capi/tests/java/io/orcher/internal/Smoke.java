@@ -100,6 +100,17 @@ public final class Smoke {
         check(NativeCore.hostCheckpointActivation(0, null, answer) == -1, "hostCheckpointActivation");
         check(NativeCore.hostReleaseRun(0, null, answer) == -1, "hostReleaseRun");
         check(NativeCore.hostReportPressure(0, null, new byte[0][]) == -1, "hostReportPressure");
+        // The replay calls need no runtime. An empty recorded activation has
+        // no journal entries to skip, so it carries its whole journal.
+        answer[0] = null;
+        check(NativeCore.replayCarriesWholeJournal(new byte[0], answer) == 0, "replayCarriesWholeJournal");
+        check(answer[0] != null && answer[0].length == 1 && answer[0][0] == 1, "its one byte");
+        check(NativeCore.replayCarriesWholeJournal(GARBAGE, answer) == -1, "a bad recording refused");
+        check(answer[0] != null && answer[0].length > 0, "with an error");
+        byte[] ns = "default".getBytes(StandardCharsets.UTF_8);
+        check(NativeCore.replayResolve(GARBAGE, ns, answer) == -1, "replayResolve");
+        check(NativeCore.replayCheck(GARBAGE, null, answer) == -1, "replayCheck");
+        check(answer[0] != null && answer[0].length > 0, "with an error");
         NativeCore.cancel(runtime, 12345);
         NativeCore.hostFree(0);
         NativeCore.clientFree(0);

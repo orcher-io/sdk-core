@@ -393,3 +393,62 @@ pub extern "system" fn Java_io_orcher_internal_NativeCore_logLevel(
 ) -> jint {
     crate::orcher_log_level(level)
 }
+
+// ============================================================================
+// Replaying recorded activations: the status, the answer in answer[0]
+// ============================================================================
+
+/// `orcher_replay_carries_whole_journal`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_io_orcher_internal_NativeCore_replayCarriesWholeJournal(
+    env: *mut JNIEnv,
+    _class: jclass,
+    recorded: jbyteArray,
+    answer: jobjectArray,
+) -> jlong {
+    guarded(ORCHER_ERROR, || {
+        let Some(recorded) = bytes_in(env, recorded) else {
+            return ORCHER_ERROR;
+        };
+        let (ptr, len) = as_c(&recorded);
+        let mut out = OrcherBytes::EMPTY;
+        let status = crate::orcher_replay_carries_whole_journal(ptr, len, &mut out);
+        bytes_out(env, answer, 0, out.ptr, out.len);
+        status
+    })
+}
+
+/// A replay call that takes two messages.
+macro_rules! replay_pair {
+    ($($java:ident => $c:ident),* $(,)?) => {$(
+        #[no_mangle]
+        pub unsafe extern "system" fn $java(
+            env: *mut JNIEnv,
+            _class: jclass,
+            recorded: jbyteArray,
+            other: jbyteArray,
+            answer: jobjectArray,
+        ) -> jlong {
+            guarded(ORCHER_ERROR, || {
+                let (Some(recorded), Some(other)) =
+                    (bytes_in(env, recorded), bytes_in(env, other))
+                else {
+                    return ORCHER_ERROR;
+                };
+                let (ptr, len) = as_c(&recorded);
+                let (other_ptr, other_len) = as_c(&other);
+                let mut out = OrcherBytes::EMPTY;
+                let status = crate::$c(ptr, len, other_ptr, other_len, &mut out);
+                bytes_out(env, answer, 0, out.ptr, out.len);
+                status
+            })
+        }
+    )*};
+}
+
+replay_pair! {
+    // `other` is the namespace, UTF-8.
+    Java_io_orcher_internal_NativeCore_replayResolve => orcher_replay_resolve,
+    // `other` is the encoded RunActivationResult.
+    Java_io_orcher_internal_NativeCore_replayCheck => orcher_replay_check,
+}

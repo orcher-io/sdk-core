@@ -219,6 +219,45 @@ fn an_answer_is_checked_against_the_recorded_history() {
     assert_eq!(violations[0].step_id.as_deref(), Some("charge_0"));
 }
 
+/// The same check as a `ReplayCheck` message, for a language that reads
+/// messages: no violations for an answer that replays its history, and for
+/// one that does not, what differed, where, and the values on each side.
+#[test]
+fn a_replay_check_is_answered_as_a_message() {
+    use orcher_proto::host::v1::ReplayCheck;
+
+    let replays = answer(vec![
+        call(0, true, "charge_0", "charge"),
+        call(1, false, "ship_1", "ship"),
+    ]);
+    let check = encoded::replay_check(&charged(), &replays.encode_to_vec()).unwrap();
+    assert_eq!(
+        ReplayCheck::decode(check.as_slice()).unwrap(),
+        ReplayCheck::default()
+    );
+
+    let changed = answer(vec![call(0, false, "charge_0", "refund")]);
+    let check = encoded::replay_check(&charged(), &changed.encode_to_vec()).unwrap();
+    let check = ReplayCheck::decode(check.as_slice()).unwrap();
+    let violations = encoded::check_recorded(&charged(), &changed.encode_to_vec()).unwrap();
+    assert_eq!(check.violations.len(), 1, "{check:?}");
+    let violation = &check.violations[0];
+    assert_eq!(violation.kind, "task_type");
+    assert_eq!(violation.severity, "critical");
+    assert_eq!(violation.step_id, "charge_0");
+    assert_eq!(violation.event_id, violations[0].event_id);
+    assert_eq!(violation.description, violations[0].description);
+    assert_eq!(Some(&violation.expected), violations[0].expected.as_ref());
+    assert_eq!(Some(&violation.actual), violations[0].actual.as_ref());
+    assert!(violation.expected.contains("charge"), "{violation:?}");
+    assert!(violation.actual.contains("refund"), "{violation:?}");
+
+    assert!(matches!(
+        encoded::replay_check(&[0xff, 0xff, 0xff], &replays.encode_to_vec()),
+        Err(orcher_sdk_core::Error::Protocol(_))
+    ));
+}
+
 /// What the worker would send for an answer: its new calls as commands for
 /// the engine, satisfied ones sending nothing; a failure report for a
 /// workflow the code failed; and nothing for code that no longer replays.

@@ -8,11 +8,12 @@
 //! [`recorded_answer`].
 
 use crate::error::Result;
+use crate::proto::host::v1::{ReplayCheck, ReplayViolation};
 use crate::protocol::ExecutionResult;
 use crate::wire::host as wire;
 use crate::worker::record::Recorded;
 use crate::worker::WorkflowExecutionTask;
-use crate::DeterminismViolation;
+use crate::{DeterminismViolation, Difference, ViolationKind, ViolationSeverity};
 
 /// Resolves a recorded activation (an encoded
 /// `orcher.v1.PollWorkflowExecutionResponse`, as `worker::record` reads them)
@@ -66,6 +67,59 @@ pub fn check_recorded(recorded: &[u8], answer: &[u8]) -> Result<Vec<DeterminismV
     )?;
     crate::protocol::validate_execution_result(&result)?;
     Ok(super::check_activation(&task, &result))
+}
+
+/// [`check_recorded`], answered as an encoded `orcher.host.v1.ReplayCheck`,
+/// for a language that reads messages rather than Rust values: no
+/// violations when the answer replays its history.
+///
+/// A violation's `kind` names what differed (`step_kind`, `step_id`,
+/// `task_type`, `workflow_type`, `duration`, `order`, `unreached`, `ended`),
+/// or `journal` for a malformed journal and `non_determinism` for a
+/// difference with no more detail. Its `severity` is `warning`, `error` or
+/// `critical`. Both are text, so a value added later reaches an older
+/// language SDK as it is.
+///
+/// # Errors
+///
+/// Those of [`check_recorded`].
+pub fn replay_check(recorded: &[u8], answer: &[u8]) -> Result<Vec<u8>> {
+    let violations = check_recorded(recorded, answer)?
+        .iter()
+        .map(replay_violation)
+        .collect();
+    Ok(wire::encode(&ReplayCheck { violations }))
+}
+
+fn replay_violation(violation: &DeterminismViolation) -> ReplayViolation {
+    let kind = match violation.difference {
+        Some(Difference::Kind) => "step_kind",
+        Some(Difference::StepId) => "step_id",
+        Some(Difference::TaskType) => "task_type",
+        Some(Difference::WorkflowType) => "workflow_type",
+        Some(Difference::Duration) => "duration",
+        Some(Difference::Order) => "order",
+        Some(Difference::Unreached) => "unreached",
+        Some(Difference::Ended) => "ended",
+        None => match violation.kind {
+            ViolationKind::Journal => "journal",
+            ViolationKind::NonDeterminism => "non_determinism",
+        },
+    };
+    let severity = match violation.severity {
+        ViolationSeverity::Warning => "warning",
+        ViolationSeverity::Error => "error",
+        ViolationSeverity::Critical => "critical",
+    };
+    ReplayViolation {
+        kind: kind.into(),
+        severity: severity.into(),
+        event_id: violation.event_id,
+        step_id: violation.step_id.clone().unwrap_or_default(),
+        description: violation.description.clone(),
+        expected: violation.expected.clone().unwrap_or_default(),
+        actual: violation.actual.clone().unwrap_or_default(),
+    }
 }
 
 /// What the worker would send for the language's answer to an activation,
