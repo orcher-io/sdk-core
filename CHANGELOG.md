@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.29.1](https://github.com/orcher-io/sdk-core/compare/v0.29.0...v0.29.1) (2026-12-27)
+
+
+### Features
+
+* **capi:** replay recorded activations from C and Java ([#285](https://github.com/orcher-io/sdk-core/issues/285)) ([712cb41](https://github.com/orcher-io/sdk-core/commit/712cb41ac7a04e7dd9abe537803e7147ab1f0695))
+* **worker:** close a session once its workflow has ended ([#290](https://github.com/orcher-io/sdk-core/issues/290)) ([b730337](https://github.com/orcher-io/sdk-core/commit/b7303374371988fadbcacf9eca988a738ab70711))
+* **worker:** read a journal too large for one message in parts ([#284](https://github.com/orcher-io/sdk-core/issues/284)) ([03785c0](https://github.com/orcher-io/sdk-core/commit/03785c0bcbd72eff4c7211912fe58780a0f015dd))
+
+
+### Bug Fixes
+
+* **client:** let an actor call last as long as its operation may ([#288](https://github.com/orcher-io/sdk-core/issues/288)) ([5347f17](https://github.com/orcher-io/sdk-core/commit/5347f17a3c4016b98fae8dd0dc3ea8ab6153a14f))
+* **client:** send a namespace's retention period in the field the engine applies ([#289](https://github.com/orcher-io/sdk-core/issues/289)) ([ec00059](https://github.com/orcher-io/sdk-core/commit/ec0005944cf7e472b774be8e19d856550bf62dff))
+* **worker:** send an event's step id so the engine delivers it once ([#291](https://github.com/orcher-io/sdk-core/issues/291)) ([be67677](https://github.com/orcher-io/sdk-core/commit/be6767705514b160a506e65d847dee2f6331e3e8))
+* **worker:** wait for eager tasks when a worker stops ([#283](https://github.com/orcher-io/sdk-core/issues/283)) ([cc2fce8](https://github.com/orcher-io/sdk-core/commit/cc2fce89ecbc1faf6f7cedf43f6d6b0985adfc53))
+
 ## [0.29.0](https://github.com/orcher-io/sdk-core/compare/v0.28.1...v0.29.0) (2026-12-26)
 
 
