@@ -14,7 +14,8 @@ async fn session_worker(engine: &Engine, max_sessions: usize) -> Host {
     let host = Host::start(
         HostConfig::new(format!("http://{addr}"), "orders")
             .with_shutdown_grace(std::time::Duration::from_millis(300))
-            .with_max_sessions(max_sessions),
+            .with_max_sessions(max_sessions)
+            .with_session_check_interval(Duration::from_millis(200)),
         Registrations::new([] as [&str; 0], ["charge"], [] as [&str; 0]),
     )
     .await
@@ -356,5 +357,71 @@ async fn a_later_run_of_the_workflow_completes_its_session() {
         !session_queue_polled(&engine).await,
         "the later run's completion left the session open"
     );
+    host.shutdown().await;
+}
+
+/// A session whose workflow has ended is closed at the worker's next check,
+/// although the workflow never completed it: the engine says its run is no
+/// longer open. Other sessions stay open.
+#[tokio::test]
+async fn a_session_whose_workflow_ended_is_closed() {
+    let engine = Engine::default();
+    engine.script().closed_runs = Some(Default::default());
+    engine.script().tasks.push_back(from_run(
+        "order-1",
+        "run-1",
+        create("create-1", "session_0", 30_000, 600_000),
+    ));
+    let host = session_worker(&engine, 1).await;
+    opened(&engine, "create-1").await;
+    eventually("a check of the session's run", || {
+        engine
+            .script()
+            .run_checks
+            .iter()
+            .any(|(_, runs)| runs == &["run-1".to_string()])
+    })
+    .await;
+    assert!(
+        session_queue_polled(&engine).await,
+        "closed while its run was open"
+    );
+
+    // The workflow fails without completing its session.
+    engine
+        .script()
+        .closed_runs
+        .as_mut()
+        .unwrap()
+        .insert("run-1".into());
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(
+        !session_queue_polled(&engine).await,
+        "the session queue was still polled after its workflow ended"
+    );
+    // Its only slot is free: a new session opens at once.
+    engine.script().tasks.push_back(from_run(
+        "order-2",
+        "run-2",
+        create("create-2", "session_0", 30_000, 600_000),
+    ));
+    assert_eq!(opened(&engine, "create-2").await["session_id"], "session_0");
+    host.shutdown().await;
+}
+
+/// An engine before CheckRuns is asked once; its sessions then last until
+/// they are completed or time out, as before.
+#[tokio::test]
+async fn an_engine_without_check_runs_is_asked_once() {
+    let engine = Engine::default();
+    engine
+        .script()
+        .tasks
+        .push_back(create("create-1", "a", 30_000, 600_000));
+    let host = session_worker(&engine, 1).await;
+    opened(&engine, "create-1").await;
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    assert_eq!(engine.script().run_checks.len(), 1);
+    assert!(session_queue_polled(&engine).await);
     host.shutdown().await;
 }

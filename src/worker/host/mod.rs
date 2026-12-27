@@ -24,7 +24,7 @@
 mod actors;
 pub mod config;
 mod encoded;
-mod sessions;
+pub(crate) mod sessions;
 mod tasks;
 mod workflows;
 
@@ -284,8 +284,18 @@ impl Host {
                 }
             });
             stops.drivers.push(("task", stop, running));
-            let sessions =
-                sessions::Sessions::new(config.max_sessions, queue_changes, results.clone(), None);
+            let sessions = sessions::Sessions::new(
+                config.max_sessions,
+                queue_changes,
+                results.clone(),
+                crate::Connection::lazy(config.connection.clone())
+                    .ok()
+                    .map(|connection| {
+                        let check: Arc<dyn sessions::RunCheck> =
+                            Arc::new(crate::wire::run_check::EngineRunCheck::new(&connection));
+                        (check, config.session_check_interval)
+                    }),
+            );
             Some(tasks::Tasks::new(
                 config.connection.namespace.clone(),
                 work,

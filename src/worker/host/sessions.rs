@@ -412,7 +412,6 @@ fn decode<T: Default + for<'de> Deserialize<'de>>(input: &[u8]) -> Result<T, Tas
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orcher_proto::orcher::v1::PollTaskExecutionResponse;
 
     /// A check that answers from a script and records what it was asked.
     #[derive(Default)]
@@ -481,16 +480,21 @@ mod tests {
         queue: &str,
         input: &str,
     ) -> TaskExecutionTask {
-        TaskExecutionTask::from(PollTaskExecutionResponse {
-            workflow_id: workflow_id.into(),
-            execution_id: run_id.into(),
+        TaskExecutionTask {
+            execution: crate::types::WorkflowExecution::new(workflow_id, run_id),
+            client_workflow_id: workflow_id.into(),
             task_id: format!("{task_type}_0"),
             task_type: task_type.into(),
             task_queue: queue.into(),
             input: input.as_bytes().to_vec(),
             task_token: format!("{workflow_id}-{run_id}").into_bytes(),
-            ..Default::default()
-        })
+            attempt: 1,
+            start_to_close_timeout: None,
+            heartbeat_timeout: None,
+            priority: 0,
+            rate_limit: None,
+            headers: Default::default(),
+        }
     }
 
     /// Opens session `id` for the run; returns its queue.
