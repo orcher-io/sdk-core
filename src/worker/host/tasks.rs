@@ -88,6 +88,7 @@ impl Tasks {
         let work = loop {
             let work = self.work.lock().await.recv().await?;
             if !Sessions::handles(&work.task.task_type) {
+                self.sessions.saw_task(&work.task);
                 break work;
             }
             self.sessions.run(work);

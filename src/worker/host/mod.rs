@@ -285,7 +285,7 @@ impl Host {
             });
             stops.drivers.push(("task", stop, running));
             let sessions =
-                sessions::Sessions::new(config.max_sessions, queue_changes, results.clone());
+                sessions::Sessions::new(config.max_sessions, queue_changes, results.clone(), None);
             Some(tasks::Tasks::new(
                 config.connection.namespace.clone(),
                 work,
