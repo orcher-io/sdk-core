@@ -14,7 +14,7 @@ use std::time::Duration;
 use crate::client::{ActorClient, NamespaceClient, WorkflowClient};
 use crate::error::Result;
 use crate::observability::{WireMetrics, WireMetricsSnapshot};
-use crate::transport::channel::build_endpoint;
+use crate::transport::channel::endpoint_without_call_limit;
 use crate::transport::instrument::{Instrumented, WireChannel};
 use crate::transport::TlsConfig;
 use crate::DEFAULT_NAMESPACE;
@@ -22,9 +22,11 @@ use crate::DEFAULT_NAMESPACE;
 /// How long a connect may take, unless configured.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The longest any one client call may take on the wire. A client waiting
-/// for longer (a workflow's result) does so in shorter calls.
-const CLIENT_CALL_TIMEOUT: Duration = Duration::from_secs(180);
+/// How long a client call may take on the wire unless it sets its own
+/// deadline. A client waiting for longer (a workflow's result) does so in
+/// shorter calls; an actor operation's call lasts as long as the operation
+/// may.
+pub(crate) const CLIENT_CALL_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// How to reach the engine, and what every call to it carries.
 #[derive(Clone)]
@@ -274,12 +276,9 @@ fn endpoint(options: &ConnectOptions) -> Result<tonic::transport::Endpoint> {
         &options.url,
         options.api_key.is_some(),
     )?;
-    build_endpoint(
-        &options.url,
-        options.tls.as_ref(),
-        options.connect_timeout,
-        CLIENT_CALL_TIMEOUT,
-    )
+    // No limit on the endpoint: it would cap a call's own deadline. The
+    // interceptor gives every call without one CLIENT_CALL_TIMEOUT.
+    endpoint_without_call_limit(&options.url, options.tls.as_ref(), options.connect_timeout)
 }
 
 /// Attaches the credentials to every call a client makes.
@@ -317,6 +316,9 @@ impl tonic::service::Interceptor for AuthInterceptor {
                 request.metadata_mut().insert("x-organization-id", value);
             }
         }
+        if !request.metadata().contains_key("grpc-timeout") {
+            request.set_timeout(CLIENT_CALL_TIMEOUT);
+        }
         Ok(request)
     }
 }
@@ -337,6 +339,23 @@ mod tests {
     use super::*;
 
     use tonic::service::Interceptor;
+
+    /// A call without its own deadline gets the usual one; a call with one
+    /// keeps it, longer or shorter.
+    #[test]
+    fn every_call_has_a_deadline_and_keeps_its_own() {
+        let mut auth = AuthInterceptor::default();
+        let call = auth.call(tonic::Request::new(())).unwrap();
+        assert_eq!(call.metadata().get("grpc-timeout").unwrap(), "180000m");
+
+        for own in [Duration::from_secs(5), Duration::from_secs(610)] {
+            let mut request = tonic::Request::new(());
+            request.set_timeout(own);
+            let sent = request.metadata().get("grpc-timeout").cloned();
+            let call = auth.call(request).unwrap();
+            assert_eq!(call.metadata().get("grpc-timeout").cloned(), sent);
+        }
+    }
 
     #[test]
     fn auth_interceptor_sends_bearer_token() {

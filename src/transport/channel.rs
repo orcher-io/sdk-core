@@ -493,12 +493,23 @@ pub fn build_endpoint(
     connect_timeout: Duration,
     rpc_timeout: Duration,
 ) -> Result<Endpoint> {
+    Ok(endpoint_without_call_limit(server_url, tls, connect_timeout)?.timeout(rpc_timeout))
+}
+
+/// As [`build_endpoint`], with no limit of its own on how long a call may
+/// take: for a channel whose every call carries its own deadline. The
+/// endpoint's limit would cap them all, since gRPC keeps the shorter of the
+/// two.
+pub(crate) fn endpoint_without_call_limit(
+    server_url: &str,
+    tls: Option<&TlsConfig>,
+    connect_timeout: Duration,
+) -> Result<Endpoint> {
     let mut endpoint = Endpoint::from_shared(server_url.to_string())
         .map_err(|e| {
             Error::configuration(format!("Invalid server address '{}': {}", server_url, e))
         })?
-        .connect_timeout(connect_timeout)
-        .timeout(rpc_timeout);
+        .connect_timeout(connect_timeout);
 
     let native_roots_only;
     let tls = match tls {
