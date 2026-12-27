@@ -223,6 +223,7 @@ pub(crate) fn commands(
                         event_name: cmd.event_name,
                         payload,
                         headers: Default::default(),
+                        step_id: cmd.step_id.unwrap_or_default(),
                         ..Default::default()
                     })),
                     ..Default::default()

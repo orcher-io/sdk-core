@@ -1435,6 +1435,7 @@ mod tests {
                 event_name: "ping".into(),
                 payload: crate::Payload::json(b"{}".to_vec()),
                 headers: vec![],
+                step_id: None,
             }),
             Command::WaitForEvent(WaitForEventCommand {
                 step_id: "event_go_3".into(),
