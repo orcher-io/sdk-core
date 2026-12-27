@@ -36,24 +36,61 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the builds for the one before it. A
+# release has a group of its own and is never cancelled.
+concurrency:
+  group: c-libraries-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # GitHub runs few Mac jobs at a time, so a pull request waits for one only
+  # when it changes the C interface or how the libraries are built, not for
+  # every change to src/. A release builds every library, and each Mac one is
+  # loaded and called on a Mac before it is attached.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.scope.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          others='
+            {"target":"x86_64-unknown-linux-gnu","zig":"x86_64-unknown-linux-gnu.2.17","os":"ubuntu-latest","lib":"liborcher_core.so"},
+            {"target":"aarch64-unknown-linux-gnu","zig":"aarch64-unknown-linux-gnu.2.17","os":"ubuntu-latest","lib":"liborcher_core.so"},
+            {"target":"x86_64-unknown-linux-musl","zig":"x86_64-unknown-linux-musl","os":"ubuntu-latest","lib":"liborcher_core.so","musl":true},
+            {"target":"aarch64-unknown-linux-musl","zig":"aarch64-unknown-linux-musl","os":"ubuntu-latest","lib":"liborcher_core.so","musl":true},
+            {"target":"x86_64-pc-windows-msvc","os":"windows-latest","lib":"orcher_core.dll"},
+            {"target":"aarch64-pc-windows-msvc","os":"windows-latest","lib":"orcher_core.dll"}'
+          # The Intel library is built natively on an Intel Mac, so the C smoke
+          # test covers it. macos-15-intel is GitHub's last Intel image (retired
+          # around August 2027): move this back to macos-latest, cross-compiled,
+          # before then.
+          macs='
+            {"target":"x86_64-apple-darwin","os":"macos-15-intel","lib":"liborcher_core.dylib"},
+            {"target":"aarch64-apple-darwin","os":"macos-15","lib":"liborcher_core.dylib"}'
+          # A release pull request changes the version in Cargo.toml, so it
+          # always builds on Macs.
+          if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- \
+            capi Cargo.toml .github/workflows/c-libraries.yml .github/zig-requirements.txt; then
+            targets="[$others]"
+          else
+            targets="[$others,$macs]"
+          fi
+          echo "targets=$(jq -c . <<<"$targets")" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: scope
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: x86_64-unknown-linux-gnu, zig: x86_64-unknown-linux-gnu.2.17, os: ubuntu-latest, lib: liborcher_core.so }
-          - { target: aarch64-unknown-linux-gnu, zig: aarch64-unknown-linux-gnu.2.17, os: ubuntu-latest, lib: liborcher_core.so }
-          - { target: x86_64-unknown-linux-musl, zig: x86_64-unknown-linux-musl, os: ubuntu-latest, lib: liborcher_core.so, musl: true }
-          - { target: aarch64-unknown-linux-musl, zig: aarch64-unknown-linux-musl, os: ubuntu-latest, lib: liborcher_core.so, musl: true }
-          # Built natively on an Intel Mac, so the C smoke test covers it.
-          # macos-15-intel is GitHub's last Intel image (retired around
-          # August 2027): move this back to macos-latest, cross-compiled,
-          # before then.
-          - { target: x86_64-apple-darwin, os: macos-15-intel, lib: liborcher_core.dylib }
-          - { target: aarch64-apple-darwin, os: macos-15, lib: liborcher_core.dylib }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
-          - { target: aarch64-pc-windows-msvc, os: windows-latest, lib: orcher_core.dll }
+        include: ${{ fromJSON(needs.scope.outputs.targets) }}
     runs-on: ${{ matrix.os }}
     # To attest the library and attach it to the release. Only the last two
     # steps use them, and only on a release: a pull request has no tag, so
