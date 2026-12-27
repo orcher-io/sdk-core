@@ -311,13 +311,52 @@ pub(crate) fn description(d: WorkflowExecutionDescription) -> proto::WorkflowDes
     }
 }
 
+/// A namespace creation as the language sent it. A period sent only in the
+/// deprecated field, as the SDKs released before `retention_days` send the
+/// one their caller chose, is sent in `retention_days` too, which is the
+/// one the engine applies.
+pub(crate) fn create_namespace(
+    create: proto::CreateNamespace,
+) -> orcher_proto::orcher::v1::CreateNamespaceRequest {
+    orcher_proto::orcher::v1::CreateNamespaceRequest {
+        name: create.name,
+        description: create.description,
+        retention_period_days: create.retention_period_days,
+        owner_email: create.owner_email,
+        retention_days: create
+            .retention_days
+            .or((create.retention_period_days > 0).then_some(create.retention_period_days)),
+        ..Default::default()
+    }
+}
+
+/// A namespace update as the language sent it, a period sent only in the
+/// deprecated field sent in `retention_days` too, as on creation.
+pub(crate) fn update_namespace(
+    update: proto::UpdateNamespace,
+) -> orcher_proto::orcher::v1::UpdateNamespaceRequest {
+    orcher_proto::orcher::v1::UpdateNamespaceRequest {
+        name: update.name,
+        description: update.description,
+        owner_email: update.owner_email,
+        retention_period_days: update.retention_period_days,
+        retention_days: update
+            .retention_days
+            .or((update.retention_period_days > 0).then_some(update.retention_period_days)),
+        ..Default::default()
+    }
+}
+
 pub(crate) fn namespace(n: Namespace) -> proto::Namespace {
     proto::Namespace {
         name: n.name,
         status: n.status,
         description: n.description,
         owner_email: n.owner_email,
-        retention_period_days: n.retention_period_days,
+        // The period that applies, for an SDK that reads only the deprecated
+        // field; the one last stored when the engine does not say.
+        retention_period_days: n.retention_days.unwrap_or(n.retention_period_days),
+        retention_days: n.retention_days,
         data: n.data,
         created_at: n.created_at.map(timestamp),
         updated_at: n.updated_at.map(timestamp),

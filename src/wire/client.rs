@@ -74,6 +74,7 @@ pub(crate) fn namespace(info: proto::NamespaceInfo) -> Namespace {
         description: info.description,
         owner_email: info.owner_email,
         retention_period_days: info.retention_period_days,
+        retention_days: info.retention_days,
         data: info.data,
         created_at: info.created_at.map(time),
         updated_at: info.updated_at.map(time),
