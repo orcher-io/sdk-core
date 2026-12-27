@@ -449,6 +449,7 @@ fn engine_command(command: KernelCommand) -> Result<Command> {
                 .into_iter()
                 .map(|(name, value)| (name, payload(value)))
                 .collect(),
+            step_id: Some(step_id).filter(|id| !id.is_empty()),
         }),
         Some(command::What::RecordValue(record)) => {
             let (result, failure, attempts) = recorded(record.outcome);
@@ -1434,6 +1435,12 @@ mod tests {
                 "",
                 command::What::AwaitEvent(AwaitEvent::default()),
             ),
+            call(
+                6,
+                false,
+                "",
+                command::What::SendEvent(orcher_proto::kernel::v1::SendEvent::default()),
+            ),
         ]))
         .unwrap();
 
@@ -1454,6 +1461,7 @@ mod tests {
                 Command::StartChildWorkflow(child) => child.workflow_id.clone(),
                 Command::RecordStepResult(record) => record.step_name.clone(),
                 Command::WaitForEvent(wait) => wait.step_id.clone(),
+                Command::SendEvent(send) => send.step_id.clone().unwrap_or_default(),
                 other => panic!("unexpected {other:?}"),
             })
             .collect();
@@ -1464,7 +1472,8 @@ mod tests {
                 "lineage-1-child-2",
                 "chosen",
                 "value-4",
-                "await-5"
+                "await-5",
+                "send-6"
             ]
         );
     }

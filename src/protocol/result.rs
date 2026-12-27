@@ -419,6 +419,12 @@ pub struct SendEventCommand {
 
     /// Event headers (metadata).
     pub headers: Vec<(String, Payload)>,
+
+    /// The send's step id (`send-{seq}`), by which the engine delivers it
+    /// once however often its completion is repeated. `None`: an older
+    /// caller; the event is still delivered, but a repeat is not recognised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_id: Option<String>,
 }
 
 /// Completes the workflow successfully.
@@ -923,6 +929,7 @@ impl SendEventCommand {
 setters!(SendEventCommand {
     with_run_id(run_id: String) Some;
     with_headers(headers: Vec<(String, Payload)>);
+    with_step_id(step_id: String) Some;
 });
 
 impl CompleteWorkflowCommand {

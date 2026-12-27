@@ -258,6 +258,41 @@ fn a_replay_check_is_answered_as_a_message() {
     ));
 }
 
+/// An event the code sends carries the send's step id to the engine, which
+/// delivers it once however often the completion is repeated.
+#[test]
+fn a_sent_event_carries_its_step_id() {
+    use orcher_proto::kernel::v1::{command, Command, SendEvent};
+    use orcher_proto::orcher::v1::{command::Attributes, CompleteWorkflowExecutionRequest};
+
+    let sends = answer(vec![
+        call(0, true, "charge_0", "charge"),
+        Command {
+            seq: 1,
+            // This recording's run is under its SDK's step-id scheme, so the
+            // SDK names the step; under the kernel's it is `send-1`.
+            step_id: "send_1".into(),
+            what: Some(command::What::SendEvent(SendEvent {
+                workflow_id: "billing-7".into(),
+                name: "charged".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        },
+    ]);
+    let sent = encoded::recorded_answer(&charged(), &sends.encode_to_vec(), NAMESPACE).unwrap();
+    let Recorded::Completion(sent) = sent else {
+        panic!("not a completion: {sent:?}");
+    };
+    let sent = CompleteWorkflowExecutionRequest::decode(sent.as_slice()).unwrap();
+    let Some(Attributes::SendEvent(event)) = &sent.commands[0].attributes else {
+        panic!("not a send: {sent:?}");
+    };
+    assert_eq!(event.step_id, "send_1");
+    assert_eq!(event.workflow_id, "billing-7");
+    assert_eq!(event.event_name, "charged");
+}
+
 /// What the worker would send for an answer: its new calls as commands for
 /// the engine, satisfied ones sending nothing; a failure report for a
 /// workflow the code failed; and nothing for code that no longer replays.
