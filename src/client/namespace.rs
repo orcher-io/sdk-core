@@ -3,7 +3,7 @@
 use crate::client::connection::{ClientChannel, Connection};
 
 use crate::error::{Error, Result};
-use crate::types::Namespace;
+use crate::types::{Namespace, NamespaceSettings};
 use orcher_proto::orcher::v1::{
     namespace_service_client::NamespaceServiceClient, CreateNamespaceRequest,
     DeleteNamespaceRequest, DeprecateNamespaceRequest, GetNamespaceRequest, ListNamespacesRequest,
@@ -29,19 +29,44 @@ impl NamespaceClient {
         }
     }
 
-    /// Creates a namespace with the given retention period, in days.
+    /// Creates a namespace that keeps ended runs `retention_period_days`
+    /// days; 0 or less: the engine's own period.
     pub async fn create_namespace(
         &self,
         name: impl Into<String>,
         retention_period_days: i32,
     ) -> Result<Namespace> {
-        let mut client = self.client.clone();
-        let response = client
-            .create_namespace(CreateNamespaceRequest {
-                name: name.into(),
-                retention_period_days,
-                ..Default::default()
-            })
+        self.create(CreateNamespaceRequest {
+            name: name.into(),
+            retention_period_days,
+            retention_days: (retention_period_days > 0).then_some(retention_period_days),
+            ..Default::default()
+        })
+        .await
+    }
+
+    /// Creates a namespace with `settings`.
+    pub async fn create_namespace_with(
+        &self,
+        name: impl Into<String>,
+        settings: NamespaceSettings,
+    ) -> Result<Namespace> {
+        self.create(CreateNamespaceRequest {
+            name: name.into(),
+            description: settings.description.unwrap_or_default(),
+            owner_email: settings.owner_email.unwrap_or_default(),
+            retention_days: settings.retention_days,
+            ..Default::default()
+        })
+        .await
+    }
+
+    /// Sends a creation as it is.
+    pub(crate) async fn create(&self, request: CreateNamespaceRequest) -> Result<Namespace> {
+        let response = self
+            .client
+            .clone()
+            .create_namespace(request)
             .await
             .map_err(crate::wire::status::error)?;
 
@@ -53,7 +78,7 @@ impl NamespaceClient {
     }
 
     /// Creates a namespace with a description and owner as well as a
-    /// retention period.
+    /// retention period, in days; 0 or less: the engine's own period.
     pub async fn create_namespace_with_options(
         &self,
         name: impl Into<String>,
@@ -61,23 +86,15 @@ impl NamespaceClient {
         retention_period_days: i32,
         owner_email: impl Into<String>,
     ) -> Result<Namespace> {
-        let mut client = self.client.clone();
-        let response = client
-            .create_namespace(CreateNamespaceRequest {
-                name: name.into(),
-                description: description.into(),
-                retention_period_days,
-                owner_email: owner_email.into(),
-                ..Default::default()
-            })
-            .await
-            .map_err(crate::wire::status::error)?;
-
-        response
-            .into_inner()
-            .namespace
-            .map(crate::wire::client::namespace)
-            .ok_or_else(|| Error::internal("Empty response from CreateNamespace".to_string()))
+        self.create(CreateNamespaceRequest {
+            name: name.into(),
+            description: description.into(),
+            retention_period_days,
+            retention_days: (retention_period_days > 0).then_some(retention_period_days),
+            owner_email: owner_email.into(),
+            ..Default::default()
+        })
+        .await
     }
 
     /// Returns the namespace with the given name.
@@ -127,7 +144,9 @@ impl NamespaceClient {
         ))
     }
 
-    /// Updates a namespace's description, owner, and retention period.
+    /// Updates a namespace's description, owner, and retention period. An
+    /// empty description or owner, or a retention period of 0, leaves that
+    /// part as it is.
     pub async fn update_namespace(
         &self,
         name: impl Into<String>,
@@ -135,15 +154,40 @@ impl NamespaceClient {
         owner_email: impl Into<String>,
         retention_period_days: i32,
     ) -> Result<Namespace> {
-        let mut client = self.client.clone();
-        let response = client
-            .update_namespace(UpdateNamespaceRequest {
-                name: name.into(),
-                description: description.into(),
-                owner_email: owner_email.into(),
-                retention_period_days,
-                ..Default::default()
-            })
+        self.update(UpdateNamespaceRequest {
+            name: name.into(),
+            description: description.into(),
+            owner_email: owner_email.into(),
+            retention_period_days,
+            retention_days: (retention_period_days > 0).then_some(retention_period_days),
+            ..Default::default()
+        })
+        .await
+    }
+
+    /// Changes what `settings` sets on a namespace, leaving the rest as it
+    /// is. A retention period of 0 makes the namespace follow the engine's.
+    pub async fn update_namespace_with(
+        &self,
+        name: impl Into<String>,
+        settings: NamespaceSettings,
+    ) -> Result<Namespace> {
+        self.update(UpdateNamespaceRequest {
+            name: name.into(),
+            description: settings.description.unwrap_or_default(),
+            owner_email: settings.owner_email.unwrap_or_default(),
+            retention_days: settings.retention_days,
+            ..Default::default()
+        })
+        .await
+    }
+
+    /// Sends an update as it is.
+    pub(crate) async fn update(&self, request: UpdateNamespaceRequest) -> Result<Namespace> {
+        let response = self
+            .client
+            .clone()
+            .update_namespace(request)
             .await
             .map_err(crate::wire::status::error)?;
 

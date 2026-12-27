@@ -216,12 +216,7 @@ impl ProtocolClient {
             }
             Call::CreateNamespace(create) => self
                 .namespaces
-                .create_namespace_with_options(
-                    create.name,
-                    create.description,
-                    create.retention_period_days,
-                    create.owner_email,
-                )
+                .create(wire::create_namespace(create))
                 .await
                 .map(|namespace| Answer::Namespace(wire::namespace(namespace))),
             Call::GetNamespace(get) => self
@@ -242,12 +237,7 @@ impl ProtocolClient {
             }
             Call::UpdateNamespace(update) => self
                 .namespaces
-                .update_namespace(
-                    update.name,
-                    update.description,
-                    update.owner_email,
-                    update.retention_period_days,
-                )
+                .update(wire::update_namespace(update))
                 .await
                 .map(|namespace| Answer::Namespace(wire::namespace(namespace))),
             Call::DeprecateNamespace(deprecate) => self

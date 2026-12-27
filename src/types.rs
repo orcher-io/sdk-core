@@ -270,14 +270,62 @@ pub struct Namespace {
     pub description: String,
     /// Who owns it.
     pub owner_email: String,
-    /// How long a closed workflow's data is kept, in days.
+    /// The retention period last stored through the old field, in days.
+    /// It is not always the one that applies: read
+    /// [`Namespace::retention_days`].
     pub retention_period_days: i32,
+    /// How many days ended runs, their journals and ended tasks are kept in
+    /// this namespace. `None`: the engine's own retention period applies
+    /// (or an engine too old to say).
+    pub retention_days: Option<i32>,
     /// Any other data recorded with it.
     pub data: HashMap<String, String>,
     /// When it was created.
     pub created_at: Option<SystemTime>,
     /// When it last changed.
     pub updated_at: Option<SystemTime>,
+}
+
+/// What to set on a namespace when creating or updating it. A field left
+/// `None` is not sent: on creation it takes the engine's default, on an
+/// update it is left as it is.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct NamespaceSettings {
+    /// What the namespace is for.
+    pub description: Option<String>,
+    /// Who owns it.
+    pub owner_email: Option<String>,
+    /// How many days ended runs, their journals and ended tasks are kept.
+    /// More than 0 sets the namespace's own period. On an update, 0 makes it
+    /// follow the engine's period again.
+    pub retention_days: Option<i32>,
+}
+
+impl NamespaceSettings {
+    /// No settings: every field left out.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the description.
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Sets the owner's email.
+    pub fn with_owner_email(mut self, owner_email: impl Into<String>) -> Self {
+        self.owner_email = Some(owner_email.into());
+        self
+    }
+
+    /// Sets the retention period, in days; see
+    /// [`NamespaceSettings::retention_days`].
+    pub fn with_retention_days(mut self, days: i32) -> Self {
+        self.retention_days = Some(days);
+        self
+    }
 }
 
 /// Detailed description of a workflow execution.
