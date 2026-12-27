@@ -22,6 +22,11 @@ pub mod typed;
 
 #[derive(Default)]
 pub struct Script {
+    /// Runs CheckRuns answers are no longer open; `None`: CheckRuns is
+    /// unimplemented, as on engines before it.
+    pub closed_runs: Option<std::collections::HashSet<String>>,
+    /// Each CheckRuns question: its namespace and execution ids.
+    pub run_checks: Vec<(String, Vec<String>)>,
     /// Tasks to hand out, one per poll of the worker's own queue.
     pub tasks: VecDeque<PollTaskExecutionResponse>,
     /// Tasks to hand out, one per poll of a session queue.
@@ -225,6 +230,28 @@ impl WorkerService for Engine {
 
 #[tonic::async_trait]
 impl ExecutionService for Engine {
+    async fn check_runs(
+        &self,
+        request: Request<CheckRunsRequest>,
+    ) -> Result<Response<CheckRunsResponse>, Status> {
+        let request = request.into_inner();
+        let mut script = self.script();
+        script
+            .run_checks
+            .push((request.namespace.clone(), request.execution_ids.clone()));
+        let Some(closed) = &script.closed_runs else {
+            return Err(Status::unimplemented("an engine before CheckRuns"));
+        };
+        Ok(Response::new(CheckRunsResponse {
+            closed_execution_ids: request
+                .execution_ids
+                .into_iter()
+                .filter(|id| closed.contains(id))
+                .collect(),
+            ..Default::default()
+        }))
+    }
+
     async fn read_activation_journal(
         &self,
         request: tonic::Request<orcher_proto::orcher::v1::ReadActivationJournalRequest>,

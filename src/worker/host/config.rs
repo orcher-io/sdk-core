@@ -49,6 +49,10 @@ pub const RELEASE_MARGIN: Duration = Duration::from_secs(5);
 /// How many sessions a worker hosts at once, unless configured.
 pub const DEFAULT_MAX_SESSIONS: usize = 10;
 
+/// How often a session's worker asks whether the workflow that opened it
+/// has ended, unless configured.
+pub const DEFAULT_SESSION_CHECK_INTERVAL: Duration = Duration::from_secs(10);
+
 /// One budget of work capacity the worker's workflow, task and actor drivers
 /// share, so the worker as a whole holds no more than it can run.
 ///
@@ -148,6 +152,12 @@ pub struct HostConfig {
     /// taken waits for one to come free, up to its creation timeout; it is
     /// not passed on to another worker.
     pub max_sessions: usize,
+    /// How often the worker asks the engine whether the workflow that opened
+    /// each of its sessions is still running. A session whose workflow has
+    /// ended (completed, failed, cancelled, terminated or timed out) is
+    /// closed, whether or not the workflow completed it. An engine that
+    /// refuses the question leaves each session to its execution timeout.
+    pub session_check_interval: Duration,
     /// How long a stopping worker gives the language to finish the work it
     /// holds. Workflow activations still held after it are handed back to
     /// the engine; tasks and actor operations still running are left to
@@ -256,6 +266,7 @@ impl HostConfig {
             actor_pollers: POLLERS_PER_DRIVER,
             heartbeat_interval: WORKER_HEARTBEAT_INTERVAL,
             max_sessions: DEFAULT_MAX_SESSIONS,
+            session_check_interval: DEFAULT_SESSION_CHECK_INTERVAL,
             shutdown_grace: DEFAULT_SHUTDOWN_GRACE,
             sdk_name: String::new(),
             sdk_version: String::new(),
@@ -351,6 +362,13 @@ impl HostConfig {
     /// Hosts at most `max_sessions` sessions at once.
     pub fn with_max_sessions(mut self, max_sessions: usize) -> Self {
         self.max_sessions = max_sessions;
+        self
+    }
+
+    /// Asks this often whether the workflow that opened each session has
+    /// ended; see [`HostConfig::session_check_interval`].
+    pub fn with_session_check_interval(mut self, interval: Duration) -> Self {
+        self.session_check_interval = interval;
         self
     }
 
