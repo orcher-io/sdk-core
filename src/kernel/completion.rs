@@ -224,14 +224,16 @@ fn assign_step_ids(calls: &mut [KernelCommand], lineage: &str) -> Result<()> {
     refuse_shared_step_ids(calls)
 }
 
-/// Refuses calls of which two make steps with one id.
+/// Refuses new calls of which two make steps with one id.
 ///
 /// The engine keeps one step for each id, so the second would be dropped
 /// without a word: two sends with one id deliver one event. Under the kernel's
-/// scheme that is an SDK that gave two calls one sequence number.
+/// scheme that is an SDK that gave two calls one sequence number. Calls
+/// answered from history send nothing, and an SDK may give one no number (a
+/// child is known by its workflow id), so only new calls are compared.
 fn refuse_shared_step_ids(calls: &[KernelCommand]) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
-    for call in calls {
+    for call in calls.iter().filter(|call| !call.satisfied) {
         let Some(what) = call.what.as_ref() else {
             continue;
         };
@@ -1523,7 +1525,7 @@ mod tests {
 
         let error = under_the_kernel(RunActivationResult {
             calls_before_failure: Some(Commands {
-                commands: vec![call(3, true, "", send()), call(3, false, "", send())],
+                commands: vec![call(3, false, "", send()), call(3, false, "", send())],
                 ..Default::default()
             }),
             outcome: Some(run_activation_result::Outcome::WorkflowFailed(
@@ -1561,6 +1563,23 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(result.commands.len(), 5);
+
+        // Children answered from history may carry no number (a child is
+        // known by its workflow id) beside a new one: they send nothing, so
+        // they are not compared.
+        let child = |id: &str| {
+            command::What::StartChild(StartChild {
+                workflow_id: id.into(),
+                ..Default::default()
+            })
+        };
+        let result = under_the_kernel(answered(vec![
+            call(0, true, "", child("first")),
+            call(0, true, "", child("second")),
+            call(3, false, "", child("third")),
+        ]))
+        .unwrap();
+        assert_eq!(result.commands.len(), 1);
     }
 
     /// An SDK may send the kernel's id itself, but not another: history
