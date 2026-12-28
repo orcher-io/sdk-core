@@ -195,6 +195,41 @@
       }
     },
     {
+      "id": "events-reach-every-child",
+      "description": "A parent starts four child workflows that each wait for one `contract_event`, sends each child one event carrying the child's index in the same turn, and returns what every child received. Each send must reach its child: sends given one step id were taken by the engine for one send, so only the first child got its event and the parent waited for good. Guards that every event a workflow sends is a step of its own.",
+      "workflow": "parent_sends_every_child_an_event",
+      "input": {
+        "children": 4
+      },
+      "expect": {
+        "status": "completed",
+        "result": {
+          "received": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "id": "several-events-reach-one-child",
+      "description": "A parent starts a child that waits for the events `first`, `second` and `third` in that order. The parent sends `first` and `second` in one turn, sleeps for a second, and sends `third` in a later activation. The child must receive all three. Guards the same rule across activations, where no single answer shows two sends with one id: the step id of every send must differ from every earlier send of the run.",
+      "workflow": "parent_sends_one_child_three_events",
+      "input": {},
+      "expect": {
+        "status": "completed",
+        "result": {
+          "received": [
+            1,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
       "id": "durable-timer-roundtrip",
       "description": "A workflow sleeps on a durable timer, then completes. Guards the timer round trip: StartTimer command emission, the engine firing the timer, and the FireTimer correlation that resumes the workflow by the business timer id on replay (not a synthetic entry-id).",
       "workflow": "sleep_once",

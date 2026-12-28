@@ -74,7 +74,8 @@ const CLOSURE_STEP: i32 = 2;
 /// Returns [`Error::Protocol`] when the SDK reported it could not process the
 /// activation, or answered with something the kernel cannot carry (no
 /// outcome, a command of no kind, a command the engine does not take yet, a
-/// step id other than the kernel's for a run under the kernel's scheme).
+/// step id other than the kernel's for a run under the kernel's scheme, two
+/// steps that share an id).
 pub(crate) fn execution_result(
     run: &RunBinding,
     mut answer: RunActivationResult,
@@ -188,7 +189,7 @@ pub(crate) fn execution_result(
 /// history lineage is `lineage`: each step's from its kind and call sequence,
 /// and a child started without a workflow id one from the lineage.
 fn assign_step_ids(calls: &mut [KernelCommand], lineage: &str) -> Result<()> {
-    for call in calls {
+    for call in &mut *calls {
         let seq = call.seq;
         let Some(what) = call.what.as_mut() else {
             continue;
@@ -219,6 +220,31 @@ fn assign_step_ids(calls: &mut [KernelCommand], lineage: &str) -> Result<()> {
             )));
         }
         call.step_id = id;
+    }
+    refuse_shared_step_ids(calls)
+}
+
+/// Refuses calls of which two make steps with one id.
+///
+/// The engine keeps one step for each id, so the second would be dropped
+/// without a word: two sends with one id deliver one event. Under the kernel's
+/// scheme that is an SDK that gave two calls one sequence number.
+fn refuse_shared_step_ids(calls: &[KernelCommand]) -> Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for call in calls {
+        let Some(what) = call.what.as_ref() else {
+            continue;
+        };
+        if super::step_ids::step_id(what, call.seq).is_none() {
+            continue;
+        }
+        if !seen.insert(call.step_id.as_str()) {
+            return Err(Error::Protocol(format!(
+                "two calls in one answer make the step {:?}, so the engine would keep only the \
+                 first: every call that makes a step needs a sequence number of its own",
+                call.step_id
+            )));
+        }
     }
     Ok(())
 }
@@ -1476,6 +1502,65 @@ mod tests {
                 "send-6"
             ]
         );
+    }
+
+    /// Two sends given one sequence number would be one step to the engine,
+    /// which delivers the first and drops the second: the answer is refused.
+    /// A send and the value that records it may share a number, since their
+    /// kinds tell their ids apart, and so may commands that make no step.
+    #[test]
+    fn a_run_under_the_kernel_scheme_refuses_two_steps_with_one_id() {
+        let send = || command::What::SendEvent(orcher_proto::kernel::v1::SendEvent::default());
+        let error = under_the_kernel(answered(vec![
+            call(0, false, "", send()),
+            call(0, false, "", send()),
+        ]))
+        .unwrap_err();
+        assert!(
+            matches!(&error, Error::Protocol(reason) if reason.contains("\"send-0\"")),
+            "{error:?}"
+        );
+
+        let error = under_the_kernel(RunActivationResult {
+            calls_before_failure: Some(Commands {
+                commands: vec![call(3, true, "", send()), call(3, false, "", send())],
+                ..Default::default()
+            }),
+            outcome: Some(run_activation_result::Outcome::WorkflowFailed(
+                Failure::default(),
+            )),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert!(matches!(error, Error::Protocol(_)), "{error:?}");
+
+        let result = under_the_kernel(answered(vec![
+            call(4, false, "", send()),
+            call(
+                4,
+                false,
+                "",
+                command::What::RecordValue(RecordValue::default()),
+            ),
+            call(5, false, "", send()),
+            call(
+                0,
+                false,
+                "",
+                command::What::CompleteRun(CompleteRun::default()),
+            ),
+            call(
+                0,
+                false,
+                "",
+                command::What::CancelTimer(CancelTimer {
+                    step_id: "timer-1".into(),
+                    ..Default::default()
+                }),
+            ),
+        ]))
+        .unwrap();
+        assert_eq!(result.commands.len(), 5);
     }
 
     /// An SDK may send the kernel's id itself, but not another: history
