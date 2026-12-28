@@ -235,8 +235,9 @@ another) with the settings below, builds orcher-verify from the same sdk-core
 commit, and runs every scenario against the worker command, the engine
 restart included. The commit pinned is the version of the scenarios an SDK
 runs. On a failure it prints the engine's log. Inputs: `sdk`,
-`worker-command`, `engine-image`, `parallel` (default 4), `result-timeout`
-(default 60 seconds), `only`.
+`worker-command`, `engine-image`, `task-queue` (the queue of the worker that
+serves the whole suite; one the runner names if empty), `parallel` (default
+4), `result-timeout` (default 60 seconds), `only`.
 
 ### The worker command
 

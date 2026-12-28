@@ -22,6 +22,13 @@ inputs:
       means the newest engine release.
     required: false
     default: ""
+  task-queue:
+    description: >-
+      The task queue the worker under test serves, the one started for the
+      whole suite. The workers the crash and queued-task scenarios start get
+      queues of their own. Empty means a queue the runner names.
+    required: false
+    default: ""
   parallel:
     description: How many scenarios run at once.
     required: false
@@ -100,6 +107,7 @@ runs:
         PARALLEL: ${{ inputs.parallel }}
         RESULT_TIMEOUT: ${{ inputs.result-timeout }}
         ONLY: ${{ inputs.only }}
+        TASK_QUEUE: ${{ inputs.task-queue }}
       run: |
         set -euo pipefail
         args=(scenarios
@@ -111,6 +119,9 @@ runs:
           --result-timeout "$RESULT_TIMEOUT")
         if [ -n "$ONLY" ]; then
           args+=(--only "$ONLY")
+        fi
+        if [ -n "$TASK_QUEUE" ]; then
+          args+=(--task-queue "$TASK_QUEUE")
         fi
         "$RUNNER_TEMP/orcher-verify/bin/orcher-verify" "${args[@]}"
 
