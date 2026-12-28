@@ -69,12 +69,15 @@ runs:
     # orcher-verify from this same sdk-core commit: the scenarios are built
     # into it, so the action's ref names the scenarios that run. Cached by
     # the sources it is built from (hashFiles reads only the workspace).
+    # The checkout an action gets has what git tracks and no Cargo.lock
+    # (sdk-core does not track one), so the dependencies resolve when it is
+    # built.
     - id: sources
       shell: bash
       run: |
         set -euo pipefail
         cd "$GITHUB_ACTION_PATH/../../.."
-        hash="$(find Cargo.toml Cargo.lock build.rs src verify -type f 2>/dev/null \
+        hash="$(find Cargo.toml src verify -type f \
           | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-32)"
         echo "hash=$hash" >> "$GITHUB_OUTPUT"
     - id: cache
@@ -93,7 +96,7 @@ runs:
           export PATH="$HOME/.cargo/bin:$PATH"
         fi
         core="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
-        cargo build --locked --release -p orcher-verify \
+        cargo build --release -p orcher-verify \
           --manifest-path "$core/Cargo.toml" \
           --target-dir "$RUNNER_TEMP/orcher-verify/target"
         mkdir -p "$RUNNER_TEMP/orcher-verify/bin"
