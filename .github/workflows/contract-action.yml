@@ -39,7 +39,11 @@ jobs:
       - name: Build sdk-rust's contract worker
         run: |
           set -euo pipefail
-          git clone -q --depth 1 https://github.com/orcher-io/sdk-rust "$RUNNER_TEMP/sdk-rust"
+          # A fixed commit of sdk-rust's worker, so a change there can't turn
+          # this check red: move it on purpose.
+          git init -q "$RUNNER_TEMP/sdk-rust"
+          git -C "$RUNNER_TEMP/sdk-rust" fetch -q --depth 1 https://github.com/orcher-io/sdk-rust 3985d99039ba257c26242b376f041b8d8412251c
+          git -C "$RUNNER_TEMP/sdk-rust" checkout -q FETCH_HEAD
           cargo build -q --manifest-path "$RUNNER_TEMP/sdk-rust/Cargo.toml" \
             -p orcher-contract --bin orcher-contract
       - name: Check that nothing untracked is left for the action
@@ -48,6 +52,5 @@ jobs:
         with:
           sdk: rust
           worker-command: >-
-            exec "$RUNNER_TEMP/sdk-rust/target/debug/orcher-contract" --worker-only
-            --task-queue "$ORCHER_TASK_QUEUE"
+            exec "$RUNNER_TEMP/sdk-rust/target/debug/orcher-contract"
           only: echo,task-retried-after-its-worker-dies,task-timeout-on-last-attempt-reaches-workflow
