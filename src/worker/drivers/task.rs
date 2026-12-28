@@ -854,6 +854,9 @@ impl TaskDriver {
                     TaskReport::Complete { result, .. } => (result.len(), false),
                     TaskReport::Fail { .. } => (0, true),
                 };
+                // The details the task's code recorded last reach the engine
+                // before its result, rather than going with the heartbeat.
+                heartbeats.flush(&token).await;
                 completer
                     .send_task(report, Some((&eager_work, &handed_out)), &default_queue)
                     .await;

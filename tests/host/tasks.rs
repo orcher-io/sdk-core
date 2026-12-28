@@ -175,6 +175,51 @@ async fn a_cancellation_request_reaches_a_heartbeating_task() {
     host.shutdown().await;
 }
 
+/// The details a task's code recorded last reach the engine before its
+/// result, even when it returns before the next heartbeat was due: the
+/// engine keeps them as the task's last progress.
+#[tokio::test]
+async fn the_last_heartbeat_details_reach_the_engine_before_the_result() {
+    let engine = Engine::default();
+    engine.script().tasks.push_back(task("charge_0", "token-1"));
+    let host = task_worker(&engine).await;
+    let assignment = host.typed().next_task().await.unwrap();
+
+    let details = |data: &[u8]| Payload {
+        data: data.to_vec(),
+        metadata: Default::default(),
+        ..Default::default()
+    };
+    // The first goes out at once; the second, recorded straight after, is
+    // held for the heartbeat interval, which the task does not wait out.
+    host.typed()
+        .heartbeat(&assignment.token, Some(details(b"first")));
+    host.typed()
+        .heartbeat(&assignment.token, Some(details(b"last")));
+    host.typed()
+        .complete_task(TaskOutcome {
+            token: assignment.token.clone(),
+            result: value(b"1"),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    eventually("the completion", || !engine.script().completed.is_empty()).await;
+    let recorded: Vec<String> = engine
+        .script()
+        .heartbeats
+        .iter()
+        .map(|beat| String::from_utf8_lossy(&beat.details).into_owned())
+        .collect();
+    assert_eq!(
+        recorded.last().map(String::as_str),
+        Some("last"),
+        "the engine had {recorded:?} when the result came"
+    );
+    host.shutdown().await;
+}
+
 /// Once a task's outcome is reported, its cancellation wait ends with `false`
 /// and its heartbeats are no longer the host's to answer.
 #[tokio::test]

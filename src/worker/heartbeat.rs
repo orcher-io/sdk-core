@@ -73,6 +73,10 @@ const MAX_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// heartbeated after this, so the engine times it out and retries it.
 const RELEASE_GRACE: Duration = Duration::from_secs(2);
 
+/// The longest a task's result waits for its last heartbeat details to be
+/// sent ([`TaskHeartbeats::flush`]).
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Returns how often a task with the given heartbeat timeout is heartbeated.
 ///
 /// The interval is a third of the timeout, so that one lost or late heartbeat
@@ -120,6 +124,14 @@ struct Beat {
     heartbeat_timeout: Option<Duration>,
     /// Details the task's code recorded that have not been sent yet.
     pending: Mutex<Option<Vec<u8>>>,
+    /// Held while a heartbeat is being sent, so the details a task's code
+    /// recorded last are sent before its result: see
+    /// [`TaskHeartbeats::flush`].
+    sending: tokio::sync::Mutex<()>,
+    /// The details sent last, sent again with every heartbeat that has none
+    /// of its own: an engine records each heartbeat's details in place of
+    /// the last, and one carrying none would clear what the task reported.
+    sent: Mutex<Option<Vec<u8>>>,
     /// Woken when the task's code records a heartbeat.
     recorded: Notify,
     /// Cancelled when the engine asks the task to stop, or says the attempt
@@ -157,7 +169,8 @@ impl TaskHeartbeat {
     /// Never waits. The heartbeat goes out immediately if none has gone out for
     /// a heartbeat interval, and otherwise with the next one due, carrying
     /// the latest details: however often this is called, no more heartbeats
-    /// are sent than the timer sends on its own.
+    /// are sent than the timer sends on its own. Details not sent yet when
+    /// the task returns go to the engine before its result.
     pub fn record(&self, details: Option<Vec<u8>>) {
         let beat = &self.guard.beat;
         if beat.finished.is_cancelled() {
@@ -222,6 +235,8 @@ impl Beat {
             token: task.task_token.clone(),
             heartbeat_timeout: task.heartbeat_timeout,
             pending: Mutex::new(None),
+            sending: tokio::sync::Mutex::new(()),
+            sent: Mutex::new(None),
             recorded: Notify::new(),
             cancel: CancellationToken::new(),
             finished: CancellationToken::new(),
@@ -387,6 +402,45 @@ impl TaskHeartbeats {
         }
     }
 
+    /// Send the details the task's code recorded last, if they have not gone
+    /// out yet, before the result of the attempt with `token` is sent.
+    ///
+    /// Heartbeats are paced, so details recorded shortly before the task
+    /// returned would otherwise be dropped with the heartbeat, and the
+    /// engine would keep older ones, or none, as the task's last progress.
+    /// Waits for a heartbeat already on its way too, so the details reach
+    /// the engine before the result does. Gives up after
+    /// [`FLUSH_TIMEOUT`]: the result is not held back for long.
+    pub(crate) async fn flush(&self, token: &[u8]) {
+        let beat = self.inner.running.lock().get(token).and_then(Weak::upgrade);
+        let Some(beat) = beat else {
+            return;
+        };
+        let flushed = async {
+            let _sending = beat.sending.lock().await;
+            let Some(details) = beat.pending.lock().take() else {
+                return;
+            };
+            let period =
+                heartbeat_interval(beat.heartbeat_timeout).unwrap_or(MAX_HEARTBEAT_INTERVAL);
+            match send(&self.inner, &beat, Some(details.clone()), period).await {
+                Ok(_) => *beat.sent.lock() = Some(details),
+                Err(code) => {
+                    // Left for the next heartbeat, unless newer ones were
+                    // recorded meanwhile.
+                    beat.pending.lock().get_or_insert(details);
+                    tracing::debug!(
+                    task_id = %beat.task_id,
+                    workflow_id = %beat.workflow_id,
+                    code = ?code,
+                        "The task's last heartbeat details were not recorded"
+                    );
+                }
+            }
+        };
+        let _ = tokio::time::timeout(FLUSH_TIMEOUT, flushed).await;
+    }
+
     /// Stop heartbeating the attempt with `token`: its result has reached the
     /// engine, or been given up on.
     pub(crate) fn finish(&self, token: &[u8]) {
@@ -417,10 +471,6 @@ async fn beat_until_finished(registry: Arc<Registry>, beat: Arc<Beat>) {
     let timer = if registry.auto { interval } else { None };
 
     let mut last_sent: Option<Instant> = None;
-    // The details sent last, sent again with every heartbeat that has none of
-    // its own: an engine records each heartbeat's details in place of the
-    // last, and one carrying none would clear what the task reported.
-    let mut last_details: Option<Vec<u8>> = None;
     // The first timed heartbeat is one interval in: a task that finishes
     // sooner sends none.
     let mut next: Option<Instant> = timer.map(|t| Instant::now() + t);
@@ -475,18 +525,29 @@ async fn beat_until_finished(registry: Arc<Registry>, beat: Arc<Beat>) {
             _ = due => {}
         }
 
-        let details = beat.pending.lock().take().or_else(|| last_details.clone());
+        let sending = tokio::select! {
+            biased;
+            _ = beat.finished.cancelled() => break,
+            _ = registry.stopped.cancelled() => break,
+            sending = beat.sending.lock() => sending,
+        };
+        let details = beat
+            .pending
+            .lock()
+            .take()
+            .or_else(|| beat.sent.lock().clone());
         let sent = tokio::select! {
             biased;
             _ = beat.finished.cancelled() => break,
             _ = registry.stopped.cancelled() => break,
             sent = send(&registry, &beat, details.clone(), period) => sent,
         };
+        drop(sending);
         let now = Instant::now();
         last_sent = Some(now);
         match sent {
             Ok(cancel_requested) => {
-                last_details = details;
+                *beat.sent.lock() = details;
                 if cancel_requested && !beat.cancel.is_cancelled() {
                     tracing::info!(
                         task_id = %beat.task_id,
