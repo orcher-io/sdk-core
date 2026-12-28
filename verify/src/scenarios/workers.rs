@@ -15,7 +15,7 @@
 //!   tasks.
 //!
 //! The worker serves until it is stopped: `SIGTERM` to its whole process
-//! group, then `SIGKILL` to the group if it has not exited in
+//! group, then `SIGKILL` to the group if any of it is left after
 //! [`STOP_GRACE`]. Its exit status is not judged.
 
 use std::process::Stdio;
@@ -104,24 +104,49 @@ impl Worker {
     }
 
     /// Stops it, and waits until it has exited.
+    ///
+    /// The whole process group is stopped and waited for, not only the
+    /// shell: a shell that runs the command as its child (dash does) exits
+    /// on `SIGTERM` at once, while the worker it started is still stopping.
     pub async fn stop(mut self) {
-        if self.exited() {
-            return;
-        }
         if cfg!(not(unix)) {
             let _ = self.child.kill().await;
             return;
         }
         self.signal("TERM");
-        if tokio::time::timeout(STOP_GRACE, self.child.wait())
-            .await
-            .is_err()
-        {
-            self.signal("KILL");
-            let _ = self.child.kill().await;
+        let until = tokio::time::Instant::now() + STOP_GRACE;
+        while self.group_alive() {
+            if tokio::time::Instant::now() >= until {
+                self.signal("KILL");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        // Whatever of its group is left.
-        self.signal("KILL");
+        let _ = self.child.kill().await;
+        let _ = self.child.wait().await;
+    }
+
+    /// Whether any process of its group is left, the shell reaped first so
+    /// that it does not count.
+    #[cfg(unix)]
+    fn group_alive(&mut self) -> bool {
+        let _ = self.child.try_wait();
+        let Some(group) = self.group else {
+            return false;
+        };
+        std::process::Command::new("kill")
+            .arg("-0")
+            .arg("--")
+            .arg(format!("-{group}"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    #[cfg(not(unix))]
+    fn group_alive(&mut self) -> bool {
+        false
     }
 
     #[cfg(unix)]
@@ -139,4 +164,56 @@ impl Worker {
 
     #[cfg(not(unix))]
     fn signal(&self, _signal: &str) {}
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn options() -> Options {
+        Options {
+            server_url: "http://localhost:1".into(),
+            namespace: "contract".into(),
+            task_queue: "q".into(),
+            sdk: None,
+            api_key: None,
+            result_timeout: Duration::from_secs(1),
+            parallel: 1,
+            restart_command: None,
+            worker_command: None,
+        }
+    }
+
+    /// A worker the shell runs as its child, not in its place, still gets
+    /// to finish its graceful stop: the stop waits for the whole group, not
+    /// only for the shell, which exits on `SIGTERM` at once.
+    #[tokio::test]
+    async fn a_worker_under_the_shell_finishes_its_stop() {
+        let dir = std::env::temp_dir().join(format!("orcher-verify-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let done = dir.join("stopped");
+        let ready = dir.join("ready");
+        // The trap stands for a worker's shutdown work; the trailing `true`
+        // keeps the outer shell from running the inner one in its place.
+        let command = format!(
+            "sh -c 'trap \"sleep 0.5; touch {done}; exit 0\" TERM; touch {ready}; \
+             while :; do sleep 0.1; done'; true",
+            done = done.display(),
+            ready = ready.display(),
+        );
+        let worker = Worker::start(&command, &options(), "q", Role::Full).unwrap();
+        for _ in 0..100 {
+            if ready.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(ready.exists(), "the worker never started");
+        worker.stop().await;
+        assert!(
+            done.exists(),
+            "the worker was killed before its stop finished"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

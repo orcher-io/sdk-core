@@ -235,8 +235,9 @@ another) with the settings below, builds orcher-verify from the same sdk-core
 commit, and runs every scenario against the worker command, the engine
 restart included. The commit pinned is the version of the scenarios an SDK
 runs. On a failure it prints the engine's log. Inputs: `sdk`,
-`worker-command`, `engine-image`, `parallel` (default 4), `result-timeout`
-(default 60 seconds), `only`.
+`worker-command`, `engine-image`, `task-queue` (the queue of the worker that
+serves the whole suite; one the runner names if empty), `parallel` (default
+4), `result-timeout` (default 60 seconds), `only`.
 
 ### The worker command
 
@@ -255,7 +256,7 @@ working directory and environment, plus:
 | `ORCHER_CONTRACT_NO_TASKS=1` | Serve `cancel_queued_task` (other workflows and actors may be served too), run no tasks. |
 
 The worker serves until it is stopped: the command runs in a process group of
-its own, which gets `SIGTERM`, then `SIGKILL` if it has not exited in 10
+its own, which gets `SIGTERM`, then `SIGKILL` if any of it is left after 10
 seconds. Exit statuses are not judged: a doomed worker only has to end by
 itself, with any status, once its task has started.
 
