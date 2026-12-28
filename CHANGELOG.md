@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.29.2](https://github.com/orcher-io/sdk-core/compare/v0.29.1...v0.29.2) (2026-12-28)
+
+
+### Features
+
+* **verify:** run every contract scenario, workers included, from one CI action ([#293](https://github.com/orcher-io/sdk-core/issues/293)) ([f831904](https://github.com/orcher-io/sdk-core/commit/f8319042ecf6b31595f7691ac6a4fc1d5a4e6452))
+
+
+### Bug Fixes
+
+* **verify:** let a stopped worker finish its graceful stop ([#296](https://github.com/orcher-io/sdk-core/issues/296)) ([d91c7ae](https://github.com/orcher-io/sdk-core/commit/d91c7ae042a8e0896e75671a6581dc59e77809e0))
+* **worker:** send a task's last heartbeat details before its result ([#294](https://github.com/orcher-io/sdk-core/issues/294)) ([873ddc0](https://github.com/orcher-io/sdk-core/commit/873ddc05bb71f8ca63c48bde0fbd138c0ba210d9))
+
 ## [0.29.1](https://github.com/orcher-io/sdk-core/compare/v0.29.0...v0.29.1) (2026-12-27)
 
 
