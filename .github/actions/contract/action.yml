@@ -1,0 +1,128 @@
+name: Orcher contract scenarios
+description: >-
+  Runs every contract scenario in sdk-core's verify/scenarios.json against an
+  SDK's contract worker and an Orcher engine, judged by orcher-verify. Linux
+  runners with Docker only.
+
+inputs:
+  sdk:
+    description: >-
+      The SDK under test (rust, python, typescript, go, java): its known gaps
+      in scenarios.json apply.
+    required: true
+  worker-command:
+    description: >-
+      Starts the SDK's contract worker; run by sh -c in the calling job's
+      working directory and environment. See verify/README.md for what it
+      reads and how it is stopped.
+    required: true
+  engine-image:
+    description: >-
+      The engine image to run, such as ghcr.io/orcher-io/orcher:0.7.21. Empty
+      means the newest engine release.
+    required: false
+    default: ""
+  parallel:
+    description: How many scenarios run at once.
+    required: false
+    default: "4"
+  result-timeout:
+    description: Seconds a workflow has to end.
+    required: false
+    default: "60"
+  only:
+    description: Only these scenario ids, comma-separated. Empty runs them all.
+    required: false
+    default: ""
+
+outputs:
+  engine-image:
+    description: The engine image the scenarios ran against.
+    value: ${{ steps.engine.outputs.image }}
+
+runs:
+  using: composite
+  steps:
+    - id: engine
+      name: Start the engine
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.engine-image }}
+      run: |
+        set -euo pipefail
+        if [ -z "$IMAGE" ]; then
+          newest="$(git ls-remote --tags --refs https://github.com/orcher-io/orcher 'v*' \
+            | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          IMAGE="ghcr.io/orcher-io/orcher:$newest"
+        fi
+        echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+        echo "Engine: $IMAGE"
+        "$GITHUB_ACTION_PATH/engine.sh" start "$IMAGE"
+
+    # orcher-verify from this same sdk-core commit: the scenarios are built
+    # into it, so the action's ref names the scenarios that run. Cached by
+    # the sources it is built from (hashFiles reads only the workspace).
+    - id: sources
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH/../../.."
+        hash="$(find Cargo.toml Cargo.lock build.rs src verify -type f 2>/dev/null \
+          | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-32)"
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ runner.temp }}/orcher-verify/bin
+        key: orcher-verify-${{ runner.os }}-${{ runner.arch }}-${{ steps.sources.outputs.hash }}
+
+    - name: Build orcher-verify
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v cargo >/dev/null; then
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+          export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+        core="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
+        cargo build --locked --release -p orcher-verify \
+          --manifest-path "$core/Cargo.toml" \
+          --target-dir "$RUNNER_TEMP/orcher-verify/target"
+        mkdir -p "$RUNNER_TEMP/orcher-verify/bin"
+        cp "$RUNNER_TEMP/orcher-verify/target/release/orcher-verify" "$RUNNER_TEMP/orcher-verify/bin/"
+
+    - name: Run the scenarios
+      shell: bash
+      env:
+        SDK: ${{ inputs.sdk }}
+        WORKER_COMMAND: ${{ inputs.worker-command }}
+        PARALLEL: ${{ inputs.parallel }}
+        RESULT_TIMEOUT: ${{ inputs.result-timeout }}
+        ONLY: ${{ inputs.only }}
+      run: |
+        set -euo pipefail
+        args=(scenarios
+          --server-url http://localhost:50051
+          --sdk "$SDK"
+          --worker-command "$WORKER_COMMAND"
+          --restart-command "$GITHUB_ACTION_PATH/engine.sh restart"
+          --parallel "$PARALLEL"
+          --result-timeout "$RESULT_TIMEOUT")
+        if [ -n "$ONLY" ]; then
+          args+=(--only "$ONLY")
+        fi
+        "$RUNNER_TEMP/orcher-verify/bin/orcher-verify" "${args[@]}"
+
+    - name: The engine's log
+      if: failure()
+      shell: bash
+      run: |
+        echo "::group::Engine log"
+        "$GITHUB_ACTION_PATH/engine.sh" logs
+        echo "::endgroup::"
+
+    - name: Stop the engine
+      if: always()
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/engine.sh" stop'

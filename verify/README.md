@@ -212,16 +212,58 @@ them.
 Every SDK's worker serves the same-named catalog (sdk-rust's
 `contract/src/catalog.rs` is the reference), so one runner judges them all.
 
-`scenarios.json` here is the only copy of the contract: sdk-rust, sdk-py and
-sdk-ts run it through this runner, from their `contract/run.sh`, at the
-sdk-core commit their `contract/orcher-verify.rev` names. Each keeps only the
-scenarios this runner skips (`cancel_queued_task`, `worker_crash`), in
-`contract/harness-scenarios.json`, for its own harness to run. A new scenario
-goes here, its workflow into every SDK's catalog, and each SDK's
-`orcher-verify.rev` moves to the commit that has it. The file is built into
-the binary; `--scenarios <file>` reads another.
+`scenarios.json` here is the only copy of the contract. A new scenario goes
+here, its workflow into every SDK's catalog, and each SDK moves to the
+sdk-core commit that has it. The file is built into the binary;
+`--scenarios <file>` reads another.
 
-### Running them
+### In CI: the contract action
+
+Every SDK runs the scenarios with the composite action in
+[`.github/actions/contract`](https://github.com/orcher-io/sdk-core/tree/main/.github/actions/contract),
+after its own build steps, on a Linux runner with Docker:
+
+```yaml
+- uses: orcher-io/sdk-core/.github/actions/contract@<sdk-core commit>
+  with:
+    sdk: go
+    worker-command: ./bin/contract-worker
+```
+
+It starts Postgres and the newest engine release (`engine-image` pins
+another) with the settings below, builds orcher-verify from the same sdk-core
+commit, and runs every scenario against the worker command, the engine
+restart included. The commit pinned is the version of the scenarios an SDK
+runs. On a failure it prints the engine's log. Inputs: `sdk`,
+`worker-command`, `engine-image`, `parallel` (default 4), `result-timeout`
+(default 60 seconds), `only`.
+
+### The worker command
+
+With `--worker-command <cmd>` the runner starts the SDK's worker itself: the
+worker under test, and the workers the crash and queued-task scenarios need,
+each on a queue of its own. The command is run by `sh -c`, in the runner's
+working directory and environment, plus:
+
+| Variable | Meaning |
+| --- | --- |
+| `ORCHER_SERVER_URL` | The engine. |
+| `ORCHER_NAMESPACE` | The namespace (`contract` unless `--namespace`). |
+| `ORCHER_TASK_QUEUE` | The task queue to serve the contract catalog on. |
+| `ORCHER_API_KEY` | Set when the runner has one. |
+| `ORCHER_CONTRACT_DOOMED_WORKER=1` | The catalog's crash tasks exit the process, as a worker dying mid-task would. |
+| `ORCHER_CONTRACT_NO_TASKS=1` | Serve `cancel_queued_task` (other workflows and actors may be served too), run no tasks. |
+
+The worker serves until it is stopped: the command runs in a process group of
+its own, which gets `SIGTERM`, then `SIGKILL` if it has not exited in 10
+seconds. Exit statuses are not judged: a doomed worker only has to end by
+itself, with any status, once its task has started.
+
+Without `--worker-command`, the worker under test already serves
+`--task-queue`, and the three scenarios that start workers of their own
+(`cancel_queued_task`, `worker_crash`) are skipped.
+
+### Running them by hand
 
 1. Start an engine with durable task failures on, and with short heartbeat
    timeouts, so the liveness scenarios
@@ -235,15 +277,15 @@ the binary; `--scenarios <file>` reads another.
    ORCHER_TIMEOUT_WATCHER_GRACE_SECS=1
    ```
 
-2. Start your worker, serving the contract catalog, on a task queue of its
-   own in the `contract` namespace. sdk-rust's starts with
-   `cargo run -p orcher-contract -- --worker-only --task-queue <queue>`.
-3. Run the scenarios against the same engine and queue:
+2. Run the scenarios against it with your worker command:
 
    ```sh
    orcher-verify scenarios --server-url http://localhost:50051 \
-     --task-queue <queue> --sdk <your sdk>
+     --worker-command '<starts your worker>' --sdk <your sdk>
    ```
+
+   Or start your worker yourself, on a task queue of its own in the
+   `contract` namespace, and pass `--task-queue <queue>` instead.
 
 The runner creates the namespace if it is missing, runs each scenario
 through core's client (`orcher_sdk_core::Connection`), and prints a line per
@@ -256,12 +298,10 @@ FAIL  task-failure-carries-its-type  task_failure_type
         result mismatch
             expected: {"cancelled":false,"caught":true,"error_type":"CardDeclined"}
             actual:   {"cancelled":false,"caught":true,"error_type":"ExecutionError"}
-skip  task-retried-after-its-worker-dies  crash_mid_task
-        needs the SDK's own harness: it starts a worker process whose task kills it …
 ok    event-wakes-parked-workflow  wait_for_event_echo
         judged in part: the engine describes no wait on an event, …
 xfail …
-47 scenarios: 37 passed (1 judged in part), 6 failed, 0 expected failures, 4 skipped
+52 scenarios: 44 passed (4 judged in part), 6 failed, 1 expected failures, 1 skipped
 ```
 
 A scenario is `ok`, `FAIL`, `xfail` (failed as its known gap says),
@@ -270,6 +310,10 @@ client can see held; the line says what it could not see).
 
 Options:
 
+- `--worker-command <cmd>`: the SDK's worker, [above](#the-worker-command).
+- `--task-queue <queue>`: the queue a worker you started serves; with
+  `--worker-command`, the queue the runner's worker serves (one of its own
+  if not given).
 - `--namespace <ns>`: the namespace (default `contract`, not `default`: a
   child workflow started in the wrong namespace only shows as wrong in a
   namespace that is not `default`).
@@ -313,7 +357,8 @@ what it judges instead.
 | `cancel` | Once parked, the run is cancelled; it ends cancelled, or completes with a matching result. |
 | `engine_restart` | After the restart command, a new workflow completes on the untouched worker. Skipped without a restart command. |
 | `non_determinism_held` | In part, below. |
-| `cancel_queued_task`, `worker_crash` | Skipped, below. |
+| `worker_crash` | On a queue of its own, served by a worker started doomed: once that process has ended by itself, a second worker is started, and the workflow must complete there with the result. Skipped without `--worker-command`. |
+| `cancel_queued_task` | On a queue of its own, served by a worker that runs no tasks: once the engine lists the queued task, the run is cancelled, and only then is a worker that runs tasks started. The run must end cancelled, and `expect.observed` is read from the engine's record of the run's tasks: no worker ever claimed the queued task, the cleanup completed, and the cleanup's heartbeat details carry how the workflow's wait ended. Skipped without `--worker-command`. |
 
 "Parked" is read from the engine: the run is open and its description shows
 a pending timer or event. The engine describes a workflow parked on an event
@@ -322,7 +367,7 @@ waits 3 seconds instead and reports the scenario as judged in part: the
 result and its activation bound are judged, but that the event woke a parked
 run, rather than reaching its first activation, is not seen.
 
-Scenarios a client cannot judge whole:
+A scenario a client cannot judge whole:
 
 - `child-id-changed-on-replay-is-held` (`non_determinism_held`) is judged in
   part. Its `expect.observed`, that the worker replayed the run and how many
@@ -332,21 +377,7 @@ Scenarios a client cannot judge whole:
   `<key>-child-1` has completed (the parent is resumed with it: the replay
   under test) and `hold_ms` has passed, the run must still be running and
   `<key>-child-2` must not exist. That the replay happened is not observed.
-- `cancel-stops-a-queued-task` (`cancel_queued_task`) is skipped. It serves a
-  fresh queue with a worker that runs workflows and no tasks, starts one that
-  runs tasks only after the cancellation, and asserts what that worker saw in
-  its own process: only the SDK's harness can.
-- `task-retried-after-its-worker-dies` and
-  `task-timeout-on-last-attempt-reaches-workflow` (`worker_crash`) are
-  skipped. They start a worker process whose task kills it, then another, on
-  a queue of their own: only the SDK's harness can.
 
 sdk-rust's runner also checks, after the scenarios, the wire metrics its
 in-process worker recorded. That is not a scenario, and is not run here.
 
-### Where this is going
-
-Each SDK's contract suite carries a runner of its own today, driving the
-same file. They are meant to become thin wrappers over this one: start the
-SDK's worker, run `orcher-verify scenarios` against it, and keep in the SDK
-only the scenarios that need its own harness.

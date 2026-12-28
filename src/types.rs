@@ -400,6 +400,9 @@ pub struct TaskExecutionInfo {
     pub started_at: Option<SystemTime>,
     /// When it ended
     pub completed_at: Option<SystemTime>,
+    /// The identity of the worker that claimed it; empty if no worker ever
+    /// did (cancelled before it started, say), whatever `started_at` says
+    pub worker_identity: String,
     /// The error type it failed with, if it failed
     pub error_type: String,
     /// The error message it failed with, if it failed

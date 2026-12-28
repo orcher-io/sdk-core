@@ -10,15 +10,17 @@
 //! starts their worker on a task queue; [`run`] starts each scenario's
 //! workflow there through core's client and judges what comes back.
 //!
-//! A few scenarios assert what only the worker's own process can see, or
-//! start and kill workers of their own. Those are judged in part, or skipped
-//! with the reason, never passed: see [`Scenario::harness_only`] and
-//! `verify/README.md`.
+//! A few scenarios start and kill workers of their own: given the SDK's
+//! worker command ([`workers`]), the runner starts them; without it they are
+//! skipped with the reason, never passed ([`Scenario::needs_workers`]). One
+//! asserts what only the worker's own process can see, and is judged in
+//! part: see `verify/README.md`.
 //!
 //! - this module: the catalog, how a result is matched, and the report.
 //! - [`drive`]: running the scenarios against an engine.
 
 pub mod drive;
+pub mod workers;
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Write};
@@ -268,18 +270,18 @@ impl Scenario {
         self.known_gap.as_deref().filter(|_| applies)
     }
 
-    /// Why a client cannot judge this scenario at all, when it cannot: it
-    /// needs the SDK's own harness, which starts workers of its own and sees
-    /// inside them.
-    pub fn harness_only(&self) -> Option<&'static str> {
+    /// Why this scenario cannot be judged without starting workers of its
+    /// own, when it cannot: it is skipped unless the runner is given the
+    /// SDK's worker command ([`workers`]).
+    pub fn needs_workers(&self) -> Option<&'static str> {
         match Kind::named(self.kind.as_deref())? {
             Kind::CancelQueuedTask => Some(
-                "needs the SDK's own harness: it serves a fresh task queue with a worker that runs \
-                 workflows and no tasks, starts one that runs tasks only after the cancellation, \
-                 and asserts what that worker observed in its own process",
+                "needs --worker-command: it serves a fresh task queue with a worker that runs \
+                 workflows and no tasks, and starts one that runs tasks only after the \
+                 cancellation",
             ),
             Kind::WorkerCrash => Some(
-                "needs the SDK's own harness: it starts a worker process whose task kills it \
+                "needs --worker-command: it starts a worker process whose task kills it \
                  (ORCHER_CONTRACT_DOOMED_WORKER) and then another, on a queue of their own",
             ),
             _ => None,
@@ -645,7 +647,7 @@ mod tests {
         let harness: Vec<_> = catalog
             .scenarios
             .iter()
-            .filter(|s| s.harness_only().is_some())
+            .filter(|s| s.needs_workers().is_some())
             .map(|s| s.kind.as_deref().unwrap_or(""))
             .collect();
         assert!(harness
