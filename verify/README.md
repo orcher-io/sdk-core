@@ -255,7 +255,7 @@ working directory and environment, plus:
 | `ORCHER_CONTRACT_NO_TASKS=1` | Serve `cancel_queued_task` (other workflows and actors may be served too), run no tasks. |
 
 The worker serves until it is stopped: the command runs in a process group of
-its own, which gets `SIGTERM`, then `SIGKILL` if it has not exited in 10
+its own, which gets `SIGTERM`, then `SIGKILL` if any of it is left after 10
 seconds. Exit statuses are not judged: a doomed worker only has to end by
 itself, with any status, once its task has started.
 
