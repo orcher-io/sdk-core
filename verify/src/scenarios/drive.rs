@@ -22,6 +22,7 @@ use orcher_sdk_core::{
 };
 use serde_json::Value;
 
+use super::workers::{Role, Worker};
 use super::{
     json_matches, result_matches, within_bounds, Kind, Outcome, Scenario, Summary, Verdict,
 };
@@ -45,6 +46,12 @@ pub struct Options {
     pub parallel: usize,
     /// The command that restarts the engine, for `kind: "engine_restart"`.
     pub restart_command: Option<String>,
+    /// The command that starts the SDK's contract worker
+    /// ([`workers`](super::workers)).
+    /// With it, the runner serves `task_queue` with a worker of its own and
+    /// runs the scenarios that start workers; without it, the worker under
+    /// test already serves `task_queue` and those scenarios are skipped.
+    pub worker_command: Option<String>,
 }
 
 /// Runs `scenarios` against the engine `options` names, writing a line per
@@ -83,6 +90,17 @@ pub async fn run(
         options,
     };
 
+    // The worker under test, when the runner starts it.
+    let worker = match &options.worker_command {
+        Some(command) => Some(Worker::start(
+            command,
+            options,
+            &options.task_queue,
+            Role::Full,
+        )?),
+        None => None,
+    };
+
     let parallel = options.parallel.max(1);
     let restarts = |s: &&&Scenario| Kind::named(s.kind.as_deref()) == Some(Kind::EngineRestart);
     let (first, last): (Vec<&&Scenario>, Vec<&&Scenario>) = if parallel > 1 {
@@ -105,6 +123,9 @@ pub async fn run(
                 .map_err(|e| e.to_string())?;
             out.flush().map_err(|e| e.to_string())?;
         }
+    }
+    if let Some(worker) = worker {
+        worker.stop().await;
     }
     summary
         .finish(scenarios.len(), out)
@@ -202,6 +223,19 @@ async fn check_heartbeat_details(
     Ok(())
 }
 
+/// How long a doomed worker's task has to take it down.
+const CRASH_WAIT: Duration = Duration::from_secs(30);
+
+/// How much longer than the result timeout a crashed task's workflow is
+/// given to complete: the engine must first time the dead attempt out.
+const RECOVERY_ALLOWANCE: Duration = Duration::from_secs(120);
+
+/// The task `cancel_queued_task` parks on, which no worker can start yet.
+const QUEUED_TASK: &str = "cancel_queued";
+
+/// The task its cancellation handler runs.
+const CLEANUP_TASK: &str = "cancel_queued_cleanup";
+
 /// What showed a held scenario's run had got to the replay to be held.
 enum Replayed {
     /// Its first child completed.
@@ -246,8 +280,10 @@ impl Engine<'_> {
     }
 
     async fn check(&self, scenario: &Scenario) -> Check {
-        if let Some(why) = scenario.harness_only() {
-            return Ok(Outcome::Skipped(why.to_string()));
+        if let Some(why) = scenario.needs_workers() {
+            if self.options.worker_command.is_none() {
+                return Ok(Outcome::Skipped(why.to_string()));
+            }
         }
         let kind = Kind::named(scenario.kind.as_deref()).ok_or_else(|| {
             format!(
@@ -266,9 +302,8 @@ impl Engine<'_> {
             Kind::NonDeterminismHeld => self.held(scenario).await,
             Kind::EngineRestart => self.engine_restart(scenario).await,
             Kind::LongActivation => self.long_activation(scenario).await,
-            Kind::CancelQueuedTask | Kind::WorkerCrash => {
-                unreachable!("harness_only covers it")
-            }
+            Kind::CancelQueuedTask => self.cancel_queued_task(scenario).await,
+            Kind::WorkerCrash => self.worker_crash(scenario).await,
         }
     }
 
@@ -285,13 +320,28 @@ impl Engine<'_> {
         workflow_id: &str,
         policy: Option<WorkflowIdReusePolicy>,
     ) -> Result<WorkflowHandle, Error> {
-        let bytes = serde_json::to_vec(input).expect("JSON encodes");
-        let mut opts = StartWorkflowOpts::new(
-            workflow_id,
+        self.start_on(
+            &self.options.task_queue,
             workflow,
-            self.options.task_queue.clone(),
-            bytes,
-        );
+            input,
+            workflow_id,
+            policy,
+        )
+        .await
+    }
+
+    /// Starts `workflow` as `workflow_id` on `task_queue`, its input as
+    /// plain JSON.
+    async fn start_on(
+        &self,
+        task_queue: &str,
+        workflow: &str,
+        input: &Value,
+        workflow_id: &str,
+        policy: Option<WorkflowIdReusePolicy>,
+    ) -> Result<WorkflowHandle, Error> {
+        let bytes = serde_json::to_vec(input).expect("JSON encodes");
+        let mut opts = StartWorkflowOpts::new(workflow_id, workflow, task_queue.to_string(), bytes);
         if let Some(policy) = policy {
             opts = opts.with_id_reuse_policy(policy);
         }
@@ -1014,15 +1064,28 @@ impl Engine<'_> {
         // Recovery is the assertion: nothing here touches the worker.
         tokio::time::sleep(Duration::from_secs(5)).await;
 
-        let handle = self
-            .start(
-                workflow,
-                &scenario.input,
-                &fresh_key("verify-restart"),
-                None,
-            )
-            .await
-            .map_err(|e| format!("starting workflow {workflow} after the restart: {e}"))?;
+        // The runner's own connection may still be the one the restart cut:
+        // its first call then fails, and the next reconnects.
+        // The worker's recovery is under test, not the runner's.
+        let workflow_id = fresh_key("verify-restart");
+        let mut attempts = 0;
+        let handle = loop {
+            attempts += 1;
+            match self
+                .start(workflow, &scenario.input, &workflow_id, None)
+                .await
+            {
+                Ok(handle) => break handle,
+                Err(e) if attempts < 5 && e.is_retryable() => {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "starting workflow {workflow} after the restart: {e}"
+                    ))
+                }
+            }
+        };
         let result = self.result(&handle).await.map_err(|e| {
             format!("the worker never picked the workflow up after the engine restart: {e}")
         })?;
@@ -1031,5 +1094,206 @@ impl Engine<'_> {
         } else {
             Err(mismatch("result mismatch", &expect.result, &result))
         }
+    }
+
+    /// The worker command, which a scenario that starts workers needs.
+    fn worker_command(&self) -> Result<&str, String> {
+        self.options
+            .worker_command
+            .as_deref()
+            .ok_or_else(|| "needs --worker-command".to_string())
+    }
+
+    /// A task that kills its worker process is retried on another.
+    ///
+    /// The workflow runs on a queue of its own, served by a worker started
+    /// doomed: its crash task exits the process. Once that process has
+    /// ended by itself, whatever its exit status, a second worker is started
+    /// on the queue and the workflow must complete there with the result.
+    /// Only the engine's heartbeat timeout recovers the attempt that died,
+    /// so the wait allows for an engine at its defaults: a minute's timeout
+    /// and a thirty-second sweep.
+    async fn worker_crash(&self, scenario: &Scenario) -> Check {
+        let command = self.worker_command()?;
+        let workflow = scenario
+            .workflow
+            .as_deref()
+            .ok_or("worker_crash scenario missing `workflow`")?;
+        let expect = scenario
+            .expect
+            .as_ref()
+            .ok_or("worker_crash scenario missing `expect`")?;
+        let task_queue = fresh_key("verify-crash");
+
+        let mut doomed = Worker::start(command, self.options, &task_queue, Role::Doomed)?;
+        let handle = match self
+            .start_on(
+                &task_queue,
+                workflow,
+                &scenario.input,
+                &fresh_key("verify"),
+                None,
+            )
+            .await
+        {
+            Ok(handle) => handle,
+            Err(e) => {
+                doomed.stop().await;
+                return Err(format!("starting workflow {workflow}: {e}"));
+            }
+        };
+
+        let started = Instant::now();
+        while !doomed.exited() {
+            if started.elapsed() > CRASH_WAIT {
+                doomed.stop().await;
+                let _ = handle.cancel().await;
+                return Err(format!(
+                    "the task never took its worker down: the doomed worker was still running \
+                     after {}s",
+                    CRASH_WAIT.as_secs()
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+
+        let survivor = Worker::start(command, self.options, &task_queue, Role::Full)?;
+        let outcome = handle
+            .result_with_timeout::<Value>(self.deadline() + RECOVERY_ALLOWANCE)
+            .await;
+        survivor.stop().await;
+
+        let result = outcome
+            .map_err(|e| format!("the task was never retried after its worker died: {e}"))?;
+        if json_matches(&expect.result, &result) {
+            Ok(Outcome::Passed)
+        } else {
+            Err(mismatch("result mismatch", &expect.result, &result))
+        }
+    }
+
+    /// A workflow parked on a task no worker can start yet is cancelled:
+    /// the queued task must never start, and the cleanup its cancellation
+    /// handler schedules afterwards must run.
+    ///
+    /// The workflow runs on a queue of its own, served by a worker that runs
+    /// no tasks, so the task it schedules waits. Once the engine lists that
+    /// task, the run is cancelled, and only then is a worker that runs tasks
+    /// started on the queue. What `expect.observed` asserts is read from the
+    /// engine's record of the run's tasks: `queued_task_ran`, whether a
+    /// worker ever claimed the queued task (`cancel_queued`); `cleanup_ran`, whether the
+    /// cleanup (`cancel_queued_cleanup`) completed; and `queued_task_wait`,
+    /// how the workflow's wait on the queued task ended, which the workflow
+    /// hands its cleanup and the cleanup reports as the details of its
+    /// heartbeat.
+    async fn cancel_queued_task(&self, scenario: &Scenario) -> Check {
+        let command = self.worker_command()?;
+        let workflow = scenario
+            .workflow
+            .as_deref()
+            .ok_or("cancel_queued_task scenario missing `workflow`")?;
+        let expect = scenario
+            .expect
+            .as_ref()
+            .ok_or("cancel_queued_task scenario missing `expect`")?;
+        let task_queue = fresh_key("verify-queued");
+        let key = fresh_key("verify");
+
+        let mut workers = vec![Worker::start(
+            command,
+            self.options,
+            &task_queue,
+            Role::NoTasks,
+        )?];
+        let outcome = async {
+            let handle = self
+                .start_on(
+                    &task_queue,
+                    workflow,
+                    &keyed(&scenario.input, &key),
+                    &key,
+                    None,
+                )
+                .await
+                .map_err(|e| format!("starting workflow {workflow}: {e}"))?;
+
+            // Parked: the engine lists the queued task, which no worker can
+            // start.
+            let started = Instant::now();
+            loop {
+                let tasks = handle.task_executions().await.unwrap_or_default();
+                if tasks.iter().any(|t| t.task_type == QUEUED_TASK) {
+                    break;
+                }
+                if started.elapsed() > self.deadline() {
+                    let _ = handle.cancel().await;
+                    return Err(format!("the workflow never scheduled {QUEUED_TASK}"));
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            // The request comes after the activation that scheduled the task
+            // is recorded, as it does for a task queued for real.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            handle
+                .cancel()
+                .await
+                .map_err(|e| format!("cancelling the workflow: {e}"))?;
+            workers.push(Worker::start(
+                command,
+                self.options,
+                &task_queue,
+                Role::Full,
+            )?);
+
+            let until = Instant::now() + self.deadline();
+            loop {
+                match handle.status().await {
+                    Ok(WorkflowStatus::Cancelled) => break,
+                    Ok(WorkflowStatus::Running) | Err(_) if Instant::now() < until => {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
+                    Ok(other) => {
+                        return Err(format!("expected the workflow cancelled, it is {other:?}"))
+                    }
+                    Err(e) => return Err(format!("reading the run's status: {e}")),
+                }
+            }
+            // A queued task the cancellation missed would be claimed by now.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+
+            let tasks = handle
+                .task_executions()
+                .await
+                .map_err(|e| format!("reading the run's task executions: {e}"))?;
+            // Claimed by a worker: the engine also stamps a task it
+            // cancels before it started as started.
+            let queued_task_ran = tasks
+                .iter()
+                .any(|t| t.task_type == QUEUED_TASK && !t.worker_identity.is_empty());
+            let cleanup = tasks
+                .iter()
+                .filter(|t| t.task_type == CLEANUP_TASK && t.status == "completed")
+                .max_by_key(|t| t.attempt);
+            let queued_task_wait = cleanup
+                .and_then(|t| t.heartbeat_details.as_deref())
+                .and_then(|details| serde_json::from_str::<Value>(details).ok())
+                .and_then(|details| details.get("queued_task_wait").cloned())
+                .unwrap_or(Value::Null);
+            let observed = serde_json::json!({
+                "queued_task_ran": queued_task_ran,
+                "queued_task_wait": queued_task_wait,
+                "cleanup_ran": cleanup.is_some(),
+            });
+            if json_matches(&expect.observed, &observed) {
+                Ok(Outcome::Passed)
+            } else {
+                Err(mismatch("observed mismatch", &expect.observed, &observed))
+            }
+        }
+        .await;
+        for worker in workers {
+            worker.stop().await;
+        }
+        outcome
     }
 }

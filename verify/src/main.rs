@@ -27,11 +27,14 @@ Usage:
       (drop-command, change-task-type, forget-history) answer wrong on
       purpose.
 
+  orcher-verify scenarios --server-url <url> --worker-command <cmd> [options]
   orcher-verify scenarios --server-url <url> --task-queue <queue> [options]
       Runs the contract scenarios against an engine, through core's client,
-      on a task queue your worker (serving the contract catalog) already
-      serves, and judges each by what a client observes. Exits 1 if any
-      scenario fails unexpectedly.
+      and judges each by what a client observes. With --worker-command the
+      runner starts your worker (serving the contract catalog) itself, and
+      the workers the crash and queued-task scenarios need; with only
+      --task-queue your worker already serves that queue, and those
+      scenarios are skipped. Exits 1 if any scenario fails unexpectedly.
 
   orcher-verify corpus-add --from <dir> --sdk <sdk> --sdk-version <v>
                            --engine-version <v> [--corpus <dir>]
@@ -67,6 +70,12 @@ Options for scenarios:
                             skipped without one.
   --scenarios <file>        Read the catalog from this file instead of the
                             one built in.
+  --worker-command <cmd>    Starts your contract worker, run by sh -c. It
+                            serves ORCHER_TASK_QUEUE on ORCHER_SERVER_URL in
+                            ORCHER_NAMESPACE until SIGTERM; with
+                            ORCHER_CONTRACT_DOOMED_WORKER=1 its crash tasks
+                            exit the process, with ORCHER_CONTRACT_NO_TASKS=1
+                            it runs no tasks. See verify/README.md.
 ";
 
 fn main() -> ExitCode {
@@ -208,6 +217,7 @@ fn scenarios(mut rest: &[String]) -> Result<ExitCode, String> {
     let mut restart_command = std::env::var("ORCHER_CONTRACT_RESTART_CMD")
         .ok()
         .filter(|c| !c.is_empty());
+    let mut worker_command: Option<String> = None;
     let mut source = scenarios::Source::Embedded;
     while let Some((flag, after)) = rest.split_first() {
         let (value, after) = after
@@ -215,6 +225,9 @@ fn scenarios(mut rest: &[String]) -> Result<ExitCode, String> {
             .ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--server-url" => server_url = Some(value.clone()),
+            "--worker-command" if !value.trim().is_empty() => {
+                worker_command = Some(value.clone());
+            }
             "--task-queue" => task_queue = Some(value.clone()),
             "--namespace" => namespace = value.clone(),
             "--sdk" => sdk = Some(value.clone()),
@@ -247,13 +260,21 @@ fn scenarios(mut rest: &[String]) -> Result<ExitCode, String> {
 
     let options = scenarios::Options {
         server_url: server_url.ok_or("scenarios needs --server-url <url>")?,
-        task_queue: task_queue.ok_or("scenarios needs --task-queue <queue>")?,
+        task_queue: match (task_queue, &worker_command) {
+            (Some(queue), _) => queue,
+            // The runner starts the worker, so any queue of its own will do.
+            (None, Some(_)) => format!("verify-{}", std::process::id()),
+            (None, None) => {
+                return Err("scenarios needs --task-queue <queue> or --worker-command <cmd>".into())
+            }
+        },
         namespace,
         sdk,
         api_key,
         result_timeout,
         parallel,
         restart_command,
+        worker_command,
     };
     let catalog = scenarios::load(&source)?;
     let chosen = scenarios::select(&catalog, &only)?;

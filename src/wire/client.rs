@@ -257,6 +257,7 @@ impl TaskExecutionInfo {
             scheduled_at: info.scheduled_at.map(time),
             started_at: info.started_at.map(time),
             completed_at: info.completed_at.map(time),
+            worker_identity: info.service_identity,
             error_type: info.error_type,
             error_message: info.error_message,
             heartbeat_details: Some(info.heartbeat_details).filter(|d| !d.is_empty()),
@@ -283,8 +284,10 @@ mod tests {
             status: "completed".into(),
             attempt: 2,
             heartbeat_details: r#"{"done":3}"#.into(),
+            service_identity: "worker-1".into(),
             ..Default::default()
         });
+        assert_eq!(reported.worker_identity, "worker-1");
         assert_eq!(reported.task_type, "report_progress");
         assert_eq!(reported.attempt, 2);
         assert_eq!(reported.heartbeat_details.as_deref(), Some(r#"{"done":3}"#));
