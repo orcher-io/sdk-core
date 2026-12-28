@@ -1,0 +1,53 @@
+name: contract-action
+
+# Runs the contract action (.github/actions/contract) the way an SDK does:
+# from a checkout that has only what git tracks, against sdk-rust's
+# contract worker. It runs the plain workflow scenario and the two that
+# start workers of their own, which the worker already serves on main.
+
+on:
+  pull_request:
+    paths:
+      - ".github/actions/contract/**"
+      - ".github/workflows/contract-action.yml"
+      - "verify/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/actions/contract/**"
+      - ".github/workflows/contract-action.yml"
+      - "verify/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-action-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Outside this checkout: under it, sdk-rust's packages would count as
+      # members of this repository's Cargo workspace.
+      - name: Build sdk-rust's contract worker
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 https://github.com/orcher-io/sdk-rust "$RUNNER_TEMP/sdk-rust"
+          cargo build -q --manifest-path "$RUNNER_TEMP/sdk-rust/Cargo.toml" \
+            -p orcher-contract --bin orcher-contract
+      - name: Check that nothing untracked is left for the action
+        run: test ! -e Cargo.lock
+      - uses: ./.github/actions/contract
+        with:
+          sdk: rust
+          worker-command: >-
+            exec "$RUNNER_TEMP/sdk-rust/target/debug/orcher-contract" --worker-only
+            --task-queue "$ORCHER_TASK_QUEUE"
+          only: echo,task-retried-after-its-worker-dies,task-timeout-on-last-attempt-reaches-workflow
