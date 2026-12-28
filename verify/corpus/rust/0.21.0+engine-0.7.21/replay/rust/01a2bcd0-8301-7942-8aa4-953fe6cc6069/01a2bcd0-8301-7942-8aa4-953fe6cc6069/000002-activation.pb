@@ -1,0 +1,4 @@
+
+$01a2bcd0-8301-7942-8aa4-953fe6cc6069$01a2bcd0-8301-7942-8aa4-953fe6cc6069parent_catches_child_failure"contract0:(ïÄÉÙ€Æ¬¬ R
+unknowndefault:|ïÄÉÙèÊ˜³F ²e,01a2bcd0-8301-7942-8aa4-953fe6cc6069-child-0$01a2bcd0-830f-71d1-ba31-3aaf2099fb11"failing_child:®ïÄÉÙ€ºñÀH Â–,01a2bcd0-8301-7942-8aa4-953fe6cc6069-child-0"$01a2bcd0-830f-71d1-ba31-3aaf2099fb11*>
+<Workflow error: Workflow panicked: intentional child failure@HZïÄÉÙØ¡ñ­bïÄÉÙÈ£¾Ãj{}r8act1.MDFhMmJjZDAtODMwMS03OTQyLThhYTQtOTUzZmU2Y2M2MDY5OjI€Š$01a2bcd0-8301-7942-8aa4-953fe6cc6069šverify-1798464111358935135-9¢¨
