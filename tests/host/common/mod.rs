@@ -68,6 +68,10 @@ pub struct Script {
     pub re_register: bool,
     /// The registration each actor heartbeat named.
     pub actor_heartbeats: Vec<String>,
+    /// Refuse this many actor heartbeats, as unavailable, before taking any.
+    pub refuse_actor_heartbeats: usize,
+    /// When each actor heartbeat arrived, refused ones included.
+    pub actor_heartbeats_at: Vec<std::time::Instant>,
     /// End actor registrations; otherwise the engine does not know the call.
     pub ends_actor_registrations: bool,
     /// The actor registrations ended.
@@ -803,6 +807,11 @@ impl ActorService for Engine {
             .actor_namespaces
             .push(("heartbeat", request.get_ref().namespace.clone()));
         let mut script = self.script();
+        script.actor_heartbeats_at.push(std::time::Instant::now());
+        if script.refuse_actor_heartbeats > 0 {
+            script.refuse_actor_heartbeats -= 1;
+            return Err(Status::unavailable("the engine is restarting"));
+        }
         script
             .actor_heartbeats
             .push(request.into_inner().registration_id);

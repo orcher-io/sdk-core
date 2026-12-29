@@ -383,6 +383,38 @@ async fn actor_pulls_end_after_shutdown() {
     assert!(pulled.is_none());
 }
 
+/// A heartbeat the actor service does not take is sent again about a second
+/// later, not a whole interval later: the engine takes a worker that misses
+/// its heartbeats after its connections closed for gone.
+#[tokio::test]
+async fn a_missed_actor_heartbeat_is_sent_again_soon() {
+    let engine = Engine::default();
+    engine.script().refuse_actor_heartbeats = 1;
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_heartbeat_interval(Duration::from_secs(4))
+            .with_namespace("shop"),
+        handlers(),
+    )
+    .await
+    .unwrap();
+
+    eventually("a heartbeat taken", || {
+        !engine.script().actor_heartbeats.is_empty()
+    })
+    .await;
+    let at = engine.script().actor_heartbeats_at.clone();
+    assert_eq!(at.len(), 2, "one refused, one taken");
+    let gap = at[1] - at[0];
+    assert!(
+        gap >= Duration::from_millis(900) && gap < Duration::from_secs(3),
+        "sent again after {gap:?}, not the interval"
+    );
+    host.shutdown().await;
+}
+
 /// When the actor service asks for the handlers again, the host registers
 /// them again. Waits out one heartbeat interval.
 #[tokio::test]
