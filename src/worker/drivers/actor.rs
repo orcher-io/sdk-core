@@ -338,7 +338,7 @@ impl ActorDriver {
             )
             .gated(config.pressure.clone()),
         );
-        tracing::info!(
+        tracing::debug!(
             poller_count = poller_count,
             namespace = %config.namespace,
             service_id = %config.service_id,

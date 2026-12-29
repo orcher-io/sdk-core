@@ -589,7 +589,7 @@ impl WorkflowExecutionPoller {
         task_sender: mpsc::Sender<WorkflowExecutionTask>,
     ) -> Result<Self> {
         let address = server_url.into();
-        tracing::info!(
+        tracing::debug!(
             server_url = %address,
             task_queue = %config.task_queue,
             namespace = %config.namespace,
@@ -611,7 +611,7 @@ impl WorkflowExecutionPoller {
         )
         .await?;
 
-        tracing::info!(
+        tracing::debug!(
             server_url = %address,
             "WorkflowPoller: Successfully connected to ORCHER server"
         );
@@ -803,7 +803,7 @@ impl WorkflowExecutionPoller {
     ///
     /// Returns an error if reconnecting after a cool-off fails.
     pub async fn poll_loop(&mut self) -> Result<()> {
-        tracing::info!(
+        tracing::debug!(
             task_queue = %self.config.task_queue,
             namespace = %self.config.namespace,
             "Starting workflow execution poller"
@@ -850,7 +850,7 @@ impl WorkflowExecutionPoller {
             // that back. What it brings is handed to the driver, which keeps
             // taking activations for its shutdown grace.
             if *self.shutdown.borrow() || self.task_sender.is_closed() {
-                tracing::info!("Workflow execution poller shutting down");
+                tracing::debug!("Workflow execution poller shutting down");
                 break;
             }
 
@@ -989,7 +989,7 @@ impl WorkflowExecutionPoller {
                     let mut tasks = tasks.into_iter();
                     let mut stopped = false;
                     while let Some((task, claim_term, takes_steps)) = tasks.next() {
-                        tracing::info!(
+                        tracing::debug!(
                             task_queue = %self.config.task_queue,
                             workflow_id = %task.client_workflow_id,
                             run_id = %task.execution.run_id,
@@ -1162,7 +1162,7 @@ impl WorkflowExecutionPoller {
             }
         }
 
-        tracing::info!("Workflow execution poller stopped");
+        tracing::debug!("Workflow execution poller stopped");
         Ok(())
     }
 
@@ -1339,7 +1339,7 @@ impl WorkflowExecutionPoller {
                     return Ok(tasks);
                 }
                 Err(e) if e.code() == tonic::Code::Unimplemented => {
-                    tracing::info!(
+                    tracing::debug!(
                         task_queue = %self.config.task_queue,
                         "The engine hands out one activation per poll; polling for one at a time"
                     );
@@ -1769,7 +1769,7 @@ impl TaskExecutionPoller {
         task_sender: mpsc::Sender<TaskExecutionTask>,
     ) -> Result<Self> {
         let address = server_url.into();
-        tracing::info!(
+        tracing::debug!(
             server_url = %address,
             task_queue = %config.task_queue,
             namespace = %config.namespace,
@@ -1791,7 +1791,7 @@ impl TaskExecutionPoller {
         )
         .await?;
 
-        tracing::info!(
+        tracing::debug!(
             server_url = %address,
             "TaskPoller: Successfully connected to ORCHER server"
         );
@@ -1872,7 +1872,7 @@ impl TaskExecutionPoller {
     /// retried after a pause and never end the loop, so this always returns
     /// `Ok`.
     pub async fn poll_loop(&mut self) -> Result<()> {
-        tracing::info!(
+        tracing::debug!(
             task_queue = %self.config.task_queue,
             namespace = %self.config.namespace,
             "Starting task execution poller"
@@ -1926,7 +1926,7 @@ impl TaskExecutionPoller {
             // taking tasks for its shutdown grace.
             tracing::trace!(iteration = iteration_count, "Checking shutdown flag");
             if *self.shutdown.borrow() || self.task_sender.is_closed() {
-                tracing::info!("Task execution poller shutting down");
+                tracing::debug!("Task execution poller shutting down");
                 break;
             }
 
@@ -2174,7 +2174,7 @@ impl TaskExecutionPoller {
             }
         }
 
-        tracing::info!("Task execution poller stopped");
+        tracing::debug!("Task execution poller stopped");
         Ok(())
     }
 
@@ -2314,7 +2314,7 @@ impl TaskExecutionPoller {
                     return Ok(tasks);
                 }
                 Err(e) if e.code() == tonic::Code::Unimplemented => {
-                    tracing::info!(
+                    tracing::debug!(
                         task_queue = %self.config.task_queue,
                         "The engine hands out one task per poll; polling for one at a time"
                     );
@@ -2658,7 +2658,7 @@ impl ActorOperationPoller {
         operation_sender: mpsc::Sender<ActorOperation>,
     ) -> Result<Self> {
         let address = server_url.into();
-        tracing::info!(
+        tracing::debug!(
             server_url = %address,
             service_id = %config.service_id,
             "ActorPoller: Connecting to ORCHER server..."
@@ -2679,7 +2679,7 @@ impl ActorOperationPoller {
         )
         .await?;
 
-        tracing::info!(
+        tracing::debug!(
             server_url = %address,
             "ActorPoller: Successfully connected to ORCHER server"
         );
@@ -2841,7 +2841,7 @@ impl ActorOperationPoller {
     }
 
     pub async fn poll_loop(&mut self) -> Result<()> {
-        tracing::info!(
+        tracing::debug!(
             service_id = %self.config.service_id,
             "Starting actor operation poller"
         );
@@ -2865,7 +2865,7 @@ impl ActorOperationPoller {
 
         loop {
             if *self.shutdown.borrow() {
-                tracing::info!("Actor operation poller shutting down");
+                tracing::debug!("Actor operation poller shutting down");
                 break;
             }
 
@@ -3083,7 +3083,7 @@ impl ActorOperationPoller {
             }
         }
 
-        tracing::info!("Actor operation poller stopped");
+        tracing::debug!("Actor operation poller stopped");
         Ok(())
     }
 

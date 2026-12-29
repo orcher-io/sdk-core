@@ -918,7 +918,7 @@ impl Replayer {
         journal: &[JournalEntry],
         from: usize,
     ) -> Result<ReplayResult> {
-        tracing::info!(
+        tracing::debug!(
             workflow_id = %execution.workflow_id,
             run_id = %execution.run_id,
             event_count = journal.len(),
@@ -991,7 +991,7 @@ impl Replayer {
             }
         }
 
-        tracing::info!(
+        tracing::debug!(
             workflow_id = %execution.workflow_id,
             events_replayed = journal.len(),
             violations = violations.len(),

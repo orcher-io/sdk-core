@@ -1242,11 +1242,10 @@ impl Completer {
             .await;
         match delivery {
             Delivery::Delivered(response) => {
-                tracing::info!(
-                    workflow_id = %workflow_id,
-                    run_id = %run_id,
-                    "Workflow execution completed"
-                );
+                // Every activation ends this way, not only the run's last:
+                // the run's end is the engine's to log. `workflow_id` here is
+                // the engine's id for the run, so the run id names it.
+                tracing::debug!(run_id = %run_id, "Workflow activation completed");
                 // Forward any eagerly-returned tasks to the task driver's work channel.
                 if let Some(ref eager) = self.eager_task_injector {
                     let tasks = response.eager_tasks;
@@ -1328,11 +1327,8 @@ impl Completer {
             .await;
         match delivery {
             Delivery::Delivered(_) => {
-                tracing::info!(
-                    workflow_id = %workflow_id,
-                    run_id = %run_id,
-                    "Workflow execution failure reported"
-                );
+                // The engine's id for the run, so the run id names it.
+                tracing::info!(run_id = %run_id, "Workflow activation failure reported");
                 Delivery::Delivered(())
             }
             Delivery::Declined(code) => Delivery::Declined(code),
