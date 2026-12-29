@@ -23,6 +23,12 @@ use orcher_proto::orcher::v1::{
 /// registration. Past it, the driver stops as it would without the notice.
 const DEREGISTER_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How soon a heartbeat that could not be sent is tried again, while the next
+/// regular one is further off. The engine takes a worker whose connections
+/// closed for gone once it misses its heartbeats, so a beat lost to a
+/// reconnect is made up at once rather than an interval later.
+const HEARTBEAT_RETRY: Duration = Duration::from_secs(1);
+
 use super::ShutdownHandle;
 
 /// Sets the registration a running [`ActorDriver`]'s heartbeats and polls
@@ -468,6 +474,10 @@ impl ActorDriver {
         // An interval's first tick completes immediately; consume it so the
         // first heartbeat goes out one interval after start.
         heartbeat_ticker.tick().await;
+        // When the next regular heartbeat is due, and when a missed one is
+        // tried again before it.
+        let mut next_beat = tokio::time::Instant::now() + self.config.heartbeat_interval;
+        let mut beat_retry: Option<tokio::time::Instant> = None;
 
         let slots = SlotBudget::for_reports(
             self.completion_retry.max_in_flight,
@@ -591,9 +601,20 @@ impl ActorDriver {
                 }
 
                 _ = heartbeat_ticker.tick(), if self.config.enable_heartbeat => {
+                    next_beat = tokio::time::Instant::now() + self.config.heartbeat_interval;
+                    beat_retry = None;
                     // On the session, the session keeps the registration.
-                    if !self.on_session() {
-                        self.send_heartbeat().await;
+                    if !self.on_session() && !self.send_heartbeat(false).await {
+                        beat_retry = retry_before(next_beat);
+                    }
+                }
+
+                _ = tokio::time::sleep_until(beat_retry.unwrap_or_else(tokio::time::Instant::now)),
+                    if beat_retry.is_some() =>
+                {
+                    beat_retry = None;
+                    if !self.on_session() && !self.send_heartbeat(true).await {
+                        beat_retry = retry_before(next_beat);
                     }
                 }
 
@@ -764,8 +785,10 @@ impl ActorDriver {
         }
     }
 
-    /// Send one heartbeat to the server, and pass on a re-registration request.
-    async fn send_heartbeat(&self) {
+    /// Send one heartbeat to the server, and pass on a re-registration
+    /// request. Whether the server took it; a `retry` that is not taken is
+    /// logged at debug level, since the first miss was already reported.
+    async fn send_heartbeat(&self, retry: bool) -> bool {
         let in_progress = self.operations_in_progress.load(Ordering::Relaxed);
         let completed = self.operations_completed.load(Ordering::Relaxed);
         let failed = self.operations_failed.load(Ordering::Relaxed);
@@ -787,17 +810,25 @@ impl ActorDriver {
             ..Default::default()
         };
 
-        // Heartbeats are periodic, so a failed one is not retried: the next
-        // tick sends another.
+        // A heartbeat that is not sent is tried again shortly, while the next
+        // tick is further off (see `HEARTBEAT_RETRY`).
         let (channel, generation) = match self.channel_manager.connection(Breaker::Respect).await {
             Ok(connected) => connected,
             Err(e) => {
-                tracing::warn!(
-                    service_id = %self.config.service_id,
-                    error = ?e,
-                    "Skipping heartbeat — channel not ready"
-                );
-                return;
+                if retry {
+                    tracing::debug!(
+                        service_id = %self.config.service_id,
+                        error = ?e,
+                        "Heartbeat not sent again: channel not ready"
+                    );
+                } else {
+                    tracing::warn!(
+                        service_id = %self.config.service_id,
+                        error = ?e,
+                        "Heartbeat not sent: channel not ready; trying again shortly"
+                    );
+                }
+                return false;
             }
         };
 
@@ -820,22 +851,40 @@ impl ActorDriver {
                 }
                 tracing::debug!(
                     service_id = %self.config.service_id,
+                    retry,
                     "Heartbeat sent"
                 );
+                true
             }
             Err(e) => {
-                tracing::error!(
-                    service_id = %self.config.service_id,
-                    error = %e,
-                    "Heartbeat failed"
-                );
+                if retry {
+                    tracing::debug!(
+                        service_id = %self.config.service_id,
+                        error = %e,
+                        "Heartbeat failed again"
+                    );
+                } else {
+                    tracing::error!(
+                        service_id = %self.config.service_id,
+                        error = %e,
+                        "Heartbeat failed; trying again shortly"
+                    );
+                }
                 // The connection is shared with the reports in flight, so,
                 // as with them, the connection is blamed only when no server
                 // answered at all.
                 note_connection_failure(&self.channel_manager, &e, generation);
+                false
             }
         }
     }
+}
+
+/// When to try a missed heartbeat again: [`HEARTBEAT_RETRY`] from now, unless
+/// the next regular one, due at `next_beat`, comes first.
+fn retry_before(next_beat: tokio::time::Instant) -> Option<tokio::time::Instant> {
+    let at = tokio::time::Instant::now() + HEARTBEAT_RETRY;
+    (at < next_beat).then_some(at)
 }
 
 #[cfg(test)]
