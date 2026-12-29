@@ -4,3 +4,6 @@ Cargo.lock
 
 # Local cross-repo override (see .cargo/config.example.toml)
 .cargo/config.toml
+
+# Python bytecode from the check scripts
+__pycache__/
