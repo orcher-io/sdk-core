@@ -883,3 +883,68 @@ async fn a_journal_whose_parts_do_not_join_is_handed_back() {
     assert!(!release.history_missing);
     host.shutdown().await;
 }
+
+/// The messages of the events at info and above that a worker logged.
+#[derive(Clone, Default)]
+struct InfoLines(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for InfoLines {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        struct Message(String);
+        impl tracing::field::Visit for Message {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                }
+            }
+        }
+        if *event.metadata().level() <= tracing::Level::INFO {
+            let mut message = Message(String::new());
+            event.record(&mut message);
+            self.0.lock().unwrap().push(message.0);
+        }
+    }
+}
+
+impl InfoLines {
+    fn taken(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+/// A worker says it started in one line at info, and an activation run and
+/// answered adds none: what each poller and activation does is at debug.
+#[tokio::test]
+async fn a_worker_logs_one_start_line_and_nothing_per_activation_at_info() {
+    use tracing_subscriber::layer::SubscriberExt;
+    let lines = InfoLines::default();
+    let _logging =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+
+    let engine = Engine::default();
+    engine.script().activations.push_back(activation("act-1"));
+    let host = workflow_worker(&engine).await;
+    let run = host.typed().next_activation().await.unwrap();
+    // Registering, pollers starting and connecting, and the activation's
+    // replay log nothing at info.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(lines.taken(), ["Worker host started"]);
+
+    host.typed()
+        .complete_activation(RunActivationResult {
+            activation_id: run.activation_id,
+            outcome: Some(run_activation_result::Outcome::Commands(Commands {
+                commands: vec![call(0, true, "charge_0", "charge")],
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    eventually("the completion", || {
+        !engine.script().workflow_completions.is_empty()
+    })
+    .await;
+    assert_eq!(lines.taken(), Vec::<String>::new());
+    host.shutdown().await;
+}

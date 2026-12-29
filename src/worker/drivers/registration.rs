@@ -288,7 +288,7 @@ impl WorkerRegistrationDriver {
             .into_inner();
 
         if response.success {
-            tracing::info!(
+            tracing::debug!(
                 service_id = %self.config.service_id,
                 registration_id = %response.registration_id,
                 "Worker registered successfully"
@@ -311,7 +311,7 @@ impl WorkerRegistrationDriver {
     /// [`DEREGISTER_TIMEOUT`]. A failed or timed-out deregistration is logged,
     /// not returned.
     pub async fn run(&mut self) -> Result<()> {
-        tracing::info!(
+        tracing::debug!(
             service_id = %self.config.service_id,
             heartbeat_interval_secs = self.config.heartbeat_interval.as_secs(),
             "Starting worker registration heartbeat loop"
