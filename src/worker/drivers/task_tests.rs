@@ -2209,6 +2209,74 @@ async fn a_stopping_driver_reports_an_eager_task_that_finishes_in_its_grace() {
     assert_eq!(engine.completes(), vec![b"tok-e".to_vec()]);
 }
 
+/// A task the engine hands back with a workflow completion is counted as a
+/// polled one is: in the wire metrics' tasks and input bytes once it reaches
+/// the language, and in progress until its report is sent.
+#[tokio::test]
+async fn an_eager_task_is_counted_as_a_polled_one_is() {
+    let engine = Engine::default();
+    let mut eager = heartbeating_task("t-e", "tok-e", 600);
+    eager.input = b"\"order\"".to_vec();
+    engine.script().workflow_eager = Some(vec![eager]);
+    let (addr, _stop) = serve_until_stopped(engine.clone()).await;
+    let wire = crate::observability::WireMetrics::new();
+    let mut parts = task_driver_at(
+        addr,
+        TaskDriverConfig {
+            wire: Arc::clone(&wire),
+            ..TaskDriverConfig::default()
+        },
+    )
+    .await;
+    let metrics = Metrics::new();
+    let handle = parts.driver.shutdown_handle();
+    let mut driver = parts.driver.with_metrics(Arc::clone(&metrics));
+    let injector = driver.eager_task_injector();
+    let running = tokio::spawn(async move { driver.run().await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let (_shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
+    let completer = Completer {
+        caller: Arc::new(Caller::from(&WorkflowDriverConfig::default())),
+        channel_manager: Arc::new(ChannelManager::new(format!("http://{addr}"))),
+        retry: quick(),
+        shutdown: shutdown_rx,
+        eager_task_injector: Some(EagerTasks {
+            sender: injector.sender,
+            heartbeats: injector.heartbeats,
+            credits: injector.credits,
+            default_queue: "default".into(),
+            handed: injector.handed,
+        }),
+        heartbeats: None,
+        session: None,
+    };
+    completer
+        .send(Report::Complete {
+            workflow_id: "wf-1".into(),
+            run_id: "run-1".into(),
+            token: b"activation-1".to_vec(),
+            stream_entry_id: String::new(),
+            commands: vec![],
+            query_results: vec![],
+            update_results: vec![],
+        })
+        .await;
+    let work = next_work(&mut parts.work_rx).await;
+    assert_eq!(work.task.task_id, "t-e");
+    let counted = wire.snapshot().work;
+    assert_eq!((counted.tasks, counted.task_input_bytes), (1, 7));
+    assert_eq!(metrics.snapshot().tasks_in_progress, 1);
+
+    parts.result_tx.send(succeeded(&work)).await.unwrap();
+    wait_for(|| engine.completes().len() == 1).await;
+    wait_for(|| metrics.snapshot().tasks_completed == 1).await;
+    assert_eq!(metrics.snapshot().tasks_in_progress, 0);
+    assert_eq!(wire.snapshot().work.task_reports, 1);
+    handle.shutdown();
+    stops_within(running, GRACE + MARGIN).await;
+}
+
 /// A completion offers the engine one slot for each task it schedules, as
 /// many as the task driver has credits free: slots the engine hands no task
 /// back for are free again for the next completion, and a task it hands back
