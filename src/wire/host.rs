@@ -2,8 +2,10 @@
 //! language binding exchanges with the host.
 
 use crate::error::{Error, Result};
+use crate::observability::{MethodStats, WireMetricsSnapshot, WorkStats, LATENCY_BUCKETS_MS};
 use crate::proto::host::v1::{
-    ActorResult, ReplayCheck, ReplayViolation, TaskHeartbeat, TaskOutcome,
+    ActorResult, MethodMetrics, ReplayCheck, ReplayViolation, TaskHeartbeat, TaskOutcome,
+    WireMetrics, WorkMetrics,
 };
 use crate::proto::kernel::v1::{Pressure, RunActivationResult};
 use crate::proto::prost::Message;
@@ -95,6 +97,53 @@ fn replay_violation(violation: &DeterminismViolation) -> ReplayViolation {
         description: violation.description.clone(),
         expected: violation.expected.clone().unwrap_or_default(),
         actual: violation.actual.clone().unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+/// A copy of a worker's wire measurements as an encoded
+/// `orcher.host.v1.WireMetrics`, with the latency buckets' bounds.
+pub(crate) fn wire_metrics(snapshot: &WireMetricsSnapshot) -> Vec<u8> {
+    encode(&WireMetrics {
+        methods: snapshot
+            .methods
+            .iter()
+            .map(|(method, stats)| (method.clone(), method_metrics(stats)))
+            .collect(),
+        work: Some(work_metrics(&snapshot.work)),
+        latency_bucket_bounds_ms: LATENCY_BUCKETS_MS.to_vec(),
+        ..Default::default()
+    })
+}
+
+fn method_metrics(stats: &MethodStats) -> MethodMetrics {
+    MethodMetrics {
+        calls: stats.calls,
+        status_errors: stats
+            .status_errors
+            .iter()
+            .map(|(code, count)| (*code, *count))
+            .collect(),
+        transport_errors: stats.transport_errors,
+        retries: stats.retries,
+        latency_buckets: stats.latency_buckets.clone(),
+        latency_total_us: stats.latency_total_us,
+        ..Default::default()
+    }
+}
+
+fn work_metrics(work: &WorkStats) -> WorkMetrics {
+    WorkMetrics {
+        activations: work.activations,
+        activation_journal_entries: work.activation_journal_entries,
+        workflow_reports: work.workflow_reports,
+        workflow_commands: work.workflow_commands,
+        workflow_failures: work.workflow_failures,
+        tasks: work.tasks,
+        task_input_bytes: work.task_input_bytes,
+        task_reports: work.task_reports,
+        task_result_bytes: work.task_result_bytes,
+        task_failures: work.task_failures,
         ..Default::default()
     }
 }

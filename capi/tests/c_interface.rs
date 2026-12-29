@@ -178,6 +178,22 @@ async fn a_task_round_trips_through_the_c_interface() {
         }
         assert_eq!(engine.script().completed[0].task_token, b"token-1");
 
+        // The calls so far are measured: the task was polled for and its
+        // outcome reported.
+        let metrics = wire_metrics(host);
+        assert_eq!(
+            metrics.latency_bucket_bounds_ms,
+            [1, 5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000]
+        );
+        let polls = &metrics.methods["/orcher.v1.ExecutionService/PollTaskExecution"];
+        assert!(polls.calls >= 1);
+        assert_eq!(
+            polls.latency_buckets.len(),
+            metrics.latency_bucket_bounds_ms.len() + 1
+        );
+        let work = metrics.work.unwrap();
+        assert_eq!((work.tasks, work.task_reports), (1, 1));
+
         // A pull waiting when the worker stops ends.
         let pull = lib.id();
         assert_eq!(unsafe { orcher_host_next_task(host, pull) }, 0);
@@ -185,10 +201,25 @@ async fn a_task_round_trips_through_the_c_interface() {
         assert_eq!(unsafe { orcher_host_shutdown(host, stop) }, 0);
         assert_eq!(lib.result(stop).0, ORCHER_OK);
         assert_eq!(lib.result(pull).0, ORCHER_ENDED);
+        // The measurements stay readable after shutdown, until the free.
+        assert_eq!(wire_metrics(host).work.unwrap().task_reports, 1);
         unsafe { orcher_host_free(host) };
     })
     .await
     .unwrap();
+}
+
+/// The host's wire metrics, through the C interface.
+fn wire_metrics(host: *mut OrcherHost) -> host::WireMetrics {
+    let mut out = OrcherBytes {
+        ptr: std::ptr::null_mut(),
+        len: 0,
+    };
+    assert_eq!(
+        unsafe { orcher_host_wire_metrics(host, &mut out) },
+        ORCHER_OK
+    );
+    host::WireMetrics::decode(taken(&mut out).as_slice()).unwrap()
 }
 
 /// A cancelled pull completes once, as cancelled.
@@ -265,6 +296,9 @@ fn null_handles_are_refused() {
             .is_ok()
     );
     unsafe { orcher_bytes_free(out.ptr, out.len) };
+    let status = unsafe { orcher_host_wire_metrics(std::ptr::null(), &mut out) };
+    assert_eq!(status, ORCHER_ERROR);
+    assert!(client::ClientError::decode(taken(&mut out).as_slice()).is_ok());
     unsafe { orcher_bytes_free(std::ptr::null_mut(), 0) };
 }
 

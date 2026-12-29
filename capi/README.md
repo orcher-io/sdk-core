@@ -24,7 +24,12 @@ The contract is [`include/orcher_core.h`](include/orcher_core.h).
   `ORCHER_ERROR`. A panic inside the library completes its request as
   `ORCHER_ERROR`.
 - **Calls that never wait** (`orcher_host_heartbeat`, `_checkpoint_activation`,
-  `_release_run`, `_report_pressure`) answer at once.
+  `_release_run`, `_report_pressure`, `_wire_metrics`) answer at once.
+- **Wire metrics.** `orcher_host_wire_metrics` copies out what the worker's
+  calls to the engine have done (calls, latency buckets, outcomes and
+  retries by RPC method, and the work handed to the language) as an
+  `orcher.host.v1.WireMetrics`, for the language to report through its own
+  metrics library. It still answers after shutdown, until the host is freed.
 - **Logs.** Core logs through tracing, which a language loading the
   library would never see. The first runtime installs a subscriber that
   keeps core's own events (warn and above until `orcher_log_level` says

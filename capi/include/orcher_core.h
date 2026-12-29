@@ -122,6 +122,10 @@ int64_t orcher_host_release_run(const OrcherHost *host, const uint8_t *run_id,
                                 size_t len, OrcherBytes *out); /* UTF-8 run id */
 int64_t orcher_host_report_pressure(const OrcherHost *host, const uint8_t *pressure,
                                     size_t len, OrcherBytes *out); /* kernel Pressure */
+/* What the worker's calls to the engine have done so far: out is an encoded
+ * orcher.host.v1.WireMetrics. Counts only grow. Answers until the host is
+ * freed, after orcher_host_shutdown too. */
+int64_t orcher_host_wire_metrics(const OrcherHost *host, OrcherBytes *out);
 
 /* Core's log records, which tracing would otherwise drop in a language that
  * loads this library. Process-wide: one queue of 1,024 records, the oldest

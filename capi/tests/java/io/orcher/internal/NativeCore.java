@@ -58,6 +58,8 @@ final class NativeCore {
 
     static native long hostReportPressure(long host, byte[] pressure, byte[][] answer);
 
+    static native long hostWireMetrics(long host, byte[][] answer);
+
     static native long clientConnect(long runtime, byte[] options, long[] client, byte[][] answer);
 
     static native void hostFree(long host);
