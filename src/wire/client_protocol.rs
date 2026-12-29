@@ -151,8 +151,11 @@ fn status_from(status: i32) -> Option<WorkflowStatus> {
         P::RestartedFresh => Some(WorkflowStatus::RestartedFresh),
         P::Reset => Some(WorkflowStatus::Reset),
         P::Pending => Some(WorkflowStatus::Pending),
-        // Not a status a run can be listed by.
-        P::Unknown | P::Unspecified => None,
+        // No run is listed as unknown, but a filter of only it must reach
+        // the client as asked, which then lists none rather than all.
+        P::Unknown => Some(WorkflowStatus::Unknown),
+        // No status asked for.
+        P::Unspecified => None,
     }
 }
 
@@ -386,5 +389,27 @@ pub(crate) fn stream_chunks(read: crate::client::StreamRead) -> proto::StreamChu
         successor_run_id: read.successor_run_id,
         first_available_offset: read.first_available_offset,
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A list filtered by unknown alone keeps that filter, so the client
+    /// lists no run instead of every run.
+    #[test]
+    fn a_list_by_unknown_keeps_its_filter() {
+        let options = list_options(proto::ListWorkflows {
+            statuses: vec![proto::WorkflowStatus::Unknown as i32],
+            ..Default::default()
+        });
+        assert_eq!(options.status_filter, vec![WorkflowStatus::Unknown]);
+
+        let options = list_options(proto::ListWorkflows {
+            statuses: vec![proto::WorkflowStatus::Unspecified as i32],
+            ..Default::default()
+        });
+        assert!(options.status_filter.is_empty());
     }
 }

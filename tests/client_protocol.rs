@@ -372,6 +372,28 @@ async fn waiting_on_a_missing_workflow_is_workflow_not_found() {
     assert_eq!(missing.code, client::ErrorCode::WorkflowNotFound as i32);
 }
 
+/// No run is listed as unknown, so a list filtered by unknown alone answers
+/// an empty page, without asking the engine (which would list every run).
+#[tokio::test]
+async fn a_list_by_unknown_alone_lists_no_run() {
+    let client = protocol_client(Engine::default()).await;
+    let answer = call(
+        &client,
+        on(Call::ListWorkflows(client::ListWorkflows {
+            statuses: vec![client::WorkflowStatus::Unknown as i32],
+            ..Default::default()
+        })),
+    )
+    .await;
+    match answer {
+        Answer::Page(page) => {
+            assert!(page.workflows.is_empty());
+            assert!(page.next_page_token.is_empty());
+        }
+        other => panic!("expected an empty page, got {other:?}"),
+    }
+}
+
 /// A run stream read reaches the engine with where to start and how long to
 /// wait, and answers with the chunks, where to read next, and the run that
 /// replaced a closed one.
