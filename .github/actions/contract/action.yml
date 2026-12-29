@@ -46,6 +46,9 @@ outputs:
   engine-image:
     description: The engine image the scenarios ran against.
     value: ${{ steps.engine.outputs.image }}
+  server-url:
+    description: The address the engine served, for steps that run after it.
+    value: ${{ steps.engine.outputs.server-url }}
 
 runs:
   using: composite
@@ -65,6 +68,7 @@ runs:
         echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
         echo "Engine: $IMAGE"
         "$GITHUB_ACTION_PATH/engine.sh" start "$IMAGE"
+        echo "server-url=$("$GITHUB_ACTION_PATH/engine.sh" url)" >> "$GITHUB_OUTPUT"
 
     # orcher-verify from this same sdk-core commit: the scenarios are built
     # into it, so the action's ref names the scenarios that run. Cached by
@@ -114,7 +118,7 @@ runs:
       run: |
         set -euo pipefail
         args=(scenarios
-          --server-url http://localhost:50051
+          --server-url "$("$GITHUB_ACTION_PATH/engine.sh" url)"
           --sdk "$SDK"
           --worker-command "$WORKER_COMMAND"
           --restart-command "$GITHUB_ACTION_PATH/engine.sh restart"
