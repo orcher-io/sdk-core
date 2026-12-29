@@ -224,19 +224,24 @@ fn assign_step_ids(calls: &mut [KernelCommand], lineage: &str) -> Result<()> {
     refuse_shared_step_ids(calls)
 }
 
-/// Refuses new calls of which two make steps with one id.
+/// Refuses calls of which two make steps with one id.
 ///
 /// The engine keeps one step for each id, so the second would be dropped
 /// without a word: two sends with one id deliver one event. Under the kernel's
-/// scheme that is an SDK that gave two calls one sequence number. Calls
-/// answered from history send nothing, and an SDK may give one no number (a
-/// child is known by its workflow id), so only new calls are compared.
+/// scheme that is an SDK that gave two calls one sequence number. A new call
+/// that takes the number of one answered from history is refused too.
+///
+/// A child answered from history is the exception: it is known by its
+/// workflow id, so an SDK may give it no number, and it sends nothing.
 fn refuse_shared_step_ids(calls: &[KernelCommand]) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
-    for call in calls.iter().filter(|call| !call.satisfied) {
+    for call in calls {
         let Some(what) = call.what.as_ref() else {
             continue;
         };
+        if call.satisfied && matches!(what, command::What::StartChild(_)) {
+            continue;
+        }
         if super::step_ids::step_id(what, call.seq).is_none() {
             continue;
         }
@@ -1525,7 +1530,7 @@ mod tests {
 
         let error = under_the_kernel(RunActivationResult {
             calls_before_failure: Some(Commands {
-                commands: vec![call(3, false, "", send()), call(3, false, "", send())],
+                commands: vec![call(3, true, "", send()), call(3, false, "", send())],
                 ..Default::default()
             }),
             outcome: Some(run_activation_result::Outcome::WorkflowFailed(
@@ -1566,7 +1571,7 @@ mod tests {
 
         // Children answered from history may carry no number (a child is
         // known by its workflow id) beside a new one: they send nothing, so
-        // they are not compared.
+        // they are not compared. A new call is, with every other kind.
         let child = |id: &str| {
             command::What::StartChild(StartChild {
                 workflow_id: id.into(),
@@ -1580,6 +1585,12 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(result.commands.len(), 1);
+        let error = under_the_kernel(answered(vec![
+            call(4, true, "", command::What::RunTask(RunTask::default())),
+            call(4, false, "", command::What::RunTask(RunTask::default())),
+        ]))
+        .unwrap_err();
+        assert!(matches!(error, Error::Protocol(_)), "{error:?}");
     }
 
     /// An SDK may send the kernel's id itself, but not another: history
