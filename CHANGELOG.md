@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.30.0](https://github.com/orcher-io/sdk-core/compare/v0.29.2...v0.30.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **kernel:** refuse an answer in which two calls make one step ([#300](https://github.com/orcher-io/sdk-core/issues/300))
+
+### Bug Fixes
+
+* **client:** list no run for a filter of unknown alone ([#305](https://github.com/orcher-io/sdk-core/issues/305)) ([838329a](https://github.com/orcher-io/sdk-core/commit/838329a779787ba4f715311b3910d43f0420cf58))
+* **kernel:** accept replayed children when refusing a shared step id ([#301](https://github.com/orcher-io/sdk-core/issues/301)) ([897dac3](https://github.com/orcher-io/sdk-core/commit/897dac3a9eff0dd02d96d8cf4cf57285e28e1582))
+* **kernel:** refuse an answer in which two calls make one step ([#300](https://github.com/orcher-io/sdk-core/issues/300)) ([0ae1e13](https://github.com/orcher-io/sdk-core/commit/0ae1e13cc6ef89487da14b7009572b0dc162ebbb))
+* **verify:** keep the contract action's ports out of the outgoing range ([#302](https://github.com/orcher-io/sdk-core/issues/302)) ([cc349fe](https://github.com/orcher-io/sdk-core/commit/cc349fea5f38bd210e73fdb8c39bfa676d6a207c))
+* **verify:** let the contract action build from another repository's job ([#298](https://github.com/orcher-io/sdk-core/issues/298)) ([350859b](https://github.com/orcher-io/sdk-core/commit/350859b5c9af0c56a875e4237a554d1107ce87d0))
+* **verify:** run the newest engine release that has an image ([#306](https://github.com/orcher-io/sdk-core/issues/306)) ([7da7781](https://github.com/orcher-io/sdk-core/commit/7da778167ceb64ec349a8adda80125d979d347cd))
+* **worker:** pause before handing back an activation the SDK could not process ([#303](https://github.com/orcher-io/sdk-core/issues/303)) ([5092414](https://github.com/orcher-io/sdk-core/commit/5092414a532213b8e6a7e8de126051cb31791a65))
+
 ## [0.29.2](https://github.com/orcher-io/sdk-core/compare/v0.29.1...v0.29.2) (2026-12-28)
 
 
