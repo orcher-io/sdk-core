@@ -19,7 +19,7 @@ inputs:
   engine-image:
     description: >-
       The engine image to run, such as ghcr.io/orcher-io/orcher:0.7.21. Empty
-      means the newest engine release.
+      means the newest engine release whose image is published.
     required: false
     default: ""
   task-queue:
@@ -61,9 +61,32 @@ runs:
       run: |
         set -euo pipefail
         if [ -z "$IMAGE" ]; then
-          newest="$(git ls-remote --tags --refs https://github.com/orcher-io/orcher 'v*' \
-            | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
-          IMAGE="ghcr.io/orcher-io/orcher:$newest"
+          # The newest release whose image is published: a release is tagged
+          # some minutes before its image is pushed, and in that window the
+          # one before it is used.
+          versions="$(git ls-remote --tags --refs https://github.com/orcher-io/orcher 'v*' \
+            | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -Vr | head -n 5)"
+          newest="$(echo "$versions" | head -n 1)"
+          # Asked of the registry itself: an anonymous pull token, then the
+          # tag's manifest, which exists once the image is pushed.
+          token="$(curl -fsS "https://ghcr.io/token?scope=repository:orcher-io/orcher:pull" \
+            | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+          accept="application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json"
+          accept="$accept,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json"
+          for version in $versions; do
+            if curl -fs -o /dev/null -I -H "Authorization: Bearer $token" -H "Accept: $accept" \
+              "https://ghcr.io/v2/orcher-io/orcher/manifests/$version"; then
+              IMAGE="ghcr.io/orcher-io/orcher:$version"
+              break
+            fi
+          done
+          if [ -z "$IMAGE" ]; then
+            echo "::error::none of the newest engine releases has a published image"
+            exit 1
+          fi
+          if [ "$IMAGE" != "ghcr.io/orcher-io/orcher:$newest" ]; then
+            echo "::warning::engine $newest has no image yet; testing against $IMAGE"
+          fi
         fi
         echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
         echo "Engine: $IMAGE"

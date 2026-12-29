@@ -230,8 +230,9 @@ after its own build steps, on a Linux runner with Docker:
     worker-command: ./bin/contract-worker
 ```
 
-It starts Postgres and the newest engine release (`engine-image` pins
-another) with the settings below, builds orcher-verify from the same sdk-core
+It starts Postgres and the newest engine release whose image is published
+(`engine-image` pins another; a release is tagged minutes before its image
+exists, and in that window the one before it runs, with a warning) with the settings below, builds orcher-verify from the same sdk-core
 commit, and runs every scenario against the worker command, the engine
 restart included. The commit pinned is the version of the scenarios an SDK
 runs. On a failure it prints the engine's log. Inputs: `sdk`,
