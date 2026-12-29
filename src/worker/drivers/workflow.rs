@@ -98,6 +98,10 @@ pub struct WorkflowDriverConfig {
     /// Such an activation is not applied and the run is not failed: it stays
     /// open, its journal unchanged, until code that replays the journal
     /// picks it up. A worker shutting down hands back what it holds at once.
+    ///
+    /// An activation the language SDK could not process (a protocol error)
+    /// is held the same way, so that an SDK's mistake does not hand the same
+    /// run back and forth without a pause.
     pub non_determinism_retry: Duration,
 
     /// The longest an activation found non-deterministic is held before it
@@ -548,8 +552,9 @@ pub struct WorkflowDriver {
     indexed: std::sync::Mutex<lru::LruCache<String, Indexed>>,
 
     /// How many activations of each run in a row were found
-    /// non-deterministic, which sets how long the next is held before it is
-    /// tried again. Forgotten once one is not.
+    /// non-deterministic or refused by the language SDK, which sets how long
+    /// the next is held before it is tried again. Forgotten once one is
+    /// applied.
     non_deterministic: std::sync::Mutex<HashMap<String, u32>>,
 
     /// Shutdown signal receiver.
@@ -1405,24 +1410,24 @@ impl WorkflowDriver {
                 return non_deterministic(found, reported_divergence("non-determinism", reason));
             }
             // The language could not process the activation: it is not the
-            // run's failure, so the activation is handed back at once, for
-            // this or another worker to take again.
+            // run's failure, so the activation is handed back to be tried
+            // again, by this or another worker. The same code would refuse
+            // it the same way, so it is held first, longer each time in a
+            // row, rather than taken back at once over and over.
             Err(Error::Protocol(reason)) => {
-                tracing::error!(
-                    workflow_id = %client_workflow_id,
-                    run_id = %run_id,
-                    %reason,
-                    "The language SDK could not process the activation; handing it back"
+                return self.retry_refused(
+                    Leftover {
+                        workflow_id: workflow_id.clone(),
+                        run_id: run_id.clone(),
+                        token: token.clone(),
+                        retried: true,
+                        history_missing: false,
+                        verify: false,
+                        refused: None,
+                    },
+                    &workflow_type,
+                    &reason,
                 );
-                return Report::Release(Leftover {
-                    workflow_id: workflow_id.clone(),
-                    run_id: run_id.clone(),
-                    token: token.clone(),
-                    retried: false,
-                    history_missing: false,
-                    verify: false,
-                    refused: None,
-                });
             }
             Err(e) => {
                 // The code could not run the history it was offered: the run
@@ -1561,19 +1566,7 @@ impl WorkflowDriver {
         workflow_type: &str,
         found: String,
     ) -> Report {
-        let attempt = {
-            let mut runs = self
-                .non_deterministic
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            // Bounded: runs another worker carried on are never forgotten here.
-            if runs.len() >= 10_000 && !runs.contains_key(&leftover.run_id) {
-                runs.clear();
-            }
-            let attempt = runs.entry(leftover.run_id.clone()).or_insert(0);
-            *attempt = attempt.saturating_add(1);
-            *attempt
-        };
+        let attempt = self.next_attempt(&leftover.run_id);
         let after = non_determinism_backoff(
             self.config.non_determinism_retry,
             self.config.non_determinism_retry_max,
@@ -1594,6 +1587,46 @@ impl WorkflowDriver {
              and let in-flight runs finish before deploying an incompatible change.",
             leftover.workflow_id,
             leftover.run_id,
+            humanize(after),
+        );
+        Report::Retry { leftover, after }
+    }
+
+    /// How many activations of `run_id` in a row were not applied, this one
+    /// included.
+    fn next_attempt(&self, run_id: &str) -> u32 {
+        let mut runs = self
+            .non_deterministic
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Bounded: runs another worker carried on are never forgotten here.
+        if runs.len() >= 10_000 && !runs.contains_key(run_id) {
+            runs.clear();
+        }
+        let attempt = runs.entry(run_id.to_string()).or_insert(0);
+        *attempt = attempt.saturating_add(1);
+        *attempt
+    }
+
+    /// Hold an activation the language SDK could not process, then hand it
+    /// back: with the same pause as a non-deterministic one, doubled for each
+    /// refusal of the run in a row, so that an SDK's mistake does not spin.
+    fn retry_refused(&self, leftover: Leftover, workflow_type: &str, reason: &str) -> Report {
+        let attempt = self.next_attempt(&leftover.run_id);
+        let after = non_determinism_backoff(
+            self.config.non_determinism_retry,
+            self.config.non_determinism_retry_max,
+            attempt,
+        );
+        tracing::error!(
+            workflow_type = %workflow_type,
+            workflow_id = %leftover.workflow_id,
+            run_id = %leftover.run_id,
+            attempt,
+            retry_in_ms = after.as_millis() as u64,
+            %reason,
+            "The language SDK could not process the activation; it is not applied and is \
+             handed back in {}",
             humanize(after),
         );
         Report::Retry { leftover, after }
@@ -1669,25 +1702,30 @@ mod tests {
         driver
     }
 
-    /// A language that could not process an activation hands it back: it is
-    /// released at once, not reported as the run's failure.
+    /// A language that could not process an activation hands it back, not
+    /// reported as the run's failure. The same code would refuse it again,
+    /// so it is held first, twice as long for each refusal in a row, and an
+    /// activation that is applied starts the count again.
     #[tokio::test]
-    async fn a_protocol_error_releases_the_activation() {
+    async fn a_protocol_error_hands_the_activation_back_after_a_pause() {
         let driver = idle_driver().await;
-        let report = driver.report_for(WorkflowWorkResult {
-            old_branch_patches: Vec::new(),
-            verify_token: None,
-            workflow_id: "order-7".into(),
-            client_workflow_id: "order-7".into(),
-            run_id: "run-1".into(),
-            task_token: b"act-1".to_vec(),
-            stream_entry_id: None,
-            result: Err(Error::Protocol("unknown resolution".into())),
-        });
-        assert!(
-            matches!(&report, Report::Release(leftover) if leftover.run_id == "run-1"),
-            "{report:?}"
-        );
+        let refused = || answer(Err(Error::Protocol("unknown resolution".into())));
+        let pause = |report: Report| match report {
+            Report::Retry { leftover, after } => {
+                assert_eq!(leftover.run_id, "run-1");
+                assert!(leftover.retried);
+                after
+            }
+            other => panic!("expected a pause, got {other:?}"),
+        };
+        assert_eq!(pause(driver.report_for(refused())), Duration::from_secs(2));
+        assert_eq!(pause(driver.report_for(refused())), Duration::from_secs(4));
+
+        driver.report_for(answer(Ok(ExecutionResult::success(
+            "run-1".into(),
+            Vec::new(),
+        ))));
+        assert_eq!(pause(driver.report_for(refused())), Duration::from_secs(2));
     }
 
     /// Record `run-1`'s activation as a candidate from release `v1`, as the
