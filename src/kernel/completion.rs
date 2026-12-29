@@ -228,13 +228,20 @@ fn assign_step_ids(calls: &mut [KernelCommand], lineage: &str) -> Result<()> {
 ///
 /// The engine keeps one step for each id, so the second would be dropped
 /// without a word: two sends with one id deliver one event. Under the kernel's
-/// scheme that is an SDK that gave two calls one sequence number.
+/// scheme that is an SDK that gave two calls one sequence number. A new call
+/// that takes the number of one answered from history is refused too.
+///
+/// A child answered from history is the exception: it is known by its
+/// workflow id, so an SDK may give it no number, and it sends nothing.
 fn refuse_shared_step_ids(calls: &[KernelCommand]) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
     for call in calls {
         let Some(what) = call.what.as_ref() else {
             continue;
         };
+        if call.satisfied && matches!(what, command::What::StartChild(_)) {
+            continue;
+        }
         if super::step_ids::step_id(what, call.seq).is_none() {
             continue;
         }
@@ -1561,6 +1568,29 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(result.commands.len(), 5);
+
+        // Children answered from history may carry no number (a child is
+        // known by its workflow id) beside a new one: they send nothing, so
+        // they are not compared. A new call is, with every other kind.
+        let child = |id: &str| {
+            command::What::StartChild(StartChild {
+                workflow_id: id.into(),
+                ..Default::default()
+            })
+        };
+        let result = under_the_kernel(answered(vec![
+            call(0, true, "", child("first")),
+            call(0, true, "", child("second")),
+            call(3, false, "", child("third")),
+        ]))
+        .unwrap();
+        assert_eq!(result.commands.len(), 1);
+        let error = under_the_kernel(answered(vec![
+            call(4, true, "", command::What::RunTask(RunTask::default())),
+            call(4, false, "", command::What::RunTask(RunTask::default())),
+        ]))
+        .unwrap_err();
+        assert!(matches!(error, Error::Protocol(_)), "{error:?}");
     }
 
     /// An SDK may send the kernel's id itself, but not another: history

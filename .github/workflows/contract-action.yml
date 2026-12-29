@@ -4,6 +4,10 @@ name: contract-action
 # from a checkout that has only what git tracks, against sdk-rust's
 # contract worker. It runs the plain workflow scenario and the two that
 # start workers of their own, which the worker already serves on main.
+#
+# `rust-worker-on-this-core` runs every scenario with that worker built on
+# this checkout's sdk-core, so a kernel change that refuses what an SDK
+# rightly sends fails here, before a release.
 
 on:
   pull_request:
@@ -11,12 +15,16 @@ on:
       - ".github/actions/contract/**"
       - ".github/workflows/contract-action.yml"
       - "verify/**"
+      - "src/**"
+      - "Cargo.toml"
   push:
     branches: [main]
     paths:
       - ".github/actions/contract/**"
       - ".github/workflows/contract-action.yml"
       - "verify/**"
+      - "src/**"
+      - "Cargo.toml"
   workflow_dispatch:
 
 permissions:
@@ -54,3 +62,45 @@ jobs:
           worker-command: >-
             exec "$RUNNER_TEMP/sdk-rust/target/debug/orcher-contract"
           only: echo,task-retried-after-its-worker-dies,task-timeout-on-last-attempt-reaches-workflow
+
+  rust-worker-on-this-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build sdk-rust's contract worker on this sdk-core
+        run: |
+          set -euo pipefail
+          # A fixed commit of sdk-rust that serves every scenario here: move
+          # it on purpose.
+          git init -q "$RUNNER_TEMP/sdk-rust"
+          git -C "$RUNNER_TEMP/sdk-rust" fetch -q --depth 1 https://github.com/orcher-io/sdk-rust 137d418ce346f142e1ba42e9e3c77473ea9daf09
+          git -C "$RUNNER_TEMP/sdk-rust" checkout -q FETCH_HEAD
+          # Ask for exactly this checkout's version, so the build takes it
+          # here as in a release PR that changes the version.
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          for manifest in crates/orcher-sdk/Cargo.toml contract/Cargo.toml; do
+            sed -i "s/^orcher-sdk-core = \".*\"$/orcher-sdk-core = \"=$version\"/" \
+              "$RUNNER_TEMP/sdk-rust/$manifest"
+            grep -q "^orcher-sdk-core = \"=$version\"$" "$RUNNER_TEMP/sdk-rust/$manifest"
+          done
+          cargo build --manifest-path "$RUNNER_TEMP/sdk-rust/Cargo.toml" \
+            -p orcher-contract --bin orcher-contract \
+            --config "patch.crates-io.orcher-sdk-core.path=\"$GITHUB_WORKSPACE\"" \
+            2>&1 | tee "$RUNNER_TEMP/build.log"
+          # A patch cargo cannot use is only a warning: the worker would be
+          # built on the published crate and test nothing of this checkout.
+          if grep -q "was not used in the crate graph" "$RUNNER_TEMP/build.log"; then
+            echo "::error::the worker was not built on this checkout's sdk-core"
+            exit 1
+          fi
+      - name: Check that nothing untracked is left for the action
+        run: test ! -e Cargo.lock
+      - uses: ./.github/actions/contract
+        with:
+          sdk: rust
+          worker-command: >-
+            exec "$RUNNER_TEMP/sdk-rust/target/debug/orcher-contract"
+          parallel: "4"
