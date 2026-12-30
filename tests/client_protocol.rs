@@ -23,6 +23,15 @@ use tonic::{Request, Response, Status};
 struct Engine {
     starts: Arc<Mutex<Vec<StartWorkflowRequest>>>,
     reads: Arc<Mutex<Vec<ReadRunStreamRequest>>>,
+    /// The queries and updates it was sent. The first of each named
+    /// "after-stop", and the first update of any name, is answered as an
+    /// engine that is stopping answers: UNAVAILABLE, to be asked again.
+    queries: Arc<Mutex<Vec<QueryWorkflowRequest>>>,
+    updates: Arc<Mutex<Vec<UpdateWorkflowRequest>>>,
+}
+
+fn stopping() -> Status {
+    Status::unavailable("this engine is stopping; ask again")
 }
 
 #[tonic::async_trait]
@@ -86,8 +95,17 @@ impl WorkflowService for Engine {
         &self,
         request: Request<QueryWorkflowRequest>,
     ) -> Result<Response<QueryWorkflowResponse>, Status> {
+        let request = request.into_inner();
+        let first = {
+            let mut queries = self.queries.lock().unwrap();
+            queries.push(request.clone());
+            queries.len() == 1
+        };
+        if first && request.query_type == "after-stop" {
+            return Err(stopping());
+        }
         Ok(Response::new(QueryWorkflowResponse {
-            result: request.into_inner().query_args,
+            result: request.query_args,
             ..Default::default()
         }))
     }
@@ -143,9 +161,22 @@ impl WorkflowService for Engine {
 
     async fn update_workflow(
         &self,
-        _: Request<UpdateWorkflowRequest>,
+        request: Request<UpdateWorkflowRequest>,
     ) -> Result<Response<UpdateWorkflowResponse>, Status> {
-        Err(Status::unimplemented("fake engine"))
+        let request = request.into_inner();
+        let first = {
+            let mut updates = self.updates.lock().unwrap();
+            updates.push(request.clone());
+            updates.len() == 1
+        };
+        match request.update_type.as_str() {
+            _ if first => Err(stopping()),
+            "refused" => Err(Status::failed_precondition("the run has ended")),
+            _ => Ok(Response::new(UpdateWorkflowResponse {
+                outcome: Some(update_workflow_response::Outcome::Result(request.args)),
+                ..Default::default()
+            })),
+        }
     }
 
     async fn batch_cancel_workflow(
@@ -311,6 +342,84 @@ async fn a_query_crosses_as_bytes() {
     )
     .await;
     assert_eq!(answer, Answer::Value(b"[1,2]".to_vec()));
+}
+
+fn order_7() -> Option<client::WorkflowRef> {
+    Some(client::WorkflowRef {
+        workflow_id: "order-7".into(),
+        ..Default::default()
+    })
+}
+
+/// A query an engine that is stopping could not take is sent again and
+/// answered: a query changes nothing.
+#[tokio::test]
+async fn a_query_an_engine_could_not_take_is_sent_again() {
+    let engine = Engine::default();
+    let client = protocol_client(engine.clone()).await;
+    let answer = call(
+        &client,
+        on(Call::Query(client::Query {
+            workflow: order_7(),
+            query_name: "after-stop".into(),
+            args: b"[1]".to_vec(),
+            ..Default::default()
+        })),
+    )
+    .await;
+    assert_eq!(answer, Answer::Value(b"[1]".to_vec()));
+    assert_eq!(engine.queries.lock().unwrap().len(), 2);
+}
+
+/// An update an engine that is stopping could not take is sent again under
+/// the same update id, so it is one update, never two; a different update
+/// gets an id of its own.
+#[tokio::test]
+async fn an_update_is_sent_again_under_the_same_update_id() {
+    let engine = Engine::default();
+    let client = protocol_client(engine.clone()).await;
+    let update = |name: &str| {
+        on(Call::Update(client::Update {
+            workflow: order_7(),
+            update_name: name.into(),
+            args: b"{\"qty\":2}".to_vec(),
+            ..Default::default()
+        }))
+    };
+    let answer = call(&client, update("add_item")).await;
+    assert_eq!(answer, Answer::Value(b"{\"qty\":2}".to_vec()));
+    call(&client, update("add_item")).await;
+
+    let ids: Vec<String> = engine
+        .updates
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|sent| sent.update_id.clone())
+        .collect();
+    assert_eq!(ids.len(), 3, "{ids:?}");
+    assert!(!ids[0].is_empty());
+    assert_eq!(ids[0], ids[1], "the second attempt is the same update");
+    assert_ne!(ids[1], ids[2], "another update has an id of its own");
+}
+
+/// Only UNAVAILABLE is sent again: an engine's answer about the workflow,
+/// such as a refusal, is the caller's at once.
+#[tokio::test]
+async fn an_update_refused_is_not_sent_again() {
+    let engine = Engine::default();
+    let client = protocol_client(engine.clone()).await;
+    let update = || {
+        on(Call::Update(client::Update {
+            workflow: order_7(),
+            update_name: "refused".into(),
+            ..Default::default()
+        }))
+    };
+    // The first is answered UNAVAILABLE, then refused.
+    error(call(&client, update()).await);
+    error(call(&client, update()).await);
+    assert_eq!(engine.updates.lock().unwrap().len(), 3);
 }
 
 /// A refusal keeps the engine's status code; a call that cannot be decoded,

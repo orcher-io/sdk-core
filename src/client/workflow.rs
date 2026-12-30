@@ -308,6 +308,48 @@ impl WorkflowClient {
         request
     }
 
+    /// Sends `body` with `send`, and again while the engine answers
+    /// UNAVAILABLE, all within the client's timeout: an engine that is
+    /// stopping answers so for a query or update no worker was handed yet,
+    /// and another engine takes it. The pause between attempts starts at
+    /// 100 ms and doubles up to 2 s, as a result wait's does. Any other
+    /// answer, and the last UNAVAILABLE once the time is up, is returned.
+    ///
+    /// Only for calls that are safe to send twice: a query, or an update
+    /// sent under the same update id each time.
+    async fn sent_until_available<T: Clone, R, Fut>(
+        &self,
+        body: T,
+        mut send: impl FnMut(tonic::Request<T>) -> Fut,
+    ) -> std::result::Result<tonic::Response<R>, tonic::Status>
+    where
+        Fut: std::future::Future<Output = std::result::Result<tonic::Response<R>, tonic::Status>>,
+    {
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        let mut pause = Duration::from_millis(100);
+        loop {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let mut request = tonic::Request::new(body.clone());
+            request.set_timeout(left.max(Duration::from_millis(1)));
+            match send(request).await {
+                Err(status) if status.code() == tonic::Code::Unavailable => {
+                    let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if left <= pause {
+                        return Err(status);
+                    }
+                    debug!(
+                        message = %status.message(),
+                        pause_ms = pause.as_millis(),
+                        "The engine cannot take the call now; sending it again"
+                    );
+                    tokio::time::sleep(pause).await;
+                    pause = (pause * 2).min(Duration::from_secs(2));
+                }
+                answer => return answer,
+            }
+        }
+    }
+
     /// Waits for a workflow's result, without a deadline, and returns its raw
     /// bytes.
     ///
@@ -733,6 +775,9 @@ impl WorkflowClient {
 
     /// Queries a running workflow with arguments already encoded, and returns
     /// the answer as it was encoded.
+    ///
+    /// A query an engine answers UNAVAILABLE (one that is stopping, or out
+    /// of reach) is sent again within the client's timeout.
     pub async fn query_workflow_raw(
         &self,
         workflow_id: impl Into<String>,
@@ -752,10 +797,12 @@ impl WorkflowClient {
             ..Default::default()
         };
 
+        // A query changes nothing, so it is safe to send again.
         let response = self
-            .client
-            .clone()
-            .query_workflow(self.call(request))
+            .sent_until_available(request, |request| {
+                let mut client = self.client.clone();
+                async move { client.query_workflow(request).await }
+            })
             .await
             .map_err(|s| crate::wire::status::for_workflow(s, &workflow_id))?;
 
@@ -851,6 +898,11 @@ impl WorkflowClient {
     /// Sends an update with arguments already encoded to a running workflow,
     /// and returns its result as it was encoded.
     ///
+    /// Each call is one update under an id of its own. An engine that is
+    /// stopping answers UNAVAILABLE for an update no worker was handed yet;
+    /// the update is then sent again under the same id, within the client's
+    /// timeout, so it runs once.
+    ///
     /// # Errors
     ///
     /// Returns an internal error carrying the handler's message if the
@@ -871,14 +923,19 @@ impl WorkflowClient {
             namespace: self.namespace.clone(),
             update_type: update_name.into(),
             args: args_bytes,
-            update_id: String::new(),
+            // Chosen here rather than by the engine, so every attempt is the
+            // same update: an engine answers UNAVAILABLE only for an update no
+            // worker carried, and takes it back first, and an engine that
+            // has the id already does not run it again.
+            update_id: uuid::Uuid::new_v4().to_string(),
             ..Default::default()
         };
 
         let response = self
-            .client
-            .clone()
-            .update_workflow(self.call(request))
+            .sent_until_available(request, |request| {
+                let mut client = self.client.clone();
+                async move { client.update_workflow(request).await }
+            })
             .await
             .map_err(|s| crate::wire::status::for_workflow(s, &workflow_id))?;
 
