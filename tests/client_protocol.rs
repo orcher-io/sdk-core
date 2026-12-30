@@ -23,15 +23,23 @@ use tonic::{Request, Response, Status};
 struct Engine {
     starts: Arc<Mutex<Vec<StartWorkflowRequest>>>,
     reads: Arc<Mutex<Vec<ReadRunStreamRequest>>>,
-    /// The queries and updates it was sent. The first of each named
+    /// The queries and updates it was sent. The first query named
     /// "after-stop", and the first update of any name, is answered as an
-    /// engine that is stopping answers: UNAVAILABLE, to be asked again.
+    /// engine that is stopping answers: UNAVAILABLE, marked as taken back
+    /// undelivered. The first query named "unreachable" is answered a bare
+    /// UNAVAILABLE, as a broken connection or relay is.
     queries: Arc<Mutex<Vec<QueryWorkflowRequest>>>,
     updates: Arc<Mutex<Vec<UpdateWorkflowRequest>>>,
 }
 
 fn stopping() -> Status {
-    Status::unavailable("this engine is stopping; ask again")
+    let mut metadata = tonic::metadata::MetadataMap::new();
+    metadata.insert("x-orcher-retry", "not-delivered".parse().unwrap());
+    Status::with_metadata(
+        tonic::Code::Unavailable,
+        "this engine is stopping; ask again",
+        metadata,
+    )
 }
 
 #[tonic::async_trait]
@@ -101,8 +109,10 @@ impl WorkflowService for Engine {
             queries.push(request.clone());
             queries.len() == 1
         };
-        if first && request.query_type == "after-stop" {
-            return Err(stopping());
+        match request.query_type.as_str() {
+            "after-stop" if first => return Err(stopping()),
+            "unreachable" if first => return Err(Status::unavailable("connection reset")),
+            _ => {}
         }
         Ok(Response::new(QueryWorkflowResponse {
             result: request.query_args,
@@ -403,8 +413,30 @@ async fn an_update_is_sent_again_under_the_same_update_id() {
     assert_ne!(ids[1], ids[2], "another update has an id of its own");
 }
 
-/// Only UNAVAILABLE is sent again: an engine's answer about the workflow,
-/// such as a refusal, is the caller's at once.
+/// An UNAVAILABLE the engine did not mark as taken back undelivered (a
+/// broken connection or relay, an engine that is down or older) is the
+/// caller's at once: the call may have reached a worker.
+#[tokio::test]
+async fn a_bare_unavailable_is_not_sent_again() {
+    let engine = Engine::default();
+    let client = protocol_client(engine.clone()).await;
+    let refused = error(
+        call(
+            &client,
+            on(Call::Query(client::Query {
+                workflow: order_7(),
+                query_name: "unreachable".into(),
+                ..Default::default()
+            })),
+        )
+        .await,
+    );
+    assert!(refused.retryable, "{refused:?}");
+    assert_eq!(engine.queries.lock().unwrap().len(), 1);
+}
+
+/// Only a call the engine took back undelivered is sent again: an engine's
+/// answer about the workflow, such as a refusal, is the caller's at once.
 #[tokio::test]
 async fn an_update_refused_is_not_sent_again() {
     let engine = Engine::default();
