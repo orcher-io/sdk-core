@@ -413,6 +413,33 @@ async fn an_update_is_sent_again_under_the_same_update_id() {
     assert_ne!(ids[1], ids[2], "another update has an id of its own");
 }
 
+/// An update the caller names is sent under the caller's id, on every
+/// attempt.
+#[tokio::test]
+async fn an_update_keeps_the_id_its_caller_gave_it() {
+    let engine = Engine::default();
+    let client = protocol_client(engine.clone()).await;
+    let answer = call(
+        &client,
+        on(Call::Update(client::Update {
+            workflow: order_7(),
+            update_name: "add_item".into(),
+            update_id: "order-7-add-1".into(),
+            ..Default::default()
+        })),
+    )
+    .await;
+    assert!(matches!(answer, Answer::Value(_)), "{answer:?}");
+    let ids: Vec<String> = engine
+        .updates
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|sent| sent.update_id.clone())
+        .collect();
+    assert_eq!(ids, ["order-7-add-1", "order-7-add-1"]);
+}
+
 /// An UNAVAILABLE the engine did not mark as taken back undelivered (a
 /// broken connection or relay, an engine that is down or older) is the
 /// caller's at once: the call may have reached a worker.

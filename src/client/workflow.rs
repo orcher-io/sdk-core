@@ -182,6 +182,31 @@ impl CancelWorkflowOpts {
     }
 }
 
+/// Options for [`WorkflowClient::update_workflow_with`].
+///
+/// The struct is `#[non_exhaustive]` so that adding an option is not a
+/// breaking change. Start from [`UpdateWorkflowOpts::default`] and the
+/// `with_*` methods.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct UpdateWorkflowOpts {
+    /// The id the update is known by. `None` or empty: an id is chosen for
+    /// the call. Every attempt of the call is sent under the id either way.
+    /// A call under an id whose update is still waiting for its answer on
+    /// the engine joins that update. The engine does not look up an update
+    /// already answered, or whose caller left: asking again under its id
+    /// then can run the update again.
+    pub update_id: Option<String>,
+}
+
+impl UpdateWorkflowOpts {
+    /// Sends the update under `update_id`.
+    pub fn with_update_id(mut self, update_id: impl Into<String>) -> Self {
+        self.update_id = Some(update_id.into());
+        self
+    }
+}
+
 /// The request cancelling `workflow_id` in `namespace` with `opts`.
 fn cancel_request(
     namespace: &str,
@@ -885,10 +910,35 @@ impl WorkflowClient {
         update_name: impl Into<String>,
         args: T,
     ) -> Result<R> {
+        self.update_workflow_with(
+            workflow_id,
+            run_id,
+            update_name,
+            args,
+            UpdateWorkflowOpts::default(),
+        )
+        .await
+    }
+
+    /// Sends an update with the options in [`UpdateWorkflowOpts`], such as
+    /// the id it is known by, and waits for its result.
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal error carrying the handler's message if the
+    /// workflow rejects the update.
+    pub async fn update_workflow_with<T: serde::Serialize, R: for<'de> serde::Deserialize<'de>>(
+        &self,
+        workflow_id: impl Into<String>,
+        run_id: Option<String>,
+        update_name: impl Into<String>,
+        args: T,
+        opts: UpdateWorkflowOpts,
+    ) -> Result<R> {
         let args_bytes = serde_json::to_vec(&args)
             .map_err(|e| Error::serialization(format!("Failed to serialize args: {}", e)))?;
         let result_bytes = self
-            .update_workflow_raw(workflow_id, run_id, update_name, args_bytes)
+            .update_workflow_raw_with(workflow_id, run_id, update_name, args_bytes, opts)
             .await?;
         serde_json::from_slice(&result_bytes).map_err(|e| {
             Error::deserialization(format!(
@@ -917,6 +967,31 @@ impl WorkflowClient {
         update_name: impl Into<String>,
         args_bytes: Vec<u8>,
     ) -> Result<Vec<u8>> {
+        self.update_workflow_raw_with(
+            workflow_id,
+            run_id,
+            update_name,
+            args_bytes,
+            UpdateWorkflowOpts::default(),
+        )
+        .await
+    }
+
+    /// Sends an update with arguments already encoded and the options in
+    /// [`UpdateWorkflowOpts`], and returns its result as it was encoded.
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal error carrying the handler's message if the
+    /// workflow rejects the update.
+    pub async fn update_workflow_raw_with(
+        &self,
+        workflow_id: impl Into<String>,
+        run_id: Option<String>,
+        update_name: impl Into<String>,
+        args_bytes: Vec<u8>,
+        opts: UpdateWorkflowOpts,
+    ) -> Result<Vec<u8>> {
         let workflow_id: String = workflow_id.into();
         let mut args_bytes = args_bytes;
         seal(self.seal.as_ref(), &mut args_bytes)?;
@@ -926,10 +1001,13 @@ impl WorkflowClient {
             namespace: self.namespace.clone(),
             update_type: update_name.into(),
             args: args_bytes,
-            // Chosen here rather than by the engine, so every attempt is the
-            // same update. It is sent again only when the engine took it back
-            // with no worker holding it.
-            update_id: uuid::Uuid::new_v4().to_string(),
+            // The caller's, or chosen here rather than by the engine, so
+            // every attempt is the same update. It is sent again only when
+            // the engine took it back with no worker holding it.
+            update_id: opts
+                .update_id
+                .filter(|id| !id.is_empty())
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             ..Default::default()
         };
 

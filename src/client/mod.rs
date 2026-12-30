@@ -19,4 +19,6 @@ pub use connection::{ConnectOptions, Connection};
 pub use namespace::NamespaceClient;
 pub use protocol::ProtocolClient;
 pub use stream::{StreamChunk, StreamRead, StreamReadOpts};
-pub use workflow::{CancelWorkflowOpts, StartWorkflowOpts, WorkflowClient, WorkflowHandle};
+pub use workflow::{
+    CancelWorkflowOpts, StartWorkflowOpts, UpdateWorkflowOpts, WorkflowClient, WorkflowHandle,
+};

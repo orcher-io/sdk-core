@@ -13,7 +13,10 @@ use orcher_proto::client::v1 as proto;
 use orcher_proto::client::v1::client_answer::Answer;
 use orcher_proto::client::v1::client_call::Call;
 
-use crate::client::{ActorClient, CancelWorkflowOpts, Connection, NamespaceClient, WorkflowClient};
+use crate::client::{
+    ActorClient, CancelWorkflowOpts, Connection, NamespaceClient, UpdateWorkflowOpts,
+    WorkflowClient,
+};
 use crate::error::{Error, Result};
 use crate::wire::client_protocol as wire;
 
@@ -141,7 +144,13 @@ impl ProtocolClient {
             Call::Update(update) => {
                 let (workflow_id, run_id) = wire::workflow(update.workflow)?;
                 workflows
-                    .update_workflow_raw(workflow_id, run_id, update.update_name, update.args)
+                    .update_workflow_raw_with(
+                        workflow_id,
+                        run_id,
+                        update.update_name,
+                        update.args,
+                        UpdateWorkflowOpts::default().with_update_id(update.update_id),
+                    )
                     .await
                     .map(Answer::Value)
             }
