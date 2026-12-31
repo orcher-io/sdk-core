@@ -322,6 +322,23 @@ host_direct! {
     Java_io_orcher_internal_NativeCore_hostReportPressure => orcher_host_report_pressure,
 }
 
+/// `orcher_host_wire_metrics`: its status, the encoded `WireMetrics` (or an
+/// error) to `answer[0]`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_io_orcher_internal_NativeCore_hostWireMetrics(
+    env: *mut JNIEnv,
+    _class: jclass,
+    host: jlong,
+    answer: jobjectArray,
+) -> jlong {
+    guarded(ORCHER_ERROR, || {
+        let mut out = OrcherBytes::EMPTY;
+        let status = crate::orcher_host_wire_metrics(host as *const OrcherHost, &mut out);
+        bytes_out(env, answer, 0, out.ptr, out.len);
+        status
+    })
+}
+
 /// `orcher_client_connect`: the client's handle to `client[0]` (0 if none),
 /// an error to `answer[0]`.
 #[no_mangle]

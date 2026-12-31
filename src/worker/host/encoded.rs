@@ -150,6 +150,14 @@ impl EncodedHost {
         Ok(())
     }
 
+    /// What the worker's calls to the engine have done so far, as an encoded
+    /// `orcher.host.v1.WireMetrics`; see
+    /// [`Host::wire_metrics`](crate::Host::wire_metrics). Never waits, and
+    /// still answers after the worker has stopped.
+    pub fn wire_metrics(&self) -> Vec<u8> {
+        wire::wire_metrics(&self.host.wire_metrics())
+    }
+
     /// The next task to run, once there is one: an encoded
     /// `orcher.host.v1.TaskAssignment`. `None` once the worker has stopped
     /// and every task it took has been handed over, and at once for a worker

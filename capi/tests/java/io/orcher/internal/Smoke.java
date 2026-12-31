@@ -100,6 +100,9 @@ public final class Smoke {
         check(NativeCore.hostCheckpointActivation(0, null, answer) == -1, "hostCheckpointActivation");
         check(NativeCore.hostReleaseRun(0, null, answer) == -1, "hostReleaseRun");
         check(NativeCore.hostReportPressure(0, null, new byte[0][]) == -1, "hostReportPressure");
+        answer[0] = null;
+        check(NativeCore.hostWireMetrics(0, answer) == -1, "hostWireMetrics");
+        check(answer[0] != null && answer[0].length > 0, "with an error");
         // The replay calls need no runtime. An empty recorded activation has
         // no journal entries to skip, so it carries its whole journal.
         answer[0] = null;

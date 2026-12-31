@@ -735,6 +735,19 @@ pub unsafe extern "C" fn orcher_host_report_pressure(
     })
 }
 
+/// What the worker's calls to the engine have done so far: an encoded
+/// `orcher.host.v1.WireMetrics` in `out`. Answers until the host is freed,
+/// after shutdown too.
+#[no_mangle]
+pub unsafe extern "C" fn orcher_host_wire_metrics(
+    host: *const OrcherHost,
+    out: *mut OrcherBytes,
+) -> i64 {
+    host_now(host, out, "orcher_host_wire_metrics", |host| {
+        (ORCHER_OK, host.wire_metrics())
+    })
+}
+
 // ============================================================================
 // The client
 // ============================================================================
