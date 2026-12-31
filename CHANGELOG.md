@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.30.1](https://github.com/orcher-io/sdk-core/compare/v0.30.0...v0.30.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **client:** send a query or update again when a stopping engine took it back ([#311](https://github.com/orcher-io/sdk-core/issues/311)) ([4686fd7](https://github.com/orcher-io/sdk-core/commit/4686fd7081823ad47b9200f6acb8831217fca61e))
+* **worker:** count a task the engine hands back with a completion as a polled one ([#309](https://github.com/orcher-io/sdk-core/issues/309)) ([8c36cbb](https://github.com/orcher-io/sdk-core/commit/8c36cbb91851c1aab926aa4bf123591e1a226cdc))
+* **worker:** log one start line at info and nothing per poller or activation ([#308](https://github.com/orcher-io/sdk-core/issues/308)) ([d3555ca](https://github.com/orcher-io/sdk-core/commit/d3555ca7532113272520a7dd2ec8a6c1be843b96))
+* **worker:** return to the stream once it opens again after a fallback ([#312](https://github.com/orcher-io/sdk-core/issues/312)) ([0a94d25](https://github.com/orcher-io/sdk-core/commit/0a94d25b671b740e27658e271bfbc4f818c29ef6))
+* **worker:** send a missed actor heartbeat again after a second ([#304](https://github.com/orcher-io/sdk-core/issues/304)) ([b6370c2](https://github.com/orcher-io/sdk-core/commit/b6370c2f87d4d58ed8b986f04988f04dc8400513))
+
 ## [0.30.0](https://github.com/orcher-io/sdk-core/compare/v0.29.2...v0.30.0) (2026-12-29)
 
 
