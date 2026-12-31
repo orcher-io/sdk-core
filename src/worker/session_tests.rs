@@ -345,6 +345,47 @@ async fn falling_back_ends_the_stream() {
     assert!(!session.send(Outbound::Ping { nonce: 1 }));
 }
 
+#[tokio::test]
+async fn a_worker_that_polls_learns_when_it_is_on_a_stream_again() {
+    let session = Session::new();
+    session.fall_back();
+    let back = tokio::spawn({
+        let session = Arc::clone(&session);
+        async move { session.back_on_stream().await }
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!back.is_finished());
+    session.fallen_back.send_replace(false);
+    tokio::time::timeout(SHORT, back).await.unwrap().unwrap();
+    assert!(!session.has_fallen_back());
+}
+
+#[test]
+fn the_first_try_of_the_stream_waits_between_one_second_and_five_minutes() {
+    assert_eq!(first_retry(Duration::ZERO), Duration::from_secs(1));
+    assert_eq!(
+        first_retry(Duration::from_millis(200)),
+        Duration::from_secs(1)
+    );
+    assert_eq!(
+        first_retry(Duration::from_secs(30)),
+        Duration::from_secs(30)
+    );
+    assert_eq!(first_retry(Duration::MAX), Duration::from_secs(300));
+    // The longest wait, doubled and spread, stays a wait.
+    let longest = with_jitter((first_retry(Duration::MAX) * 2).min(RETRY_AT_MOST));
+    assert!(longest <= RETRY_AT_MOST + RETRY_AT_MOST / 5);
+}
+
+#[test]
+fn tries_of_the_stream_are_spread_by_up_to_a_fifth() {
+    let wait = Duration::from_secs(30);
+    for _ in 0..200 {
+        let spread = with_jitter(wait);
+        assert!(spread >= wait && spread <= wait + wait / 5, "{spread:?}");
+    }
+}
+
 /// A session put on a stream, speaking for the `payments` namespace as
 /// `worker-1`.
 fn linked_session() -> (Arc<Session>, mpsc::UnboundedReceiver<Outbound>) {

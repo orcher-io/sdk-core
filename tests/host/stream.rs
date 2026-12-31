@@ -536,3 +536,88 @@ async fn actor_handlers_are_registered_where_no_session_is_served() {
     assert_eq!(engine.script().handler_registrations.len(), 1);
     host.shutdown().await;
 }
+
+/// A worker whose stream kept failing while the engine was down polls for
+/// its work, and once the engine is back it takes its work from the stream
+/// again: it ends the registration it polled under and stops polling.
+#[tokio::test]
+async fn a_worker_returns_to_the_stream_after_an_outage() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.serves_sessions = true;
+        script.sessions_down = true;
+    }
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_transport(Transport::Stream)
+            .with_stream_retry(Duration::from_secs(1)),
+        Registrations::new([] as [&str; 0], ["charge"], [] as [&str; 0]),
+    )
+    .await
+    .unwrap();
+
+    // Three failed opens, about 3.5 s, then the worker polls.
+    let polling = async {
+        loop {
+            {
+                let script = engine.script();
+                if !script.polled_queues.is_empty() && !script.registrations.is_empty() {
+                    return;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), polling)
+        .await
+        .expect("the worker polls once the stream keeps failing");
+    assert!(engine.script().hellos.is_empty());
+
+    // The engine is back: the next try opens the stream.
+    engine.script().sessions_down = false;
+    let reopened = async {
+        while engine.script().hellos.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), reopened)
+        .await
+        .expect("the worker opens the stream again");
+    eventually("the polling registration to end", || {
+        !engine.script().deregistrations.is_empty()
+    })
+    .await;
+
+    // Each poller's open poll ends; then no poller polls again.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let polled = engine.script().polled_queues.len();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(engine.script().polled_queues.len(), polled, "still polling");
+
+    // Work comes on the stream again.
+    engine
+        .script()
+        .pushed_tasks
+        .push_back(task("charge_0", "token-1"));
+    let assignment = tokio::time::timeout(Duration::from_secs(5), host.typed().next_task())
+        .await
+        .expect("a pushed task in time")
+        .expect("a task");
+    assert_eq!(assignment.token, b"token-1");
+    host.typed()
+        .complete_task(TaskOutcome {
+            token: assignment.token.clone(),
+            result: Some(task_outcome::Result::Value(Payload {
+                data: b"\"charged\"".to_vec(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    eventually("the completion", || !engine.script().completed.is_empty()).await;
+    host.shutdown().await;
+}

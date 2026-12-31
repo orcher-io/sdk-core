@@ -29,10 +29,17 @@
 //! task's next heartbeat, and which runs it no longer routes here, whose
 //! journals the worker then stops keeping.
 //!
-//! The worker falls back to polling for the life of the process when the
-//! engine does not serve sessions (`UNIMPLEMENTED`), or when the stream
-//! keeps failing: [`FAILURES_BEFORE_POLLING`] opens in a row that fail, or
-//! end within [`SHORT_LIVED`]. A stream that ends otherwise is opened again,
+//! The worker falls back to polling when the engine does not serve sessions
+//! (`UNIMPLEMENTED`), or when the stream keeps failing:
+//! [`FAILURES_BEFORE_POLLING`] opens in a row that fail, or end within
+//! [`SHORT_LIVED`]. While it polls it tries to open the stream again, the
+//! first time after [`Connect::retry`] (kept between [`RETRY_AT_LEAST`]
+//! and [`RETRY_AT_MOST`]) and then twice as long each time, up
+//! to [`RETRY_AT_MOST`] (from the start for an engine that does not serve
+//! sessions), with up to a fifth more at random so workers do not all try at
+//! once. Once a stream opens it goes back to the stream: each poller ends
+//! the poll it has open, so no work it brings is lost, and takes its work
+//! from the session from then on. A stream that ends otherwise is opened again,
 //! naming the session it had: within the engine's resume window the claims
 //! of that session move to the new one, and what it pushed is still handed
 //! out. Past the window the engine has released them, and the items pushed
@@ -75,6 +82,28 @@ pub(crate) const FAILURES_BEFORE_POLLING: u32 = 3;
 /// open.
 pub(crate) const SHORT_LIVED: Duration = Duration::from_secs(10);
 
+/// The longest the worker waits between tries to open the stream again
+/// while it polls.
+pub(crate) const RETRY_AT_MOST: Duration = Duration::from_secs(300);
+
+/// The shortest first wait before the worker tries the stream again: a
+/// shorter one, zero above all, would try it without pause while the engine
+/// is down.
+pub(crate) const RETRY_AT_LEAST: Duration = Duration::from_secs(1);
+
+/// The first wait before the stream is tried again, for a configured
+/// `retry`: kept between [`RETRY_AT_LEAST`] and [`RETRY_AT_MOST`].
+pub(crate) fn first_retry(retry: Duration) -> Duration {
+    retry.clamp(RETRY_AT_LEAST, RETRY_AT_MOST)
+}
+
+/// `wait` and up to a fifth more, at random.
+fn with_jitter(wait: Duration) -> Duration {
+    use rand::Rng;
+    let fifth = wait / 5;
+    wait + fifth.mul_f64(rand::thread_rng().gen_range(0.0..1.0))
+}
+
 /// How often to ping when the engine names no keepalive interval.
 const DEFAULT_KEEPALIVE: Duration = Duration::from_secs(30);
 
@@ -88,6 +117,9 @@ pub(crate) struct Connect {
     pub(crate) organization_id: Option<String>,
     pub(crate) max_message_bytes: usize,
     pub(crate) wire: Arc<WireMetrics>,
+    /// How long after falling back to polling the worker first tries to
+    /// open the stream again.
+    pub(crate) retry: Duration,
 }
 
 /// Which open stream an item came on, and whether one is open now.
@@ -216,7 +248,7 @@ impl Session {
         })
     }
 
-    /// Whether the worker polls instead, for good.
+    /// Whether the worker polls instead, until a stream opens again.
     pub(crate) fn has_fallen_back(&self) -> bool {
         *self.fallen_back.borrow()
     }
@@ -226,6 +258,13 @@ impl Session {
         let mut fallen_back = self.fallen_back.subscribe();
         // The sender lives as long as `self`.
         let _ = fallen_back.wait_for(|fallen| *fallen).await;
+    }
+
+    /// Resolves once the worker, having fallen back to polling, is on a
+    /// stream again.
+    pub(crate) async fn back_on_stream(&self) {
+        let mut fallen_back = self.fallen_back.subscribe();
+        let _ = fallen_back.wait_for(|fallen| !*fallen).await;
     }
 
     fn fall_back(&self) {
@@ -498,6 +537,12 @@ impl Session {
     ) {
         let mut stopping = self.stopping.subscribe();
         let mut failures = 0u32;
+        // While the worker polls: how long until it tries the stream again.
+        let mut retry: Option<Duration> = None;
+        // The wait before the stream last opened again from polling, so a
+        // stream that keeps opening and failing is tried less often each
+        // time; forgotten once a stream lasts.
+        let mut last_retry: Option<Duration> = None;
         // The session to resume, once one has been open.
         let mut previous: Option<String> = None;
         loop {
@@ -520,6 +565,13 @@ impl Session {
                     resumed,
                     keepalive,
                 }) => {
+                    if let Some(wait) = retry.take() {
+                        last_retry = Some(wait);
+                        tracing::info!(
+                            "The worker session opened again: the worker takes its work \
+                             from it once each poller's open poll ends"
+                        );
+                    }
                     let before = *self.link.borrow();
                     let generation = before.generation + 1;
                     let resumed = resumed && previous.is_some();
@@ -558,6 +610,7 @@ impl Session {
                         up: true,
                         lineage,
                     });
+                    self.fallen_back.send_replace(false);
                     if resumed {
                         tracing::info!(
                             %session_id,
@@ -586,29 +639,52 @@ impl Session {
                         failures += 1;
                     } else {
                         failures = 0;
+                        last_retry = None;
                     }
                 }
                 Err(Refused::Unimplemented) => {
-                    tracing::info!(
-                        "The engine does not serve worker sessions; the worker polls for its work"
-                    );
+                    if retry.is_none() {
+                        tracing::info!(
+                            "The engine does not serve worker sessions; the worker polls for \
+                             its work, and tries the stream again now and then"
+                        );
+                    }
                     self.fall_back();
-                    return;
+                    // An engine that serves no sessions now is unlikely to
+                    // soon: try again seldom.
+                    retry = Some(retry.map_or(RETRY_AT_MOST, |wait| (wait * 2).min(RETRY_AT_MOST)));
+                    failures = 0;
+                    previous = None;
                 }
                 Err(Refused::Failed(error)) => {
-                    tracing::warn!(%error, "The worker session could not be opened");
-                    failures += 1;
+                    if retry.is_some() {
+                        tracing::debug!(%error, "The worker session could not be opened again");
+                        retry = retry.map(|wait| (wait * 2).min(RETRY_AT_MOST));
+                    } else {
+                        tracing::warn!(%error, "The worker session could not be opened");
+                        failures += 1;
+                    }
                 }
             }
-            if failures >= FAILURES_BEFORE_POLLING {
+            if retry.is_none() && failures >= FAILURES_BEFORE_POLLING {
                 tracing::warn!(
                     failures,
-                    "The worker session keeps failing; the worker polls for its work instead"
+                    "The worker session keeps failing; the worker polls for its work until \
+                     it opens again"
                 );
                 self.fall_back();
-                return;
+                retry = Some(last_retry.map_or(first_retry(connect.retry), |wait| {
+                    (wait * 2).min(RETRY_AT_MOST)
+                }));
+                failures = 0;
+                // Past the engine's resume window by the time it opens
+                // again: what the old session held is the engine's.
+                previous = None;
             }
-            let backoff = Duration::from_millis(500 << failures.min(4));
+            let backoff = match retry {
+                Some(wait) => with_jitter(wait),
+                None => Duration::from_millis(500 << failures.min(4)),
+            };
             tokio::select! {
                 _ = tokio::time::sleep(backoff) => {}
                 _ = stopping.wait_for(|stop| *stop) => return,
@@ -827,6 +903,15 @@ impl<T> StreamSource<T> {
     /// The credits held for items not yet pushed.
     pub(crate) fn stashed(&self) -> usize {
         self.stash.len()
+    }
+
+    /// Give back the credits held for items not yet pushed, as when the
+    /// worker polls instead: they are the poller's again, for its polls.
+    /// What the engine pushed on the stream before is still taken by the
+    /// next [`next`](Self::next) on a stream that resumed it.
+    pub(crate) fn release(&mut self) {
+        self.stash.clear();
+        self.granted = 0;
     }
 
     /// The items pushed within `wait`, each with the credit it used, after

@@ -46,6 +46,12 @@ impl RegistrationHandle {
     pub fn get(&self) -> Option<String> {
         self.0.lock().clone()
     }
+
+    /// From now on, heartbeats and polls name no registration: the worker
+    /// session keeps the handlers' registration again.
+    pub(crate) fn clear(&self) -> Option<String> {
+        self.0.lock().take()
+    }
 }
 
 /// Events emitted by the ActorDriver to notify the language SDK.

@@ -857,6 +857,7 @@ fn stream_connect(config: &HostConfig, wire: &Arc<WireMetrics>) -> crate::worker
         organization_id: config.connection.organization_id.clone(),
         max_message_bytes: config.connection.max_message_bytes,
         wire: Arc::clone(wire),
+        retry: config.stream_retry,
     }
 }
 
@@ -869,24 +870,38 @@ fn register_on_fallback(
 ) -> (ShutdownHandle, JoinHandle<()>) {
     let (stop, mut stopped) = tokio::sync::watch::channel(false);
     let running = tokio::spawn(async move {
-        tokio::select! {
-            _ = session.fell_back() => {}
-            _ = stopped.wait_for(|stop| *stop) => return,
-        }
-        let mut registration = match WorkerRegistrationDriver::new(config).await {
-            Ok(registration) => registration.with_metrics(load),
-            Err(error) => {
-                tracing::warn!(%error, "The worker could not be registered after falling back to polling");
+        loop {
+            tokio::select! {
+                _ = session.fell_back() => {}
+                _ = stopped.wait_for(|stop| *stop) => return,
+            }
+            let mut registration = match WorkerRegistrationDriver::new(config.clone()).await {
+                Ok(registration) => registration.with_metrics(Arc::clone(&load)),
+                Err(error) => {
+                    tracing::warn!(%error, "The worker could not be registered after falling back to polling");
+                    return;
+                }
+            };
+            let handle = registration.shutdown_handle();
+            // Registered while the worker polls: a stream that opens again
+            // speaks for the worker, and the driver's shutdown deregisters.
+            let back = tokio::select! {
+                ended = registration.run() => {
+                    if let Err(error) = ended {
+                        tracing::warn!(%error, "Worker registration ended with an error");
+                    }
+                    return;
+                }
+                _ = session.back_on_stream() => true,
+                _ = stopped.wait_for(|stop| *stop) => false,
+            };
+            handle.shutdown();
+            if let Err(error) = registration.run().await {
+                tracing::warn!(%error, "Worker registration ended with an error");
+            }
+            if !back {
                 return;
             }
-        };
-        let handle = registration.shutdown_handle();
-        tokio::spawn(async move {
-            let _ = stopped.wait_for(|stop| *stop).await;
-            handle.shutdown();
-        });
-        if let Err(error) = registration.run().await {
-            tracing::warn!(%error, "Worker registration ended with an error");
         }
     });
     (ShutdownHandle::from_sender(stop), running)

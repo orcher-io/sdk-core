@@ -1,0 +1,1944 @@
+{
+  "format": 1,
+  "namespace": "contract",
+  "vectors": [
+    {
+      "name": "python/01a2bcd1-c27b-7152-8588-9c911790cead/01a2bcd1-c27b-7152-8588-9c911790cead/0",
+      "sdk": "python",
+      "workflow_type": "echo",
+      "workflow_id": "01a2bcd1-c27b-7152-8588-9c911790cead",
+      "run_id": "01a2bcd1-c27b-7152-8588-9c911790cead",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-c27b-7152-8588-9c911790cead/01a2bcd1-c27b-7152-8588-9c911790cead/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-c27b-7152-8588-9c911790cead/01a2bcd1-c27b-7152-8588-9c911790cead/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-c27b-7152-8588-9c911790cead/01a2bcd1-c27b-7152-8588-9c911790cead/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/0",
+      "sdk": "python",
+      "workflow_type": "catch_task_failure",
+      "workflow_id": "01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29",
+      "run_id": "01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/1",
+      "sdk": "python",
+      "workflow_type": "catch_task_failure",
+      "workflow_id": "01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29",
+      "run_id": "01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/01a2bcd1-c2bd-7b82-b2a0-482a3d3d3b29/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/0",
+      "sdk": "python",
+      "workflow_type": "task_retries_exhausted",
+      "workflow_id": "01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37",
+      "run_id": "01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/1",
+      "sdk": "python",
+      "workflow_type": "task_retries_exhausted",
+      "workflow_id": "01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37",
+      "run_id": "01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/01a2bcd1-c32b-70a2-9f6c-e1be0b61eb37/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-e244-7ea3-9279-f40142d56349/01a2bcd1-e244-7ea3-9279-f40142d56349/0",
+      "sdk": "python",
+      "workflow_type": "task_non_retryable_listed",
+      "workflow_id": "01a2bcd1-e244-7ea3-9279-f40142d56349",
+      "run_id": "01a2bcd1-e244-7ea3-9279-f40142d56349",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-e244-7ea3-9279-f40142d56349/01a2bcd1-e244-7ea3-9279-f40142d56349/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-e244-7ea3-9279-f40142d56349/01a2bcd1-e244-7ea3-9279-f40142d56349/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-e244-7ea3-9279-f40142d56349/01a2bcd1-e244-7ea3-9279-f40142d56349/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-e244-7ea3-9279-f40142d56349/01a2bcd1-e244-7ea3-9279-f40142d56349/1",
+      "sdk": "python",
+      "workflow_type": "task_non_retryable_listed",
+      "workflow_id": "01a2bcd1-e244-7ea3-9279-f40142d56349",
+      "run_id": "01a2bcd1-e244-7ea3-9279-f40142d56349",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-e244-7ea3-9279-f40142d56349/01a2bcd1-e244-7ea3-9279-f40142d56349/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-e244-7ea3-9279-f40142d56349/01a2bcd1-e244-7ea3-9279-f40142d56349/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-e244-7ea3-9279-f40142d56349/01a2bcd1-e244-7ea3-9279-f40142d56349/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/0",
+      "sdk": "python",
+      "workflow_type": "task_failure_type",
+      "workflow_id": "01a2bcd1-e2a6-73b0-a7d3-6577c648e651",
+      "run_id": "01a2bcd1-e2a6-73b0-a7d3-6577c648e651",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-e2a6-73b0-a7d3-6577c648e651/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/1",
+      "sdk": "python",
+      "workflow_type": "task_failure_type",
+      "workflow_id": "01a2bcd1-e2a6-73b0-a7d3-6577c648e651",
+      "run_id": "01a2bcd1-e2a6-73b0-a7d3-6577c648e651",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-e2a6-73b0-a7d3-6577c648e651/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/01a2bcd1-e2a6-73b0-a7d3-6577c648e651/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-e2fd-7a20-8927-831a9b263015/01a2bcd1-e2fd-7a20-8927-831a9b263015/0",
+      "sdk": "python",
+      "workflow_type": "task_non_retryable_marked",
+      "workflow_id": "01a2bcd1-e2fd-7a20-8927-831a9b263015",
+      "run_id": "01a2bcd1-e2fd-7a20-8927-831a9b263015",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-e2fd-7a20-8927-831a9b263015/01a2bcd1-e2fd-7a20-8927-831a9b263015/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-e2fd-7a20-8927-831a9b263015/01a2bcd1-e2fd-7a20-8927-831a9b263015/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-e2fd-7a20-8927-831a9b263015/01a2bcd1-e2fd-7a20-8927-831a9b263015/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-e2fd-7a20-8927-831a9b263015/01a2bcd1-e2fd-7a20-8927-831a9b263015/1",
+      "sdk": "python",
+      "workflow_type": "task_non_retryable_marked",
+      "workflow_id": "01a2bcd1-e2fd-7a20-8927-831a9b263015",
+      "run_id": "01a2bcd1-e2fd-7a20-8927-831a9b263015",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-e2fd-7a20-8927-831a9b263015/01a2bcd1-e2fd-7a20-8927-831a9b263015/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-e2fd-7a20-8927-831a9b263015/01a2bcd1-e2fd-7a20-8927-831a9b263015/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-e2fd-7a20-8927-831a9b263015/01a2bcd1-e2fd-7a20-8927-831a9b263015/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-e347-7482-93ad-a8ffa456ae79/01a2bcd1-e347-7482-93ad-a8ffa456ae79/0",
+      "sdk": "python",
+      "workflow_type": "task_unlisted_retried",
+      "workflow_id": "01a2bcd1-e347-7482-93ad-a8ffa456ae79",
+      "run_id": "01a2bcd1-e347-7482-93ad-a8ffa456ae79",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-e347-7482-93ad-a8ffa456ae79/01a2bcd1-e347-7482-93ad-a8ffa456ae79/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-e347-7482-93ad-a8ffa456ae79/01a2bcd1-e347-7482-93ad-a8ffa456ae79/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-e347-7482-93ad-a8ffa456ae79/01a2bcd1-e347-7482-93ad-a8ffa456ae79/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd1-e347-7482-93ad-a8ffa456ae79/01a2bcd1-e347-7482-93ad-a8ffa456ae79/1",
+      "sdk": "python",
+      "workflow_type": "task_unlisted_retried",
+      "workflow_id": "01a2bcd1-e347-7482-93ad-a8ffa456ae79",
+      "run_id": "01a2bcd1-e347-7482-93ad-a8ffa456ae79",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd1-e347-7482-93ad-a8ffa456ae79/01a2bcd1-e347-7482-93ad-a8ffa456ae79/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd1-e347-7482-93ad-a8ffa456ae79/01a2bcd1-e347-7482-93ad-a8ffa456ae79/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd1-e347-7482-93ad-a8ffa456ae79/01a2bcd1-e347-7482-93ad-a8ffa456ae79/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0178-7863-bfd9-55deea6fda80/01a2bcd2-0178-7863-bfd9-55deea6fda80/0",
+      "sdk": "python",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd2-0178-7863-bfd9-55deea6fda80",
+      "run_id": "01a2bcd2-0178-7863-bfd9-55deea6fda80",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0178-7863-bfd9-55deea6fda80/01a2bcd2-0178-7863-bfd9-55deea6fda80/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0178-7863-bfd9-55deea6fda80/01a2bcd2-0178-7863-bfd9-55deea6fda80/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-0178-7863-bfd9-55deea6fda80/01a2bcd2-0178-7863-bfd9-55deea6fda80/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0178-7863-bfd9-55deea6fda80/01a2bcd2-0178-7863-bfd9-55deea6fda80/1",
+      "sdk": "python",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd2-0178-7863-bfd9-55deea6fda80",
+      "run_id": "01a2bcd2-0178-7863-bfd9-55deea6fda80",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0178-7863-bfd9-55deea6fda80/01a2bcd2-0178-7863-bfd9-55deea6fda80/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0178-7863-bfd9-55deea6fda80/01a2bcd2-0178-7863-bfd9-55deea6fda80/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-0178-7863-bfd9-55deea6fda80/01a2bcd2-0178-7863-bfd9-55deea6fda80/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/0",
+      "sdk": "python",
+      "workflow_type": "parent_starts_child",
+      "workflow_id": "01a2bcd2-01ca-7e82-ad98-5217f7cd13a3",
+      "run_id": "01a2bcd2-01ca-7e82-ad98-5217f7cd13a3",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/1",
+      "sdk": "python",
+      "workflow_type": "parent_starts_child",
+      "workflow_id": "01a2bcd2-01ca-7e82-ad98-5217f7cd13a3",
+      "run_id": "01a2bcd2-01ca-7e82-ad98-5217f7cd13a3",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/01a2bcd2-01ca-7e82-ad98-5217f7cd13a3/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-01db-75c3-9866-dc840892913e/01a2bcd2-01db-75c3-9866-dc840892913e/0",
+      "sdk": "python",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd2-01db-75c3-9866-dc840892913e",
+      "run_id": "01a2bcd2-01db-75c3-9866-dc840892913e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-01db-75c3-9866-dc840892913e/01a2bcd2-01db-75c3-9866-dc840892913e/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-01db-75c3-9866-dc840892913e/01a2bcd2-01db-75c3-9866-dc840892913e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-01db-75c3-9866-dc840892913e/01a2bcd2-01db-75c3-9866-dc840892913e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0217-76d0-954b-f02b83582c04/01a2bcd2-0217-76d0-954b-f02b83582c04/0",
+      "sdk": "python",
+      "workflow_type": "parent_catches_child_failure",
+      "workflow_id": "01a2bcd2-0217-76d0-954b-f02b83582c04",
+      "run_id": "01a2bcd2-0217-76d0-954b-f02b83582c04",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0217-76d0-954b-f02b83582c04/01a2bcd2-0217-76d0-954b-f02b83582c04/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0217-76d0-954b-f02b83582c04/01a2bcd2-0217-76d0-954b-f02b83582c04/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-0217-76d0-954b-f02b83582c04/01a2bcd2-0217-76d0-954b-f02b83582c04/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0217-76d0-954b-f02b83582c04/01a2bcd2-0217-76d0-954b-f02b83582c04/1",
+      "sdk": "python",
+      "workflow_type": "parent_catches_child_failure",
+      "workflow_id": "01a2bcd2-0217-76d0-954b-f02b83582c04",
+      "run_id": "01a2bcd2-0217-76d0-954b-f02b83582c04",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0217-76d0-954b-f02b83582c04/01a2bcd2-0217-76d0-954b-f02b83582c04/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0217-76d0-954b-f02b83582c04/01a2bcd2-0217-76d0-954b-f02b83582c04/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-0217-76d0-954b-f02b83582c04/01a2bcd2-0217-76d0-954b-f02b83582c04/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d/01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d/0",
+      "sdk": "python",
+      "workflow_type": "failing_child",
+      "workflow_id": "01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d",
+      "run_id": "01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d/01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d/01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/python/01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d/01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d/000001-failure.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0262-72a0-a072-ec90248aadcd/01a2bcd2-0262-72a0-a072-ec90248aadcd/0",
+      "sdk": "python",
+      "workflow_type": "parent_retries_child",
+      "workflow_id": "01a2bcd2-0262-72a0-a072-ec90248aadcd",
+      "run_id": "01a2bcd2-0262-72a0-a072-ec90248aadcd",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0262-72a0-a072-ec90248aadcd/01a2bcd2-0262-72a0-a072-ec90248aadcd/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0262-72a0-a072-ec90248aadcd/01a2bcd2-0262-72a0-a072-ec90248aadcd/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-0262-72a0-a072-ec90248aadcd/01a2bcd2-0262-72a0-a072-ec90248aadcd/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0262-72a0-a072-ec90248aadcd/01a2bcd2-0262-72a0-a072-ec90248aadcd/1",
+      "sdk": "python",
+      "workflow_type": "parent_retries_child",
+      "workflow_id": "01a2bcd2-0262-72a0-a072-ec90248aadcd",
+      "run_id": "01a2bcd2-0262-72a0-a072-ec90248aadcd",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0262-72a0-a072-ec90248aadcd/01a2bcd2-0262-72a0-a072-ec90248aadcd/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0262-72a0-a072-ec90248aadcd/01a2bcd2-0262-72a0-a072-ec90248aadcd/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-0262-72a0-a072-ec90248aadcd/01a2bcd2-0262-72a0-a072-ec90248aadcd/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0272-7381-95fe-35c11f53c795/01a2bcd2-0272-7381-95fe-35c11f53c795/0",
+      "sdk": "python",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "01a2bcd2-0272-7381-95fe-35c11f53c795",
+      "run_id": "01a2bcd2-0272-7381-95fe-35c11f53c795",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0272-7381-95fe-35c11f53c795/01a2bcd2-0272-7381-95fe-35c11f53c795/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0272-7381-95fe-35c11f53c795/01a2bcd2-0272-7381-95fe-35c11f53c795/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/python/01a2bcd2-0272-7381-95fe-35c11f53c795/01a2bcd2-0272-7381-95fe-35c11f53c795/000001-failure.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/0",
+      "sdk": "python",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd2-06d3-7760-a739-4b9a0d85646e",
+      "run_id": "01a2bcd2-06d3-7760-a739-4b9a0d85646e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/1",
+      "sdk": "python",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd2-06d3-7760-a739-4b9a0d85646e",
+      "run_id": "01a2bcd2-06d3-7760-a739-4b9a0d85646e",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/2",
+      "sdk": "python",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd2-06d3-7760-a739-4b9a0d85646e",
+      "run_id": "01a2bcd2-06d3-7760-a739-4b9a0d85646e",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-06d3-7760-a739-4b9a0d85646e/01a2bcd2-06d3-7760-a739-4b9a0d85646e/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-06e5-7b53-9b28-19d6be6232f3/01a2bcd2-06e5-7b53-9b28-19d6be6232f3/0",
+      "sdk": "python",
+      "workflow_type": "non_retryable_first_run",
+      "workflow_id": "01a2bcd2-06e5-7b53-9b28-19d6be6232f3",
+      "run_id": "01a2bcd2-06e5-7b53-9b28-19d6be6232f3",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-06e5-7b53-9b28-19d6be6232f3/01a2bcd2-06e5-7b53-9b28-19d6be6232f3/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-06e5-7b53-9b28-19d6be6232f3/01a2bcd2-06e5-7b53-9b28-19d6be6232f3/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/python/01a2bcd2-06e5-7b53-9b28-19d6be6232f3/01a2bcd2-06e5-7b53-9b28-19d6be6232f3/000001-failure.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0716-7531-9af5-e26684e8378d/01a2bcd2-0716-7531-9af5-e26684e8378d/0",
+      "sdk": "python",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "01a2bcd2-0716-7531-9af5-e26684e8378d",
+      "run_id": "01a2bcd2-0716-7531-9af5-e26684e8378d",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0716-7531-9af5-e26684e8378d/01a2bcd2-0716-7531-9af5-e26684e8378d/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0716-7531-9af5-e26684e8378d/01a2bcd2-0716-7531-9af5-e26684e8378d/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/python/01a2bcd2-0716-7531-9af5-e26684e8378d/01a2bcd2-0716-7531-9af5-e26684e8378d/000001-failure.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0b6d-7f50-aab8-6c21ada40f26/01a2bcd2-0b6d-7f50-aab8-6c21ada40f26/0",
+      "sdk": "python",
+      "workflow_type": "restart_once",
+      "workflow_id": "01a2bcd2-0b6d-7f50-aab8-6c21ada40f26",
+      "run_id": "01a2bcd2-0b6d-7f50-aab8-6c21ada40f26",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0b6d-7f50-aab8-6c21ada40f26/01a2bcd2-0b6d-7f50-aab8-6c21ada40f26/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0b6d-7f50-aab8-6c21ada40f26/01a2bcd2-0b6d-7f50-aab8-6c21ada40f26/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-0b6d-7f50-aab8-6c21ada40f26/01a2bcd2-0b6d-7f50-aab8-6c21ada40f26/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-0b7e-70a2-8ec7-3121e04db112/01a2bcd2-0b7e-70a2-8ec7-3121e04db112/0",
+      "sdk": "python",
+      "workflow_type": "restart_once",
+      "workflow_id": "01a2bcd2-0b7e-70a2-8ec7-3121e04db112",
+      "run_id": "01a2bcd2-0b7e-70a2-8ec7-3121e04db112",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-0b7e-70a2-8ec7-3121e04db112/01a2bcd2-0b7e-70a2-8ec7-3121e04db112/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-0b7e-70a2-8ec7-3121e04db112/01a2bcd2-0b7e-70a2-8ec7-3121e04db112/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-0b7e-70a2-8ec7-3121e04db112/01a2bcd2-0b7e-70a2-8ec7-3121e04db112/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/0",
+      "sdk": "python",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd2-173b-7613-ae25-9c406bd878eb",
+      "run_id": "01a2bcd2-173b-7613-ae25-9c406bd878eb",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/1",
+      "sdk": "python",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd2-173b-7613-ae25-9c406bd878eb",
+      "run_id": "01a2bcd2-173b-7613-ae25-9c406bd878eb",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/2",
+      "sdk": "python",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd2-173b-7613-ae25-9c406bd878eb",
+      "run_id": "01a2bcd2-173b-7613-ae25-9c406bd878eb",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-173b-7613-ae25-9c406bd878eb/01a2bcd2-173b-7613-ae25-9c406bd878eb/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1766-7f22-a780-2a9cb88c8f81/01a2bcd2-1766-7f22-a780-2a9cb88c8f81/0",
+      "sdk": "python",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd2-1766-7f22-a780-2a9cb88c8f81",
+      "run_id": "01a2bcd2-1766-7f22-a780-2a9cb88c8f81",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1766-7f22-a780-2a9cb88c8f81/01a2bcd2-1766-7f22-a780-2a9cb88c8f81/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1766-7f22-a780-2a9cb88c8f81/01a2bcd2-1766-7f22-a780-2a9cb88c8f81/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1766-7f22-a780-2a9cb88c8f81/01a2bcd2-1766-7f22-a780-2a9cb88c8f81/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1776-7fb1-8f3f-402cd8cc954e/01a2bcd2-1776-7fb1-8f3f-402cd8cc954e/0",
+      "sdk": "python",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd2-1776-7fb1-8f3f-402cd8cc954e",
+      "run_id": "01a2bcd2-1776-7fb1-8f3f-402cd8cc954e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1776-7fb1-8f3f-402cd8cc954e/01a2bcd2-1776-7fb1-8f3f-402cd8cc954e/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1776-7fb1-8f3f-402cd8cc954e/01a2bcd2-1776-7fb1-8f3f-402cd8cc954e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1776-7fb1-8f3f-402cd8cc954e/01a2bcd2-1776-7fb1-8f3f-402cd8cc954e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/0",
+      "sdk": "python",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd2-17cf-71a1-9787-77f7ee70ba2a",
+      "run_id": "01a2bcd2-17cf-71a1-9787-77f7ee70ba2a",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/1",
+      "sdk": "python",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd2-17cf-71a1-9787-77f7ee70ba2a",
+      "run_id": "01a2bcd2-17cf-71a1-9787-77f7ee70ba2a",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/01a2bcd2-17cf-71a1-9787-77f7ee70ba2a/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/0",
+      "sdk": "python",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd2-1bea-7d72-8355-9ddd27373cf6",
+      "run_id": "01a2bcd2-1bea-7d72-8355-9ddd27373cf6",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1bea-7d72-8355-9ddd27373cf6/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/1",
+      "sdk": "python",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd2-1bea-7d72-8355-9ddd27373cf6",
+      "run_id": "01a2bcd2-1bea-7d72-8355-9ddd27373cf6",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1bea-7d72-8355-9ddd27373cf6/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/01a2bcd2-1bea-7d72-8355-9ddd27373cf6/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/0",
+      "sdk": "python",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd2-1c2c-7813-9e46-eff89effa6d2",
+      "run_id": "01a2bcd2-1c2c-7813-9e46-eff89effa6d2",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1c2c-7813-9e46-eff89effa6d2/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/1",
+      "sdk": "python",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd2-1c2c-7813-9e46-eff89effa6d2",
+      "run_id": "01a2bcd2-1c2c-7813-9e46-eff89effa6d2",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1c2c-7813-9e46-eff89effa6d2/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/01a2bcd2-1c2c-7813-9e46-eff89effa6d2/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1ea6-7141-a002-31c0bfec174c/01a2bcd2-1ea6-7141-a002-31c0bfec174c/0",
+      "sdk": "python",
+      "workflow_type": "typed_failure",
+      "workflow_id": "01a2bcd2-1ea6-7141-a002-31c0bfec174c",
+      "run_id": "01a2bcd2-1ea6-7141-a002-31c0bfec174c",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1ea6-7141-a002-31c0bfec174c/01a2bcd2-1ea6-7141-a002-31c0bfec174c/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1ea6-7141-a002-31c0bfec174c/01a2bcd2-1ea6-7141-a002-31c0bfec174c/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/python/01a2bcd2-1ea6-7141-a002-31c0bfec174c/01a2bcd2-1ea6-7141-a002-31c0bfec174c/000001-failure.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1ec2-75a2-bce4-98713db739aa/01a2bcd2-1ec2-75a2-bce4-98713db739aa/0",
+      "sdk": "python",
+      "workflow_type": "report_attempt",
+      "workflow_id": "01a2bcd2-1ec2-75a2-bce4-98713db739aa",
+      "run_id": "01a2bcd2-1ec2-75a2-bce4-98713db739aa",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1ec2-75a2-bce4-98713db739aa/01a2bcd2-1ec2-75a2-bce4-98713db739aa/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1ec2-75a2-bce4-98713db739aa/01a2bcd2-1ec2-75a2-bce4-98713db739aa/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1ec2-75a2-bce4-98713db739aa/01a2bcd2-1ec2-75a2-bce4-98713db739aa/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/0",
+      "sdk": "python",
+      "workflow_type": "task_timeouts_echo",
+      "workflow_id": "01a2bcd2-1ed9-7742-8b4b-e750a23179f3",
+      "run_id": "01a2bcd2-1ed9-7742-8b4b-e750a23179f3",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1ed9-7742-8b4b-e750a23179f3/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/1",
+      "sdk": "python",
+      "workflow_type": "task_timeouts_echo",
+      "workflow_id": "01a2bcd2-1ed9-7742-8b4b-e750a23179f3",
+      "run_id": "01a2bcd2-1ed9-7742-8b4b-e750a23179f3",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1ed9-7742-8b4b-e750a23179f3/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/01a2bcd2-1ed9-7742-8b4b-e750a23179f3/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/0",
+      "sdk": "python",
+      "workflow_type": "outlive_heartbeat_timeout",
+      "workflow_id": "01a2bcd2-1f17-7403-b37b-50ed3ab50f1a",
+      "run_id": "01a2bcd2-1f17-7403-b37b-50ed3ab50f1a",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/1",
+      "sdk": "python",
+      "workflow_type": "outlive_heartbeat_timeout",
+      "workflow_id": "01a2bcd2-1f17-7403-b37b-50ed3ab50f1a",
+      "run_id": "01a2bcd2-1f17-7403-b37b-50ed3ab50f1a",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/01a2bcd2-1f17-7403-b37b-50ed3ab50f1a/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/0",
+      "sdk": "python",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd2-4679-7ea3-99a8-5a0bdf016143",
+      "run_id": "01a2bcd2-4679-7ea3-99a8-5a0bdf016143",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-4679-7ea3-99a8-5a0bdf016143/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/1",
+      "sdk": "python",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd2-4679-7ea3-99a8-5a0bdf016143",
+      "run_id": "01a2bcd2-4679-7ea3-99a8-5a0bdf016143",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-4679-7ea3-99a8-5a0bdf016143/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/01a2bcd2-4679-7ea3-99a8-5a0bdf016143/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-5664-7893-99df-237eca30b02d/01a2bcd2-5664-7893-99df-237eca30b02d/0",
+      "sdk": "python",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd2-5664-7893-99df-237eca30b02d",
+      "run_id": "01a2bcd2-5664-7893-99df-237eca30b02d",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-5664-7893-99df-237eca30b02d/01a2bcd2-5664-7893-99df-237eca30b02d/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-5664-7893-99df-237eca30b02d/01a2bcd2-5664-7893-99df-237eca30b02d/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-5664-7893-99df-237eca30b02d/01a2bcd2-5664-7893-99df-237eca30b02d/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-5664-7893-99df-237eca30b02d/01a2bcd2-5664-7893-99df-237eca30b02d/1",
+      "sdk": "python",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd2-5664-7893-99df-237eca30b02d",
+      "run_id": "01a2bcd2-5664-7893-99df-237eca30b02d",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-5664-7893-99df-237eca30b02d/01a2bcd2-5664-7893-99df-237eca30b02d/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-5664-7893-99df-237eca30b02d/01a2bcd2-5664-7893-99df-237eca30b02d/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-5664-7893-99df-237eca30b02d/01a2bcd2-5664-7893-99df-237eca30b02d/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-6277-73e3-a962-79650ae64043/01a2bcd2-6277-73e3-a962-79650ae64043/0",
+      "sdk": "python",
+      "workflow_type": "wait_for_event_echo",
+      "workflow_id": "01a2bcd2-6277-73e3-a962-79650ae64043",
+      "run_id": "01a2bcd2-6277-73e3-a962-79650ae64043",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-6277-73e3-a962-79650ae64043/01a2bcd2-6277-73e3-a962-79650ae64043/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-6277-73e3-a962-79650ae64043/01a2bcd2-6277-73e3-a962-79650ae64043/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-6277-73e3-a962-79650ae64043/01a2bcd2-6277-73e3-a962-79650ae64043/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-6277-73e3-a962-79650ae64043/01a2bcd2-6277-73e3-a962-79650ae64043/1",
+      "sdk": "python",
+      "workflow_type": "wait_for_event_echo",
+      "workflow_id": "01a2bcd2-6277-73e3-a962-79650ae64043",
+      "run_id": "01a2bcd2-6277-73e3-a962-79650ae64043",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-6277-73e3-a962-79650ae64043/01a2bcd2-6277-73e3-a962-79650ae64043/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-6277-73e3-a962-79650ae64043/01a2bcd2-6277-73e3-a962-79650ae64043/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-6277-73e3-a962-79650ae64043/01a2bcd2-6277-73e3-a962-79650ae64043/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/0",
+      "sdk": "python",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd2-7058-7242-8572-e981357a3de6",
+      "run_id": "01a2bcd2-7058-7242-8572-e981357a3de6",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/1",
+      "sdk": "python",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd2-7058-7242-8572-e981357a3de6",
+      "run_id": "01a2bcd2-7058-7242-8572-e981357a3de6",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/2",
+      "sdk": "python",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd2-7058-7242-8572-e981357a3de6",
+      "run_id": "01a2bcd2-7058-7242-8572-e981357a3de6",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-7058-7242-8572-e981357a3de6/01a2bcd2-7058-7242-8572-e981357a3de6/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-7853-7991-be7c-e0bec5adae1d/01a2bcd2-7853-7991-be7c-e0bec5adae1d/0",
+      "sdk": "python",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd2-7853-7991-be7c-e0bec5adae1d",
+      "run_id": "01a2bcd2-7853-7991-be7c-e0bec5adae1d",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-7853-7991-be7c-e0bec5adae1d/01a2bcd2-7853-7991-be7c-e0bec5adae1d/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-7853-7991-be7c-e0bec5adae1d/01a2bcd2-7853-7991-be7c-e0bec5adae1d/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-7853-7991-be7c-e0bec5adae1d/01a2bcd2-7853-7991-be7c-e0bec5adae1d/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-7853-7991-be7c-e0bec5adae1d/01a2bcd2-7853-7991-be7c-e0bec5adae1d/1",
+      "sdk": "python",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd2-7853-7991-be7c-e0bec5adae1d",
+      "run_id": "01a2bcd2-7853-7991-be7c-e0bec5adae1d",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-7853-7991-be7c-e0bec5adae1d/01a2bcd2-7853-7991-be7c-e0bec5adae1d/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-7853-7991-be7c-e0bec5adae1d/01a2bcd2-7853-7991-be7c-e0bec5adae1d/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-7853-7991-be7c-e0bec5adae1d/01a2bcd2-7853-7991-be7c-e0bec5adae1d/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/0",
+      "sdk": "python",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd2-7c6d-7de1-9614-ab014e4088ae",
+      "run_id": "01a2bcd2-7c6d-7de1-9614-ab014e4088ae",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-7c6d-7de1-9614-ab014e4088ae/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/1",
+      "sdk": "python",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd2-7c6d-7de1-9614-ab014e4088ae",
+      "run_id": "01a2bcd2-7c6d-7de1-9614-ab014e4088ae",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-7c6d-7de1-9614-ab014e4088ae/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/01a2bcd2-7c6d-7de1-9614-ab014e4088ae/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-807d-75d3-a968-8adf9498e452/01a2bcd2-807d-75d3-a968-8adf9498e452/0",
+      "sdk": "python",
+      "workflow_type": "cancel_sleep",
+      "workflow_id": "01a2bcd2-807d-75d3-a968-8adf9498e452",
+      "run_id": "01a2bcd2-807d-75d3-a968-8adf9498e452",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-807d-75d3-a968-8adf9498e452/01a2bcd2-807d-75d3-a968-8adf9498e452/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-807d-75d3-a968-8adf9498e452/01a2bcd2-807d-75d3-a968-8adf9498e452/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-807d-75d3-a968-8adf9498e452/01a2bcd2-807d-75d3-a968-8adf9498e452/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-807d-75d3-a968-8adf9498e452/01a2bcd2-807d-75d3-a968-8adf9498e452/1",
+      "sdk": "python",
+      "workflow_type": "cancel_sleep",
+      "workflow_id": "01a2bcd2-807d-75d3-a968-8adf9498e452",
+      "run_id": "01a2bcd2-807d-75d3-a968-8adf9498e452",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-807d-75d3-a968-8adf9498e452/01a2bcd2-807d-75d3-a968-8adf9498e452/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-807d-75d3-a968-8adf9498e452/01a2bcd2-807d-75d3-a968-8adf9498e452/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-807d-75d3-a968-8adf9498e452/01a2bcd2-807d-75d3-a968-8adf9498e452/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/0",
+      "sdk": "python",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0",
+      "run_id": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/1",
+      "sdk": "python",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0",
+      "run_id": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/2",
+      "sdk": "python",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0",
+      "run_id": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/01a2bcd2-839e-7ae0-8a82-3e13185d83a0/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/0",
+      "sdk": "python",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16",
+      "run_id": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/1",
+      "sdk": "python",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16",
+      "run_id": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/2",
+      "sdk": "python",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16",
+      "run_id": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/3",
+      "sdk": "python",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16",
+      "run_id": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/3"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/01a2bcd2-8fec-7cf0-9ea5-9ce0d8097d16/000007-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/0",
+      "sdk": "python",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "run_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/1",
+      "sdk": "python",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "run_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/2",
+      "sdk": "python",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "run_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/3",
+      "sdk": "python",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "run_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/3"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000007-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/4",
+      "sdk": "python",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "run_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/4"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000009-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/5",
+      "sdk": "python",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "run_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/5"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000011-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/6",
+      "sdk": "python",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "run_id": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c",
+      "activation": 6,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/6"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000012-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/01a2bcd2-926d-70f2-ba3f-cece42d73e2c/000013-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/0",
+      "sdk": "python",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "run_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/1",
+      "sdk": "python",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "run_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/2",
+      "sdk": "python",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "run_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/3",
+      "sdk": "python",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "run_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/3"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000007-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/4",
+      "sdk": "python",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "run_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/4"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000009-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/5",
+      "sdk": "python",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "run_id": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/5"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/01a2bcd2-936a-7e92-8bf3-f2b5828bd116/000011-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-9432-7920-915e-34a5a00b8f89/01a2bcd2-9432-7920-915e-34a5a00b8f89/0",
+      "sdk": "python",
+      "workflow_type": "child_id_changes_on_replay",
+      "workflow_id": "01a2bcd2-9432-7920-915e-34a5a00b8f89",
+      "run_id": "01a2bcd2-9432-7920-915e-34a5a00b8f89",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-9432-7920-915e-34a5a00b8f89/01a2bcd2-9432-7920-915e-34a5a00b8f89/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-9432-7920-915e-34a5a00b8f89/01a2bcd2-9432-7920-915e-34a5a00b8f89/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-9432-7920-915e-34a5a00b8f89/01a2bcd2-9432-7920-915e-34a5a00b8f89/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-9444-72e1-9360-62bb3a0eff2b/01a2bcd2-9444-72e1-9360-62bb3a0eff2b/0",
+      "sdk": "python",
+      "workflow_type": "counted_child",
+      "workflow_id": "01a2bcd2-9444-72e1-9360-62bb3a0eff2b",
+      "run_id": "01a2bcd2-9444-72e1-9360-62bb3a0eff2b",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-9444-72e1-9360-62bb3a0eff2b/01a2bcd2-9444-72e1-9360-62bb3a0eff2b/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-9444-72e1-9360-62bb3a0eff2b/01a2bcd2-9444-72e1-9360-62bb3a0eff2b/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-9444-72e1-9360-62bb3a0eff2b/01a2bcd2-9444-72e1-9360-62bb3a0eff2b/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-a842-7ff2-a957-ceb19422362f/01a2bcd2-a842-7ff2-a957-ceb19422362f/0",
+      "sdk": "python",
+      "workflow_type": "task_added_on_replay",
+      "workflow_id": "01a2bcd2-a842-7ff2-a957-ceb19422362f",
+      "run_id": "01a2bcd2-a842-7ff2-a957-ceb19422362f",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-a842-7ff2-a957-ceb19422362f/01a2bcd2-a842-7ff2-a957-ceb19422362f/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-a842-7ff2-a957-ceb19422362f/01a2bcd2-a842-7ff2-a957-ceb19422362f/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-a842-7ff2-a957-ceb19422362f/01a2bcd2-a842-7ff2-a957-ceb19422362f/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-a842-7ff2-a957-ceb19422362f/01a2bcd2-a842-7ff2-a957-ceb19422362f/1",
+      "sdk": "python",
+      "workflow_type": "task_added_on_replay",
+      "workflow_id": "01a2bcd2-a842-7ff2-a957-ceb19422362f",
+      "run_id": "01a2bcd2-a842-7ff2-a957-ceb19422362f",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-a842-7ff2-a957-ceb19422362f/01a2bcd2-a842-7ff2-a957-ceb19422362f/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-a842-7ff2-a957-ceb19422362f/01a2bcd2-a842-7ff2-a957-ceb19422362f/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-a842-7ff2-a957-ceb19422362f/01a2bcd2-a842-7ff2-a957-ceb19422362f/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-c0a4-76e0-916c-971dd89fd4db/01a2bcd2-c0a4-76e0-916c-971dd89fd4db/0",
+      "sdk": "python",
+      "workflow_type": "long_activation",
+      "workflow_id": "01a2bcd2-c0a4-76e0-916c-971dd89fd4db",
+      "run_id": "01a2bcd2-c0a4-76e0-916c-971dd89fd4db",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-c0a4-76e0-916c-971dd89fd4db/01a2bcd2-c0a4-76e0-916c-971dd89fd4db/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-c0a4-76e0-916c-971dd89fd4db/01a2bcd2-c0a4-76e0-916c-971dd89fd4db/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-c0a4-76e0-916c-971dd89fd4db/01a2bcd2-c0a4-76e0-916c-971dd89fd4db/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/0",
+      "sdk": "python",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "run_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/1",
+      "sdk": "python",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "run_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/2",
+      "sdk": "python",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "run_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/3",
+      "sdk": "python",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "run_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/3"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000007-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/4",
+      "sdk": "python",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "run_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/4"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000009-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/5",
+      "sdk": "python",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "run_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/5"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000011-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/6",
+      "sdk": "python",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "run_id": "01a2bcd2-efb8-7f01-b433-3338cc34d405",
+      "activation": 6,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/6"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000012-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-efb8-7f01-b433-3338cc34d405/01a2bcd2-efb8-7f01-b433-3338cc34d405/000013-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f090-7161-b0e1-651345e54db9/01a2bcd2-f090-7161-b0e1-651345e54db9/0",
+      "sdk": "python",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-f090-7161-b0e1-651345e54db9",
+      "run_id": "01a2bcd2-f090-7161-b0e1-651345e54db9",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f090-7161-b0e1-651345e54db9/01a2bcd2-f090-7161-b0e1-651345e54db9/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f090-7161-b0e1-651345e54db9/01a2bcd2-f090-7161-b0e1-651345e54db9/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f090-7161-b0e1-651345e54db9/01a2bcd2-f090-7161-b0e1-651345e54db9/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f0a7-78a2-8431-85f98f039cbf/01a2bcd2-f0a7-78a2-8431-85f98f039cbf/0",
+      "sdk": "python",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-f0a7-78a2-8431-85f98f039cbf",
+      "run_id": "01a2bcd2-f0a7-78a2-8431-85f98f039cbf",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f0a7-78a2-8431-85f98f039cbf/01a2bcd2-f0a7-78a2-8431-85f98f039cbf/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f0a7-78a2-8431-85f98f039cbf/01a2bcd2-f0a7-78a2-8431-85f98f039cbf/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f0a7-78a2-8431-85f98f039cbf/01a2bcd2-f0a7-78a2-8431-85f98f039cbf/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b/01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b/0",
+      "sdk": "python",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b",
+      "run_id": "01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b/01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b/01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b/01a2bcd2-f0bc-7702-a2b5-33ba9eeaee6b/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f0d2-7712-94a7-94e4835fd912/01a2bcd2-f0d2-7712-94a7-94e4835fd912/0",
+      "sdk": "python",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-f0d2-7712-94a7-94e4835fd912",
+      "run_id": "01a2bcd2-f0d2-7712-94a7-94e4835fd912",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f0d2-7712-94a7-94e4835fd912/01a2bcd2-f0d2-7712-94a7-94e4835fd912/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f0d2-7712-94a7-94e4835fd912/01a2bcd2-f0d2-7712-94a7-94e4835fd912/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f0d2-7712-94a7-94e4835fd912/01a2bcd2-f0d2-7712-94a7-94e4835fd912/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87/01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87/0",
+      "sdk": "python",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87",
+      "run_id": "01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87/01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87/01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87/01a2bcd2-f0e6-7811-9e9f-64ef92bd0a87/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f0fd-7881-865f-a002008be0c6/01a2bcd2-f0fd-7881-865f-a002008be0c6/0",
+      "sdk": "python",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-f0fd-7881-865f-a002008be0c6",
+      "run_id": "01a2bcd2-f0fd-7881-865f-a002008be0c6",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f0fd-7881-865f-a002008be0c6/01a2bcd2-f0fd-7881-865f-a002008be0c6/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f0fd-7881-865f-a002008be0c6/01a2bcd2-f0fd-7881-865f-a002008be0c6/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f0fd-7881-865f-a002008be0c6/01a2bcd2-f0fd-7881-865f-a002008be0c6/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f111-7dd1-9da6-216a7c375af5/01a2bcd2-f111-7dd1-9da6-216a7c375af5/0",
+      "sdk": "python",
+      "workflow_type": "list_input",
+      "workflow_id": "01a2bcd2-f111-7dd1-9da6-216a7c375af5",
+      "run_id": "01a2bcd2-f111-7dd1-9da6-216a7c375af5",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f111-7dd1-9da6-216a7c375af5/01a2bcd2-f111-7dd1-9da6-216a7c375af5/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f111-7dd1-9da6-216a7c375af5/01a2bcd2-f111-7dd1-9da6-216a7c375af5/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f111-7dd1-9da6-216a7c375af5/01a2bcd2-f111-7dd1-9da6-216a7c375af5/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f111-7dd1-9da6-216a7c375af5/01a2bcd2-f111-7dd1-9da6-216a7c375af5/1",
+      "sdk": "python",
+      "workflow_type": "list_input",
+      "workflow_id": "01a2bcd2-f111-7dd1-9da6-216a7c375af5",
+      "run_id": "01a2bcd2-f111-7dd1-9da6-216a7c375af5",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f111-7dd1-9da6-216a7c375af5/01a2bcd2-f111-7dd1-9da6-216a7c375af5/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f111-7dd1-9da6-216a7c375af5/01a2bcd2-f111-7dd1-9da6-216a7c375af5/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f111-7dd1-9da6-216a7c375af5/01a2bcd2-f111-7dd1-9da6-216a7c375af5/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/0",
+      "sdk": "python",
+      "workflow_type": "several_arguments",
+      "workflow_id": "01a2bcd2-f146-7193-9b7a-c2c1ab6890c1",
+      "run_id": "01a2bcd2-f146-7193-9b7a-c2c1ab6890c1",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/1",
+      "sdk": "python",
+      "workflow_type": "several_arguments",
+      "workflow_id": "01a2bcd2-f146-7193-9b7a-c2c1ab6890c1",
+      "run_id": "01a2bcd2-f146-7193-9b7a-c2c1ab6890c1",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/01a2bcd2-f146-7193-9b7a-c2c1ab6890c1/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f183-7e41-8085-4b195fec567e/01a2bcd2-f183-7e41-8085-4b195fec567e/0",
+      "sdk": "python",
+      "workflow_type": "crash_mid_task",
+      "workflow_id": "01a2bcd2-f183-7e41-8085-4b195fec567e",
+      "run_id": "01a2bcd2-f183-7e41-8085-4b195fec567e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f183-7e41-8085-4b195fec567e/01a2bcd2-f183-7e41-8085-4b195fec567e/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f183-7e41-8085-4b195fec567e/01a2bcd2-f183-7e41-8085-4b195fec567e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f183-7e41-8085-4b195fec567e/01a2bcd2-f183-7e41-8085-4b195fec567e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd2-f183-7e41-8085-4b195fec567e/01a2bcd2-f183-7e41-8085-4b195fec567e/1",
+      "sdk": "python",
+      "workflow_type": "crash_mid_task",
+      "workflow_id": "01a2bcd2-f183-7e41-8085-4b195fec567e",
+      "run_id": "01a2bcd2-f183-7e41-8085-4b195fec567e",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd2-f183-7e41-8085-4b195fec567e/01a2bcd2-f183-7e41-8085-4b195fec567e/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd2-f183-7e41-8085-4b195fec567e/01a2bcd2-f183-7e41-8085-4b195fec567e/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd2-f183-7e41-8085-4b195fec567e/01a2bcd2-f183-7e41-8085-4b195fec567e/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/0",
+      "sdk": "python",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c",
+      "run_id": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/1",
+      "sdk": "python",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c",
+      "run_id": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/2",
+      "sdk": "python",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c",
+      "run_id": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/2"
+      },
+      "recorded_activation": "replay/python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/01a2bcd3-0fe6-72c2-a5bc-1f6a0630e03c/000005-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd3-1a94-7c70-9840-168a145ecf24/01a2bcd3-1a94-7c70-9840-168a145ecf24/0",
+      "sdk": "python",
+      "workflow_type": "task_timeout_terminal",
+      "workflow_id": "01a2bcd3-1a94-7c70-9840-168a145ecf24",
+      "run_id": "01a2bcd3-1a94-7c70-9840-168a145ecf24",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd3-1a94-7c70-9840-168a145ecf24/01a2bcd3-1a94-7c70-9840-168a145ecf24/0"
+      },
+      "recorded_activation": "replay/python/01a2bcd3-1a94-7c70-9840-168a145ecf24/01a2bcd3-1a94-7c70-9840-168a145ecf24/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd3-1a94-7c70-9840-168a145ecf24/01a2bcd3-1a94-7c70-9840-168a145ecf24/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/01a2bcd3-1a94-7c70-9840-168a145ecf24/01a2bcd3-1a94-7c70-9840-168a145ecf24/1",
+      "sdk": "python",
+      "workflow_type": "task_timeout_terminal",
+      "workflow_id": "01a2bcd3-1a94-7c70-9840-168a145ecf24",
+      "run_id": "01a2bcd3-1a94-7c70-9840-168a145ecf24",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "01a2bcd3-1a94-7c70-9840-168a145ecf24/01a2bcd3-1a94-7c70-9840-168a145ecf24/1"
+      },
+      "recorded_activation": "replay/python/01a2bcd3-1a94-7c70-9840-168a145ecf24/01a2bcd3-1a94-7c70-9840-168a145ecf24/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/01a2bcd3-1a94-7c70-9840-168a145ecf24/01a2bcd3-1a94-7c70-9840-168a145ecf24/000003-completion.pb"
+      }
+    },
+    {
+      "name": "python/67a1a5b5-d1a7-5d15-8e14-d6d297506664/67a1a5b5-d1a7-5d15-8e14-d6d297506664/0",
+      "sdk": "python",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "67a1a5b5-d1a7-5d15-8e14-d6d297506664",
+      "run_id": "67a1a5b5-d1a7-5d15-8e14-d6d297506664",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "67a1a5b5-d1a7-5d15-8e14-d6d297506664/67a1a5b5-d1a7-5d15-8e14-d6d297506664/0"
+      },
+      "recorded_activation": "replay/python/67a1a5b5-d1a7-5d15-8e14-d6d297506664/67a1a5b5-d1a7-5d15-8e14-d6d297506664/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/67a1a5b5-d1a7-5d15-8e14-d6d297506664/67a1a5b5-d1a7-5d15-8e14-d6d297506664/000001-completion.pb"
+      }
+    },
+    {
+      "name": "python/6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7/6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7/0",
+      "sdk": "python",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7",
+      "run_id": "6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/python/resolutions.json",
+        "key": "6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7/6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7/0"
+      },
+      "recorded_activation": "replay/python/6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7/6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/python/6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7/6b8c2f05-eeea-5f1d-b9b0-fd3a228d8bb7/000001-completion.pb"
+      }
+    }
+  ]
+}

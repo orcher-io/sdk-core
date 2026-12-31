@@ -1,0 +1,1944 @@
+{
+  "format": 1,
+  "namespace": "contract",
+  "vectors": [
+    {
+      "name": "rust/01a2bcd0-452d-7643-8d19-620159bbbd9d/01a2bcd0-452d-7643-8d19-620159bbbd9d/0",
+      "sdk": "rust",
+      "workflow_type": "echo",
+      "workflow_id": "01a2bcd0-452d-7643-8d19-620159bbbd9d",
+      "run_id": "01a2bcd0-452d-7643-8d19-620159bbbd9d",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-452d-7643-8d19-620159bbbd9d/01a2bcd0-452d-7643-8d19-620159bbbd9d/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-452d-7643-8d19-620159bbbd9d/01a2bcd0-452d-7643-8d19-620159bbbd9d/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-452d-7643-8d19-620159bbbd9d/01a2bcd0-452d-7643-8d19-620159bbbd9d/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-45fa-7163-9ed1-35429b23d250/01a2bcd0-45fa-7163-9ed1-35429b23d250/0",
+      "sdk": "rust",
+      "workflow_type": "catch_task_failure",
+      "workflow_id": "01a2bcd0-45fa-7163-9ed1-35429b23d250",
+      "run_id": "01a2bcd0-45fa-7163-9ed1-35429b23d250",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-45fa-7163-9ed1-35429b23d250/01a2bcd0-45fa-7163-9ed1-35429b23d250/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-45fa-7163-9ed1-35429b23d250/01a2bcd0-45fa-7163-9ed1-35429b23d250/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-45fa-7163-9ed1-35429b23d250/01a2bcd0-45fa-7163-9ed1-35429b23d250/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-45fa-7163-9ed1-35429b23d250/01a2bcd0-45fa-7163-9ed1-35429b23d250/1",
+      "sdk": "rust",
+      "workflow_type": "catch_task_failure",
+      "workflow_id": "01a2bcd0-45fa-7163-9ed1-35429b23d250",
+      "run_id": "01a2bcd0-45fa-7163-9ed1-35429b23d250",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-45fa-7163-9ed1-35429b23d250/01a2bcd0-45fa-7163-9ed1-35429b23d250/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-45fa-7163-9ed1-35429b23d250/01a2bcd0-45fa-7163-9ed1-35429b23d250/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-45fa-7163-9ed1-35429b23d250/01a2bcd0-45fa-7163-9ed1-35429b23d250/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-477f-7770-8e3d-892da8aca04e/01a2bcd0-477f-7770-8e3d-892da8aca04e/0",
+      "sdk": "rust",
+      "workflow_type": "task_retries_exhausted",
+      "workflow_id": "01a2bcd0-477f-7770-8e3d-892da8aca04e",
+      "run_id": "01a2bcd0-477f-7770-8e3d-892da8aca04e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-477f-7770-8e3d-892da8aca04e/01a2bcd0-477f-7770-8e3d-892da8aca04e/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-477f-7770-8e3d-892da8aca04e/01a2bcd0-477f-7770-8e3d-892da8aca04e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-477f-7770-8e3d-892da8aca04e/01a2bcd0-477f-7770-8e3d-892da8aca04e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-477f-7770-8e3d-892da8aca04e/01a2bcd0-477f-7770-8e3d-892da8aca04e/1",
+      "sdk": "rust",
+      "workflow_type": "task_retries_exhausted",
+      "workflow_id": "01a2bcd0-477f-7770-8e3d-892da8aca04e",
+      "run_id": "01a2bcd0-477f-7770-8e3d-892da8aca04e",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-477f-7770-8e3d-892da8aca04e/01a2bcd0-477f-7770-8e3d-892da8aca04e/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-477f-7770-8e3d-892da8aca04e/01a2bcd0-477f-7770-8e3d-892da8aca04e/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-477f-7770-8e3d-892da8aca04e/01a2bcd0-477f-7770-8e3d-892da8aca04e/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-6350-7762-afee-5c878293f812/01a2bcd0-6350-7762-afee-5c878293f812/0",
+      "sdk": "rust",
+      "workflow_type": "task_non_retryable_listed",
+      "workflow_id": "01a2bcd0-6350-7762-afee-5c878293f812",
+      "run_id": "01a2bcd0-6350-7762-afee-5c878293f812",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-6350-7762-afee-5c878293f812/01a2bcd0-6350-7762-afee-5c878293f812/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-6350-7762-afee-5c878293f812/01a2bcd0-6350-7762-afee-5c878293f812/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-6350-7762-afee-5c878293f812/01a2bcd0-6350-7762-afee-5c878293f812/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-6350-7762-afee-5c878293f812/01a2bcd0-6350-7762-afee-5c878293f812/1",
+      "sdk": "rust",
+      "workflow_type": "task_non_retryable_listed",
+      "workflow_id": "01a2bcd0-6350-7762-afee-5c878293f812",
+      "run_id": "01a2bcd0-6350-7762-afee-5c878293f812",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-6350-7762-afee-5c878293f812/01a2bcd0-6350-7762-afee-5c878293f812/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-6350-7762-afee-5c878293f812/01a2bcd0-6350-7762-afee-5c878293f812/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-6350-7762-afee-5c878293f812/01a2bcd0-6350-7762-afee-5c878293f812/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-6394-7833-8a8e-16a4933c7d67/01a2bcd0-6394-7833-8a8e-16a4933c7d67/0",
+      "sdk": "rust",
+      "workflow_type": "task_failure_type",
+      "workflow_id": "01a2bcd0-6394-7833-8a8e-16a4933c7d67",
+      "run_id": "01a2bcd0-6394-7833-8a8e-16a4933c7d67",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-6394-7833-8a8e-16a4933c7d67/01a2bcd0-6394-7833-8a8e-16a4933c7d67/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-6394-7833-8a8e-16a4933c7d67/01a2bcd0-6394-7833-8a8e-16a4933c7d67/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-6394-7833-8a8e-16a4933c7d67/01a2bcd0-6394-7833-8a8e-16a4933c7d67/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-6394-7833-8a8e-16a4933c7d67/01a2bcd0-6394-7833-8a8e-16a4933c7d67/1",
+      "sdk": "rust",
+      "workflow_type": "task_failure_type",
+      "workflow_id": "01a2bcd0-6394-7833-8a8e-16a4933c7d67",
+      "run_id": "01a2bcd0-6394-7833-8a8e-16a4933c7d67",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-6394-7833-8a8e-16a4933c7d67/01a2bcd0-6394-7833-8a8e-16a4933c7d67/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-6394-7833-8a8e-16a4933c7d67/01a2bcd0-6394-7833-8a8e-16a4933c7d67/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-6394-7833-8a8e-16a4933c7d67/01a2bcd0-6394-7833-8a8e-16a4933c7d67/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-63d3-7032-9714-edbd7182dcdc/01a2bcd0-63d3-7032-9714-edbd7182dcdc/0",
+      "sdk": "rust",
+      "workflow_type": "task_non_retryable_marked",
+      "workflow_id": "01a2bcd0-63d3-7032-9714-edbd7182dcdc",
+      "run_id": "01a2bcd0-63d3-7032-9714-edbd7182dcdc",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-63d3-7032-9714-edbd7182dcdc/01a2bcd0-63d3-7032-9714-edbd7182dcdc/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-63d3-7032-9714-edbd7182dcdc/01a2bcd0-63d3-7032-9714-edbd7182dcdc/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-63d3-7032-9714-edbd7182dcdc/01a2bcd0-63d3-7032-9714-edbd7182dcdc/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-63d3-7032-9714-edbd7182dcdc/01a2bcd0-63d3-7032-9714-edbd7182dcdc/1",
+      "sdk": "rust",
+      "workflow_type": "task_non_retryable_marked",
+      "workflow_id": "01a2bcd0-63d3-7032-9714-edbd7182dcdc",
+      "run_id": "01a2bcd0-63d3-7032-9714-edbd7182dcdc",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-63d3-7032-9714-edbd7182dcdc/01a2bcd0-63d3-7032-9714-edbd7182dcdc/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-63d3-7032-9714-edbd7182dcdc/01a2bcd0-63d3-7032-9714-edbd7182dcdc/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-63d3-7032-9714-edbd7182dcdc/01a2bcd0-63d3-7032-9714-edbd7182dcdc/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-6410-78d3-8e44-7904a017f611/01a2bcd0-6410-78d3-8e44-7904a017f611/0",
+      "sdk": "rust",
+      "workflow_type": "task_unlisted_retried",
+      "workflow_id": "01a2bcd0-6410-78d3-8e44-7904a017f611",
+      "run_id": "01a2bcd0-6410-78d3-8e44-7904a017f611",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-6410-78d3-8e44-7904a017f611/01a2bcd0-6410-78d3-8e44-7904a017f611/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-6410-78d3-8e44-7904a017f611/01a2bcd0-6410-78d3-8e44-7904a017f611/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-6410-78d3-8e44-7904a017f611/01a2bcd0-6410-78d3-8e44-7904a017f611/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-6410-78d3-8e44-7904a017f611/01a2bcd0-6410-78d3-8e44-7904a017f611/1",
+      "sdk": "rust",
+      "workflow_type": "task_unlisted_retried",
+      "workflow_id": "01a2bcd0-6410-78d3-8e44-7904a017f611",
+      "run_id": "01a2bcd0-6410-78d3-8e44-7904a017f611",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-6410-78d3-8e44-7904a017f611/01a2bcd0-6410-78d3-8e44-7904a017f611/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-6410-78d3-8e44-7904a017f611/01a2bcd0-6410-78d3-8e44-7904a017f611/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-6410-78d3-8e44-7904a017f611/01a2bcd0-6410-78d3-8e44-7904a017f611/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-827f-7880-abb2-dbfd9de01cea/01a2bcd0-827f-7880-abb2-dbfd9de01cea/0",
+      "sdk": "rust",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd0-827f-7880-abb2-dbfd9de01cea",
+      "run_id": "01a2bcd0-827f-7880-abb2-dbfd9de01cea",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-827f-7880-abb2-dbfd9de01cea/01a2bcd0-827f-7880-abb2-dbfd9de01cea/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-827f-7880-abb2-dbfd9de01cea/01a2bcd0-827f-7880-abb2-dbfd9de01cea/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-827f-7880-abb2-dbfd9de01cea/01a2bcd0-827f-7880-abb2-dbfd9de01cea/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-827f-7880-abb2-dbfd9de01cea/01a2bcd0-827f-7880-abb2-dbfd9de01cea/1",
+      "sdk": "rust",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd0-827f-7880-abb2-dbfd9de01cea",
+      "run_id": "01a2bcd0-827f-7880-abb2-dbfd9de01cea",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-827f-7880-abb2-dbfd9de01cea/01a2bcd0-827f-7880-abb2-dbfd9de01cea/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-827f-7880-abb2-dbfd9de01cea/01a2bcd0-827f-7880-abb2-dbfd9de01cea/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-827f-7880-abb2-dbfd9de01cea/01a2bcd0-827f-7880-abb2-dbfd9de01cea/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/0",
+      "sdk": "rust",
+      "workflow_type": "parent_starts_child",
+      "workflow_id": "01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2",
+      "run_id": "01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/1",
+      "sdk": "rust",
+      "workflow_type": "parent_starts_child",
+      "workflow_id": "01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2",
+      "run_id": "01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/01a2bcd0-82bb-7bd1-975f-78dd9cd91dc2/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-82c8-7cd3-a9d2-dab682f4f956/01a2bcd0-82c8-7cd3-a9d2-dab682f4f956/0",
+      "sdk": "rust",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd0-82c8-7cd3-a9d2-dab682f4f956",
+      "run_id": "01a2bcd0-82c8-7cd3-a9d2-dab682f4f956",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-82c8-7cd3-a9d2-dab682f4f956/01a2bcd0-82c8-7cd3-a9d2-dab682f4f956/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-82c8-7cd3-a9d2-dab682f4f956/01a2bcd0-82c8-7cd3-a9d2-dab682f4f956/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-82c8-7cd3-a9d2-dab682f4f956/01a2bcd0-82c8-7cd3-a9d2-dab682f4f956/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-8301-7942-8aa4-953fe6cc6069/01a2bcd0-8301-7942-8aa4-953fe6cc6069/0",
+      "sdk": "rust",
+      "workflow_type": "parent_catches_child_failure",
+      "workflow_id": "01a2bcd0-8301-7942-8aa4-953fe6cc6069",
+      "run_id": "01a2bcd0-8301-7942-8aa4-953fe6cc6069",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-8301-7942-8aa4-953fe6cc6069/01a2bcd0-8301-7942-8aa4-953fe6cc6069/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-8301-7942-8aa4-953fe6cc6069/01a2bcd0-8301-7942-8aa4-953fe6cc6069/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-8301-7942-8aa4-953fe6cc6069/01a2bcd0-8301-7942-8aa4-953fe6cc6069/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-8301-7942-8aa4-953fe6cc6069/01a2bcd0-8301-7942-8aa4-953fe6cc6069/1",
+      "sdk": "rust",
+      "workflow_type": "parent_catches_child_failure",
+      "workflow_id": "01a2bcd0-8301-7942-8aa4-953fe6cc6069",
+      "run_id": "01a2bcd0-8301-7942-8aa4-953fe6cc6069",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-8301-7942-8aa4-953fe6cc6069/01a2bcd0-8301-7942-8aa4-953fe6cc6069/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-8301-7942-8aa4-953fe6cc6069/01a2bcd0-8301-7942-8aa4-953fe6cc6069/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-8301-7942-8aa4-953fe6cc6069/01a2bcd0-8301-7942-8aa4-953fe6cc6069/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-830f-71d1-ba31-3aaf2099fb11/01a2bcd0-830f-71d1-ba31-3aaf2099fb11/0",
+      "sdk": "rust",
+      "workflow_type": "failing_child",
+      "workflow_id": "01a2bcd0-830f-71d1-ba31-3aaf2099fb11",
+      "run_id": "01a2bcd0-830f-71d1-ba31-3aaf2099fb11",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-830f-71d1-ba31-3aaf2099fb11/01a2bcd0-830f-71d1-ba31-3aaf2099fb11/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-830f-71d1-ba31-3aaf2099fb11/01a2bcd0-830f-71d1-ba31-3aaf2099fb11/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/rust/01a2bcd0-830f-71d1-ba31-3aaf2099fb11/01a2bcd0-830f-71d1-ba31-3aaf2099fb11/000001-failure.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/0",
+      "sdk": "rust",
+      "workflow_type": "parent_retries_child",
+      "workflow_id": "01a2bcd0-8348-79e3-b8b7-09cef40a61e1",
+      "run_id": "01a2bcd0-8348-79e3-b8b7-09cef40a61e1",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-8348-79e3-b8b7-09cef40a61e1/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/1",
+      "sdk": "rust",
+      "workflow_type": "parent_retries_child",
+      "workflow_id": "01a2bcd0-8348-79e3-b8b7-09cef40a61e1",
+      "run_id": "01a2bcd0-8348-79e3-b8b7-09cef40a61e1",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-8348-79e3-b8b7-09cef40a61e1/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/01a2bcd0-8348-79e3-b8b7-09cef40a61e1/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-8355-7730-8602-7631b4db6cba/01a2bcd0-8355-7730-8602-7631b4db6cba/0",
+      "sdk": "rust",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "01a2bcd0-8355-7730-8602-7631b4db6cba",
+      "run_id": "01a2bcd0-8355-7730-8602-7631b4db6cba",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-8355-7730-8602-7631b4db6cba/01a2bcd0-8355-7730-8602-7631b4db6cba/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-8355-7730-8602-7631b4db6cba/01a2bcd0-8355-7730-8602-7631b4db6cba/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/rust/01a2bcd0-8355-7730-8602-7631b4db6cba/01a2bcd0-8355-7730-8602-7631b4db6cba/000001-failure.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/0",
+      "sdk": "rust",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd0-879c-76c0-8a63-0a2af370f977",
+      "run_id": "01a2bcd0-879c-76c0-8a63-0a2af370f977",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/1",
+      "sdk": "rust",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd0-879c-76c0-8a63-0a2af370f977",
+      "run_id": "01a2bcd0-879c-76c0-8a63-0a2af370f977",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/2",
+      "sdk": "rust",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd0-879c-76c0-8a63-0a2af370f977",
+      "run_id": "01a2bcd0-879c-76c0-8a63-0a2af370f977",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-879c-76c0-8a63-0a2af370f977/01a2bcd0-879c-76c0-8a63-0a2af370f977/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-87a8-7990-a1e4-73f9a6d944e4/01a2bcd0-87a8-7990-a1e4-73f9a6d944e4/0",
+      "sdk": "rust",
+      "workflow_type": "non_retryable_first_run",
+      "workflow_id": "01a2bcd0-87a8-7990-a1e4-73f9a6d944e4",
+      "run_id": "01a2bcd0-87a8-7990-a1e4-73f9a6d944e4",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-87a8-7990-a1e4-73f9a6d944e4/01a2bcd0-87a8-7990-a1e4-73f9a6d944e4/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-87a8-7990-a1e4-73f9a6d944e4/01a2bcd0-87a8-7990-a1e4-73f9a6d944e4/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/rust/01a2bcd0-87a8-7990-a1e4-73f9a6d944e4/01a2bcd0-87a8-7990-a1e4-73f9a6d944e4/000001-failure.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-87d4-7bb2-90be-1a0760788634/01a2bcd0-87d4-7bb2-90be-1a0760788634/0",
+      "sdk": "rust",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "01a2bcd0-87d4-7bb2-90be-1a0760788634",
+      "run_id": "01a2bcd0-87d4-7bb2-90be-1a0760788634",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-87d4-7bb2-90be-1a0760788634/01a2bcd0-87d4-7bb2-90be-1a0760788634/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-87d4-7bb2-90be-1a0760788634/01a2bcd0-87d4-7bb2-90be-1a0760788634/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/rust/01a2bcd0-87d4-7bb2-90be-1a0760788634/01a2bcd0-87d4-7bb2-90be-1a0760788634/000001-failure.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-8c53-7961-b110-c9afce87ea78/01a2bcd0-8c53-7961-b110-c9afce87ea78/0",
+      "sdk": "rust",
+      "workflow_type": "restart_once",
+      "workflow_id": "01a2bcd0-8c53-7961-b110-c9afce87ea78",
+      "run_id": "01a2bcd0-8c53-7961-b110-c9afce87ea78",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-8c53-7961-b110-c9afce87ea78/01a2bcd0-8c53-7961-b110-c9afce87ea78/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-8c53-7961-b110-c9afce87ea78/01a2bcd0-8c53-7961-b110-c9afce87ea78/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-8c53-7961-b110-c9afce87ea78/01a2bcd0-8c53-7961-b110-c9afce87ea78/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-8c60-7660-b9b4-ba6fde7066d8/01a2bcd0-8c60-7660-b9b4-ba6fde7066d8/0",
+      "sdk": "rust",
+      "workflow_type": "restart_once",
+      "workflow_id": "01a2bcd0-8c60-7660-b9b4-ba6fde7066d8",
+      "run_id": "01a2bcd0-8c60-7660-b9b4-ba6fde7066d8",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-8c60-7660-b9b4-ba6fde7066d8/01a2bcd0-8c60-7660-b9b4-ba6fde7066d8/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-8c60-7660-b9b4-ba6fde7066d8/01a2bcd0-8c60-7660-b9b4-ba6fde7066d8/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-8c60-7660-b9b4-ba6fde7066d8/01a2bcd0-8c60-7660-b9b4-ba6fde7066d8/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/0",
+      "sdk": "rust",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891",
+      "run_id": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/1",
+      "sdk": "rust",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891",
+      "run_id": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/2",
+      "sdk": "rust",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891",
+      "run_id": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/01a2bcd0-9814-7e10-8cb7-bf51a33fa891/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9827-7cf2-b085-86225f71ca98/01a2bcd0-9827-7cf2-b085-86225f71ca98/0",
+      "sdk": "rust",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd0-9827-7cf2-b085-86225f71ca98",
+      "run_id": "01a2bcd0-9827-7cf2-b085-86225f71ca98",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9827-7cf2-b085-86225f71ca98/01a2bcd0-9827-7cf2-b085-86225f71ca98/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9827-7cf2-b085-86225f71ca98/01a2bcd0-9827-7cf2-b085-86225f71ca98/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9827-7cf2-b085-86225f71ca98/01a2bcd0-9827-7cf2-b085-86225f71ca98/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-982e-7353-8912-b0f47839d149/01a2bcd0-982e-7353-8912-b0f47839d149/0",
+      "sdk": "rust",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd0-982e-7353-8912-b0f47839d149",
+      "run_id": "01a2bcd0-982e-7353-8912-b0f47839d149",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-982e-7353-8912-b0f47839d149/01a2bcd0-982e-7353-8912-b0f47839d149/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-982e-7353-8912-b0f47839d149/01a2bcd0-982e-7353-8912-b0f47839d149/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-982e-7353-8912-b0f47839d149/01a2bcd0-982e-7353-8912-b0f47839d149/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9869-7012-b8a4-ef9b20513331/01a2bcd0-9869-7012-b8a4-ef9b20513331/0",
+      "sdk": "rust",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd0-9869-7012-b8a4-ef9b20513331",
+      "run_id": "01a2bcd0-9869-7012-b8a4-ef9b20513331",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9869-7012-b8a4-ef9b20513331/01a2bcd0-9869-7012-b8a4-ef9b20513331/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9869-7012-b8a4-ef9b20513331/01a2bcd0-9869-7012-b8a4-ef9b20513331/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9869-7012-b8a4-ef9b20513331/01a2bcd0-9869-7012-b8a4-ef9b20513331/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9869-7012-b8a4-ef9b20513331/01a2bcd0-9869-7012-b8a4-ef9b20513331/1",
+      "sdk": "rust",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd0-9869-7012-b8a4-ef9b20513331",
+      "run_id": "01a2bcd0-9869-7012-b8a4-ef9b20513331",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9869-7012-b8a4-ef9b20513331/01a2bcd0-9869-7012-b8a4-ef9b20513331/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9869-7012-b8a4-ef9b20513331/01a2bcd0-9869-7012-b8a4-ef9b20513331/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9869-7012-b8a4-ef9b20513331/01a2bcd0-9869-7012-b8a4-ef9b20513331/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/0",
+      "sdk": "rust",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b",
+      "run_id": "01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/1",
+      "sdk": "rust",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b",
+      "run_id": "01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/01a2bcd0-9c78-7021-8fb5-fbc9aa799d3b/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9cac-7e52-9534-5d67a2eae710/01a2bcd0-9cac-7e52-9534-5d67a2eae710/0",
+      "sdk": "rust",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd0-9cac-7e52-9534-5d67a2eae710",
+      "run_id": "01a2bcd0-9cac-7e52-9534-5d67a2eae710",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9cac-7e52-9534-5d67a2eae710/01a2bcd0-9cac-7e52-9534-5d67a2eae710/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9cac-7e52-9534-5d67a2eae710/01a2bcd0-9cac-7e52-9534-5d67a2eae710/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9cac-7e52-9534-5d67a2eae710/01a2bcd0-9cac-7e52-9534-5d67a2eae710/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9cac-7e52-9534-5d67a2eae710/01a2bcd0-9cac-7e52-9534-5d67a2eae710/1",
+      "sdk": "rust",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd0-9cac-7e52-9534-5d67a2eae710",
+      "run_id": "01a2bcd0-9cac-7e52-9534-5d67a2eae710",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9cac-7e52-9534-5d67a2eae710/01a2bcd0-9cac-7e52-9534-5d67a2eae710/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9cac-7e52-9534-5d67a2eae710/01a2bcd0-9cac-7e52-9534-5d67a2eae710/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9cac-7e52-9534-5d67a2eae710/01a2bcd0-9cac-7e52-9534-5d67a2eae710/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9f10-7c63-9412-c2adbf49a0ad/01a2bcd0-9f10-7c63-9412-c2adbf49a0ad/0",
+      "sdk": "rust",
+      "workflow_type": "typed_failure",
+      "workflow_id": "01a2bcd0-9f10-7c63-9412-c2adbf49a0ad",
+      "run_id": "01a2bcd0-9f10-7c63-9412-c2adbf49a0ad",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9f10-7c63-9412-c2adbf49a0ad/01a2bcd0-9f10-7c63-9412-c2adbf49a0ad/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9f10-7c63-9412-c2adbf49a0ad/01a2bcd0-9f10-7c63-9412-c2adbf49a0ad/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/rust/01a2bcd0-9f10-7c63-9412-c2adbf49a0ad/01a2bcd0-9f10-7c63-9412-c2adbf49a0ad/000001-failure.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9f26-76f3-96f3-5d6c12229eda/01a2bcd0-9f26-76f3-96f3-5d6c12229eda/0",
+      "sdk": "rust",
+      "workflow_type": "report_attempt",
+      "workflow_id": "01a2bcd0-9f26-76f3-96f3-5d6c12229eda",
+      "run_id": "01a2bcd0-9f26-76f3-96f3-5d6c12229eda",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9f26-76f3-96f3-5d6c12229eda/01a2bcd0-9f26-76f3-96f3-5d6c12229eda/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9f26-76f3-96f3-5d6c12229eda/01a2bcd0-9f26-76f3-96f3-5d6c12229eda/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9f26-76f3-96f3-5d6c12229eda/01a2bcd0-9f26-76f3-96f3-5d6c12229eda/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/0",
+      "sdk": "rust",
+      "workflow_type": "task_timeouts_echo",
+      "workflow_id": "01a2bcd0-9f3a-7fd3-bdea-4cd439d31670",
+      "run_id": "01a2bcd0-9f3a-7fd3-bdea-4cd439d31670",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/1",
+      "sdk": "rust",
+      "workflow_type": "task_timeouts_echo",
+      "workflow_id": "01a2bcd0-9f3a-7fd3-bdea-4cd439d31670",
+      "run_id": "01a2bcd0-9f3a-7fd3-bdea-4cd439d31670",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/01a2bcd0-9f3a-7fd3-bdea-4cd439d31670/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/0",
+      "sdk": "rust",
+      "workflow_type": "outlive_heartbeat_timeout",
+      "workflow_id": "01a2bcd0-9f70-77b1-9a15-f68183fd2fdc",
+      "run_id": "01a2bcd0-9f70-77b1-9a15-f68183fd2fdc",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/1",
+      "sdk": "rust",
+      "workflow_type": "outlive_heartbeat_timeout",
+      "workflow_id": "01a2bcd0-9f70-77b1-9a15-f68183fd2fdc",
+      "run_id": "01a2bcd0-9f70-77b1-9a15-f68183fd2fdc",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/01a2bcd0-9f70-77b1-9a15-f68183fd2fdc/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/0",
+      "sdk": "rust",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd0-c6b5-7350-80f6-cb19a8fdf236",
+      "run_id": "01a2bcd0-c6b5-7350-80f6-cb19a8fdf236",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/1",
+      "sdk": "rust",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd0-c6b5-7350-80f6-cb19a8fdf236",
+      "run_id": "01a2bcd0-c6b5-7350-80f6-cb19a8fdf236",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/01a2bcd0-c6b5-7350-80f6-cb19a8fdf236/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-d692-7f32-a05c-69199850d526/01a2bcd0-d692-7f32-a05c-69199850d526/0",
+      "sdk": "rust",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd0-d692-7f32-a05c-69199850d526",
+      "run_id": "01a2bcd0-d692-7f32-a05c-69199850d526",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-d692-7f32-a05c-69199850d526/01a2bcd0-d692-7f32-a05c-69199850d526/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-d692-7f32-a05c-69199850d526/01a2bcd0-d692-7f32-a05c-69199850d526/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-d692-7f32-a05c-69199850d526/01a2bcd0-d692-7f32-a05c-69199850d526/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-d692-7f32-a05c-69199850d526/01a2bcd0-d692-7f32-a05c-69199850d526/1",
+      "sdk": "rust",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd0-d692-7f32-a05c-69199850d526",
+      "run_id": "01a2bcd0-d692-7f32-a05c-69199850d526",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-d692-7f32-a05c-69199850d526/01a2bcd0-d692-7f32-a05c-69199850d526/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-d692-7f32-a05c-69199850d526/01a2bcd0-d692-7f32-a05c-69199850d526/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-d692-7f32-a05c-69199850d526/01a2bcd0-d692-7f32-a05c-69199850d526/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-e285-71a1-aee1-fdab05a0438e/01a2bcd0-e285-71a1-aee1-fdab05a0438e/0",
+      "sdk": "rust",
+      "workflow_type": "wait_for_event_echo",
+      "workflow_id": "01a2bcd0-e285-71a1-aee1-fdab05a0438e",
+      "run_id": "01a2bcd0-e285-71a1-aee1-fdab05a0438e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-e285-71a1-aee1-fdab05a0438e/01a2bcd0-e285-71a1-aee1-fdab05a0438e/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-e285-71a1-aee1-fdab05a0438e/01a2bcd0-e285-71a1-aee1-fdab05a0438e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-e285-71a1-aee1-fdab05a0438e/01a2bcd0-e285-71a1-aee1-fdab05a0438e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-e285-71a1-aee1-fdab05a0438e/01a2bcd0-e285-71a1-aee1-fdab05a0438e/1",
+      "sdk": "rust",
+      "workflow_type": "wait_for_event_echo",
+      "workflow_id": "01a2bcd0-e285-71a1-aee1-fdab05a0438e",
+      "run_id": "01a2bcd0-e285-71a1-aee1-fdab05a0438e",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-e285-71a1-aee1-fdab05a0438e/01a2bcd0-e285-71a1-aee1-fdab05a0438e/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-e285-71a1-aee1-fdab05a0438e/01a2bcd0-e285-71a1-aee1-fdab05a0438e/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-e285-71a1-aee1-fdab05a0438e/01a2bcd0-e285-71a1-aee1-fdab05a0438e/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/0",
+      "sdk": "rust",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b",
+      "run_id": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/1",
+      "sdk": "rust",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b",
+      "run_id": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/2",
+      "sdk": "rust",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b",
+      "run_id": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/01a2bcd0-f06d-7d13-8966-c5e4149fd88b/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-f864-7422-afbb-65dc782eb142/01a2bcd0-f864-7422-afbb-65dc782eb142/0",
+      "sdk": "rust",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd0-f864-7422-afbb-65dc782eb142",
+      "run_id": "01a2bcd0-f864-7422-afbb-65dc782eb142",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-f864-7422-afbb-65dc782eb142/01a2bcd0-f864-7422-afbb-65dc782eb142/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-f864-7422-afbb-65dc782eb142/01a2bcd0-f864-7422-afbb-65dc782eb142/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-f864-7422-afbb-65dc782eb142/01a2bcd0-f864-7422-afbb-65dc782eb142/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-f864-7422-afbb-65dc782eb142/01a2bcd0-f864-7422-afbb-65dc782eb142/1",
+      "sdk": "rust",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd0-f864-7422-afbb-65dc782eb142",
+      "run_id": "01a2bcd0-f864-7422-afbb-65dc782eb142",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-f864-7422-afbb-65dc782eb142/01a2bcd0-f864-7422-afbb-65dc782eb142/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-f864-7422-afbb-65dc782eb142/01a2bcd0-f864-7422-afbb-65dc782eb142/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-f864-7422-afbb-65dc782eb142/01a2bcd0-f864-7422-afbb-65dc782eb142/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-fc74-7a70-a240-55bf20776d47/01a2bcd0-fc74-7a70-a240-55bf20776d47/0",
+      "sdk": "rust",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd0-fc74-7a70-a240-55bf20776d47",
+      "run_id": "01a2bcd0-fc74-7a70-a240-55bf20776d47",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-fc74-7a70-a240-55bf20776d47/01a2bcd0-fc74-7a70-a240-55bf20776d47/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-fc74-7a70-a240-55bf20776d47/01a2bcd0-fc74-7a70-a240-55bf20776d47/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-fc74-7a70-a240-55bf20776d47/01a2bcd0-fc74-7a70-a240-55bf20776d47/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd0-fc74-7a70-a240-55bf20776d47/01a2bcd0-fc74-7a70-a240-55bf20776d47/1",
+      "sdk": "rust",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd0-fc74-7a70-a240-55bf20776d47",
+      "run_id": "01a2bcd0-fc74-7a70-a240-55bf20776d47",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd0-fc74-7a70-a240-55bf20776d47/01a2bcd0-fc74-7a70-a240-55bf20776d47/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd0-fc74-7a70-a240-55bf20776d47/01a2bcd0-fc74-7a70-a240-55bf20776d47/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd0-fc74-7a70-a240-55bf20776d47/01a2bcd0-fc74-7a70-a240-55bf20776d47/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/0",
+      "sdk": "rust",
+      "workflow_type": "cancel_sleep",
+      "workflow_id": "01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c",
+      "run_id": "01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/1",
+      "sdk": "rust",
+      "workflow_type": "cancel_sleep",
+      "workflow_id": "01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c",
+      "run_id": "01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/01a2bcd1-007f-7ab0-b2f1-1954c64c0b5c/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/0",
+      "sdk": "rust",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd1-038d-7e51-90e8-5704d8c244e0",
+      "run_id": "01a2bcd1-038d-7e51-90e8-5704d8c244e0",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/1",
+      "sdk": "rust",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd1-038d-7e51-90e8-5704d8c244e0",
+      "run_id": "01a2bcd1-038d-7e51-90e8-5704d8c244e0",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/2",
+      "sdk": "rust",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd1-038d-7e51-90e8-5704d8c244e0",
+      "run_id": "01a2bcd1-038d-7e51-90e8-5704d8c244e0",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-038d-7e51-90e8-5704d8c244e0/01a2bcd1-038d-7e51-90e8-5704d8c244e0/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/0",
+      "sdk": "rust",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6",
+      "run_id": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/1",
+      "sdk": "rust",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6",
+      "run_id": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/2",
+      "sdk": "rust",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6",
+      "run_id": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/3",
+      "sdk": "rust",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6",
+      "run_id": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/3"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/01a2bcd1-0fdc-7d22-89ba-daffc8be1dc6/000007-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/0",
+      "sdk": "rust",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "run_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/1",
+      "sdk": "rust",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "run_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/2",
+      "sdk": "rust",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "run_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/3",
+      "sdk": "rust",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "run_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/3"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000007-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/4",
+      "sdk": "rust",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "run_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/4"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000009-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/5",
+      "sdk": "rust",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "run_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/5"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000011-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/6",
+      "sdk": "rust",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "run_id": "01a2bcd1-124b-7693-b572-f8ed7a130755",
+      "activation": 6,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/6"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000012-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-124b-7693-b572-f8ed7a130755/01a2bcd1-124b-7693-b572-f8ed7a130755/000013-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/0",
+      "sdk": "rust",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "run_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/1",
+      "sdk": "rust",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "run_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/2",
+      "sdk": "rust",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "run_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/3",
+      "sdk": "rust",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "run_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/3"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000007-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/4",
+      "sdk": "rust",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "run_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/4"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000009-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/5",
+      "sdk": "rust",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "run_id": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/5"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/01a2bcd1-130f-76f2-8055-d2f7f2eb7de8/000011-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-13a0-7583-a146-3f5688d0b7ac/01a2bcd1-13a0-7583-a146-3f5688d0b7ac/0",
+      "sdk": "rust",
+      "workflow_type": "child_id_changes_on_replay",
+      "workflow_id": "01a2bcd1-13a0-7583-a146-3f5688d0b7ac",
+      "run_id": "01a2bcd1-13a0-7583-a146-3f5688d0b7ac",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-13a0-7583-a146-3f5688d0b7ac/01a2bcd1-13a0-7583-a146-3f5688d0b7ac/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-13a0-7583-a146-3f5688d0b7ac/01a2bcd1-13a0-7583-a146-3f5688d0b7ac/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-13a0-7583-a146-3f5688d0b7ac/01a2bcd1-13a0-7583-a146-3f5688d0b7ac/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-13ad-7b02-b639-2a5c3f362a26/01a2bcd1-13ad-7b02-b639-2a5c3f362a26/0",
+      "sdk": "rust",
+      "workflow_type": "counted_child",
+      "workflow_id": "01a2bcd1-13ad-7b02-b639-2a5c3f362a26",
+      "run_id": "01a2bcd1-13ad-7b02-b639-2a5c3f362a26",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-13ad-7b02-b639-2a5c3f362a26/01a2bcd1-13ad-7b02-b639-2a5c3f362a26/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-13ad-7b02-b639-2a5c3f362a26/01a2bcd1-13ad-7b02-b639-2a5c3f362a26/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-13ad-7b02-b639-2a5c3f362a26/01a2bcd1-13ad-7b02-b639-2a5c3f362a26/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/0",
+      "sdk": "rust",
+      "workflow_type": "task_added_on_replay",
+      "workflow_id": "01a2bcd1-27a6-7fc0-a155-e13fa12ac995",
+      "run_id": "01a2bcd1-27a6-7fc0-a155-e13fa12ac995",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-27a6-7fc0-a155-e13fa12ac995/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/1",
+      "sdk": "rust",
+      "workflow_type": "task_added_on_replay",
+      "workflow_id": "01a2bcd1-27a6-7fc0-a155-e13fa12ac995",
+      "run_id": "01a2bcd1-27a6-7fc0-a155-e13fa12ac995",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-27a6-7fc0-a155-e13fa12ac995/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/01a2bcd1-27a6-7fc0-a155-e13fa12ac995/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8/01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8/0",
+      "sdk": "rust",
+      "workflow_type": "long_activation",
+      "workflow_id": "01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8",
+      "run_id": "01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8/01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8/01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8/01a2bcd1-3ff6-7e40-9cfb-0af3a6e573a8/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/0",
+      "sdk": "rust",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "run_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/1",
+      "sdk": "rust",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "run_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/2",
+      "sdk": "rust",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "run_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/3",
+      "sdk": "rust",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "run_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/3"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000007-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/4",
+      "sdk": "rust",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "run_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/4"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000009-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/5",
+      "sdk": "rust",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "run_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/5"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000011-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/6",
+      "sdk": "rust",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "run_id": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88",
+      "activation": 6,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/6"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000012-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/01a2bcd1-6f0d-75f2-b08a-22a9e6e61a88/000013-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-70c1-7430-b601-6b099aa56af9/01a2bcd1-70c1-7430-b601-6b099aa56af9/0",
+      "sdk": "rust",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd1-70c1-7430-b601-6b099aa56af9",
+      "run_id": "01a2bcd1-70c1-7430-b601-6b099aa56af9",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-70c1-7430-b601-6b099aa56af9/01a2bcd1-70c1-7430-b601-6b099aa56af9/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-70c1-7430-b601-6b099aa56af9/01a2bcd1-70c1-7430-b601-6b099aa56af9/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-70c1-7430-b601-6b099aa56af9/01a2bcd1-70c1-7430-b601-6b099aa56af9/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-70d9-7dc0-bbc6-a65a7305918e/01a2bcd1-70d9-7dc0-bbc6-a65a7305918e/0",
+      "sdk": "rust",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd1-70d9-7dc0-bbc6-a65a7305918e",
+      "run_id": "01a2bcd1-70d9-7dc0-bbc6-a65a7305918e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-70d9-7dc0-bbc6-a65a7305918e/01a2bcd1-70d9-7dc0-bbc6-a65a7305918e/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-70d9-7dc0-bbc6-a65a7305918e/01a2bcd1-70d9-7dc0-bbc6-a65a7305918e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-70d9-7dc0-bbc6-a65a7305918e/01a2bcd1-70d9-7dc0-bbc6-a65a7305918e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-70f4-7001-a602-2bdcc02691c1/01a2bcd1-70f4-7001-a602-2bdcc02691c1/0",
+      "sdk": "rust",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd1-70f4-7001-a602-2bdcc02691c1",
+      "run_id": "01a2bcd1-70f4-7001-a602-2bdcc02691c1",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-70f4-7001-a602-2bdcc02691c1/01a2bcd1-70f4-7001-a602-2bdcc02691c1/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-70f4-7001-a602-2bdcc02691c1/01a2bcd1-70f4-7001-a602-2bdcc02691c1/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-70f4-7001-a602-2bdcc02691c1/01a2bcd1-70f4-7001-a602-2bdcc02691c1/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-710b-7262-afdb-6a535a61f860/01a2bcd1-710b-7262-afdb-6a535a61f860/0",
+      "sdk": "rust",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd1-710b-7262-afdb-6a535a61f860",
+      "run_id": "01a2bcd1-710b-7262-afdb-6a535a61f860",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-710b-7262-afdb-6a535a61f860/01a2bcd1-710b-7262-afdb-6a535a61f860/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-710b-7262-afdb-6a535a61f860/01a2bcd1-710b-7262-afdb-6a535a61f860/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-710b-7262-afdb-6a535a61f860/01a2bcd1-710b-7262-afdb-6a535a61f860/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-7121-7803-a153-801b331c7f64/01a2bcd1-7121-7803-a153-801b331c7f64/0",
+      "sdk": "rust",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd1-7121-7803-a153-801b331c7f64",
+      "run_id": "01a2bcd1-7121-7803-a153-801b331c7f64",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-7121-7803-a153-801b331c7f64/01a2bcd1-7121-7803-a153-801b331c7f64/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-7121-7803-a153-801b331c7f64/01a2bcd1-7121-7803-a153-801b331c7f64/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-7121-7803-a153-801b331c7f64/01a2bcd1-7121-7803-a153-801b331c7f64/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-713a-7f53-9e34-a55385be0590/01a2bcd1-713a-7f53-9e34-a55385be0590/0",
+      "sdk": "rust",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd1-713a-7f53-9e34-a55385be0590",
+      "run_id": "01a2bcd1-713a-7f53-9e34-a55385be0590",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-713a-7f53-9e34-a55385be0590/01a2bcd1-713a-7f53-9e34-a55385be0590/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-713a-7f53-9e34-a55385be0590/01a2bcd1-713a-7f53-9e34-a55385be0590/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-713a-7f53-9e34-a55385be0590/01a2bcd1-713a-7f53-9e34-a55385be0590/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-7152-77d0-a808-e96fd68753cb/01a2bcd1-7152-77d0-a808-e96fd68753cb/0",
+      "sdk": "rust",
+      "workflow_type": "list_input",
+      "workflow_id": "01a2bcd1-7152-77d0-a808-e96fd68753cb",
+      "run_id": "01a2bcd1-7152-77d0-a808-e96fd68753cb",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-7152-77d0-a808-e96fd68753cb/01a2bcd1-7152-77d0-a808-e96fd68753cb/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-7152-77d0-a808-e96fd68753cb/01a2bcd1-7152-77d0-a808-e96fd68753cb/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-7152-77d0-a808-e96fd68753cb/01a2bcd1-7152-77d0-a808-e96fd68753cb/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-7152-77d0-a808-e96fd68753cb/01a2bcd1-7152-77d0-a808-e96fd68753cb/1",
+      "sdk": "rust",
+      "workflow_type": "list_input",
+      "workflow_id": "01a2bcd1-7152-77d0-a808-e96fd68753cb",
+      "run_id": "01a2bcd1-7152-77d0-a808-e96fd68753cb",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-7152-77d0-a808-e96fd68753cb/01a2bcd1-7152-77d0-a808-e96fd68753cb/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-7152-77d0-a808-e96fd68753cb/01a2bcd1-7152-77d0-a808-e96fd68753cb/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-7152-77d0-a808-e96fd68753cb/01a2bcd1-7152-77d0-a808-e96fd68753cb/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-7181-7561-b81c-50023acb49ea/01a2bcd1-7181-7561-b81c-50023acb49ea/0",
+      "sdk": "rust",
+      "workflow_type": "several_arguments",
+      "workflow_id": "01a2bcd1-7181-7561-b81c-50023acb49ea",
+      "run_id": "01a2bcd1-7181-7561-b81c-50023acb49ea",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-7181-7561-b81c-50023acb49ea/01a2bcd1-7181-7561-b81c-50023acb49ea/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-7181-7561-b81c-50023acb49ea/01a2bcd1-7181-7561-b81c-50023acb49ea/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-7181-7561-b81c-50023acb49ea/01a2bcd1-7181-7561-b81c-50023acb49ea/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-7181-7561-b81c-50023acb49ea/01a2bcd1-7181-7561-b81c-50023acb49ea/1",
+      "sdk": "rust",
+      "workflow_type": "several_arguments",
+      "workflow_id": "01a2bcd1-7181-7561-b81c-50023acb49ea",
+      "run_id": "01a2bcd1-7181-7561-b81c-50023acb49ea",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-7181-7561-b81c-50023acb49ea/01a2bcd1-7181-7561-b81c-50023acb49ea/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-7181-7561-b81c-50023acb49ea/01a2bcd1-7181-7561-b81c-50023acb49ea/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-7181-7561-b81c-50023acb49ea/01a2bcd1-7181-7561-b81c-50023acb49ea/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/0",
+      "sdk": "rust",
+      "workflow_type": "crash_mid_task",
+      "workflow_id": "01a2bcd1-71b1-75b0-b658-49f3f29f15d9",
+      "run_id": "01a2bcd1-71b1-75b0-b658-49f3f29f15d9",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-71b1-75b0-b658-49f3f29f15d9/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/1",
+      "sdk": "rust",
+      "workflow_type": "crash_mid_task",
+      "workflow_id": "01a2bcd1-71b1-75b0-b658-49f3f29f15d9",
+      "run_id": "01a2bcd1-71b1-75b0-b658-49f3f29f15d9",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-71b1-75b0-b658-49f3f29f15d9/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/01a2bcd1-71b1-75b0-b658-49f3f29f15d9/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/0",
+      "sdk": "rust",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd1-86a9-7741-9525-f157bef50d08",
+      "run_id": "01a2bcd1-86a9-7741-9525-f157bef50d08",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/1",
+      "sdk": "rust",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd1-86a9-7741-9525-f157bef50d08",
+      "run_id": "01a2bcd1-86a9-7741-9525-f157bef50d08",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/2",
+      "sdk": "rust",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd1-86a9-7741-9525-f157bef50d08",
+      "run_id": "01a2bcd1-86a9-7741-9525-f157bef50d08",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/2"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-86a9-7741-9525-f157bef50d08/01a2bcd1-86a9-7741-9525-f157bef50d08/000005-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-9331-7a91-93f9-6dd846656894/01a2bcd1-9331-7a91-93f9-6dd846656894/0",
+      "sdk": "rust",
+      "workflow_type": "task_timeout_terminal",
+      "workflow_id": "01a2bcd1-9331-7a91-93f9-6dd846656894",
+      "run_id": "01a2bcd1-9331-7a91-93f9-6dd846656894",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-9331-7a91-93f9-6dd846656894/01a2bcd1-9331-7a91-93f9-6dd846656894/0"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-9331-7a91-93f9-6dd846656894/01a2bcd1-9331-7a91-93f9-6dd846656894/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-9331-7a91-93f9-6dd846656894/01a2bcd1-9331-7a91-93f9-6dd846656894/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/01a2bcd1-9331-7a91-93f9-6dd846656894/01a2bcd1-9331-7a91-93f9-6dd846656894/1",
+      "sdk": "rust",
+      "workflow_type": "task_timeout_terminal",
+      "workflow_id": "01a2bcd1-9331-7a91-93f9-6dd846656894",
+      "run_id": "01a2bcd1-9331-7a91-93f9-6dd846656894",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "01a2bcd1-9331-7a91-93f9-6dd846656894/01a2bcd1-9331-7a91-93f9-6dd846656894/1"
+      },
+      "recorded_activation": "replay/rust/01a2bcd1-9331-7a91-93f9-6dd846656894/01a2bcd1-9331-7a91-93f9-6dd846656894/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/01a2bcd1-9331-7a91-93f9-6dd846656894/01a2bcd1-9331-7a91-93f9-6dd846656894/000003-completion.pb"
+      }
+    },
+    {
+      "name": "rust/09055bcd-a316-5bbc-94e8-a4b3eb4d2e37/09055bcd-a316-5bbc-94e8-a4b3eb4d2e37/0",
+      "sdk": "rust",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "09055bcd-a316-5bbc-94e8-a4b3eb4d2e37",
+      "run_id": "09055bcd-a316-5bbc-94e8-a4b3eb4d2e37",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "09055bcd-a316-5bbc-94e8-a4b3eb4d2e37/09055bcd-a316-5bbc-94e8-a4b3eb4d2e37/0"
+      },
+      "recorded_activation": "replay/rust/09055bcd-a316-5bbc-94e8-a4b3eb4d2e37/09055bcd-a316-5bbc-94e8-a4b3eb4d2e37/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/09055bcd-a316-5bbc-94e8-a4b3eb4d2e37/09055bcd-a316-5bbc-94e8-a4b3eb4d2e37/000001-completion.pb"
+      }
+    },
+    {
+      "name": "rust/c276dbca-bc34-55f5-bf12-e8b57ca4d847/c276dbca-bc34-55f5-bf12-e8b57ca4d847/0",
+      "sdk": "rust",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "c276dbca-bc34-55f5-bf12-e8b57ca4d847",
+      "run_id": "c276dbca-bc34-55f5-bf12-e8b57ca4d847",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/rust/resolutions.json",
+        "key": "c276dbca-bc34-55f5-bf12-e8b57ca4d847/c276dbca-bc34-55f5-bf12-e8b57ca4d847/0"
+      },
+      "recorded_activation": "replay/rust/c276dbca-bc34-55f5-bf12-e8b57ca4d847/c276dbca-bc34-55f5-bf12-e8b57ca4d847/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/rust/c276dbca-bc34-55f5-bf12-e8b57ca4d847/c276dbca-bc34-55f5-bf12-e8b57ca4d847/000001-completion.pb"
+      }
+    }
+  ]
+}
