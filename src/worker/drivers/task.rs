@@ -585,7 +585,7 @@ impl TaskDriver {
             )
             .gated(config.pressure.clone()),
         );
-        tracing::info!(
+        tracing::debug!(
             poller_count = poller_count,
             namespace = %config.namespace,
             task_queue = %config.task_queue,
@@ -816,7 +816,7 @@ impl TaskDriver {
     /// or [`shutdown`](Self::shutdown), or once the language SDK has dropped
     /// both its result sender and its work receiver.
     pub async fn run(&mut self) -> Result<()> {
-        tracing::info!(
+        tracing::debug!(
             namespace = %self.config.namespace,
             task_queue = %self.config.task_queue,
             identity = %self.config.identity,
@@ -998,7 +998,7 @@ impl TaskDriver {
 
             if work_closed && !stranded {
                 stranded = true;
-                tracing::info!("Language SDK stopped taking task work");
+                tracing::debug!("Language SDK stopped taking task work");
                 room = None;
                 // Nothing a poll brings back after this point can run here,
                 // so the pollers stop, abandoning any poll in flight.
@@ -1022,7 +1022,7 @@ impl TaskDriver {
                 && (tasks_closed || work_closed)
                 && (handed.is_empty() || results_closed || work_closed)
             {
-                tracing::info!("Task driver drained");
+                tracing::debug!("Task driver drained");
                 break;
             }
         }
@@ -1047,7 +1047,7 @@ impl TaskDriver {
         // heartbeats stop, and retries them.
         self.heartbeats.stop_all();
 
-        tracing::info!("Task driver stopped");
+        tracing::debug!("Task driver stopped");
         Ok(())
     }
 
@@ -1247,7 +1247,7 @@ async fn run_session_poller(
     queues: Arc<SessionQueues>,
     running: tokio::sync::watch::Receiver<bool>,
 ) {
-    tracing::info!(
+    tracing::debug!(
         session_queue = %session_queue,
         "Started session queue poller"
     );
@@ -1261,7 +1261,7 @@ async fn run_session_poller(
     queues.poller_ended(&session_queue);
     drop(poller);
     drop(running);
-    tracing::info!(session_queue = %session_queue, "Session queue poller stopped");
+    tracing::debug!(session_queue = %session_queue, "Session queue poller stopped");
 }
 
 #[cfg(test)]

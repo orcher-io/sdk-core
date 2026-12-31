@@ -1,0 +1,4 @@
+
+$01a2bcd2-0217-76d0-954b-f02b83582c04$01a2bcd2-0217-76d0-954b-f02b83582c04parent_catches_child_failure"contract0:(—≈…Ÿ–èáŒ R
+unknowndefault:|—≈…ŸÄÈÃ’F ≤e,01a2bcd2-0217-76d0-954b-f02b83582c04-child-0$01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d"failing_child:ß—≈…ŸêÈπ‰H ¬è,01a2bcd2-0217-76d0-954b-f02b83582c04-child-0"$01a2bcd2-0227-7d21-9f11-9a1aa09f7f0d*7
+5[WORKFLOW_EXECUTION_FAILED] intentional child failure@HZ—≈…Ÿ∏ïÿœb—≈…ŸË‰öÁj{}r8act1.MDFhMmJjZDItMDIxNy03NmQwLTk1NGItZjAyYjgzNTgyYzA0OjIÄä$01a2bcd2-0217-76d0-954b-f02b83582c04överify-1798464209429241795-9¢®

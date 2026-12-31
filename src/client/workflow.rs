@@ -308,6 +308,50 @@ impl WorkflowClient {
         request
     }
 
+    /// Sends `body` with `send`, and again while the engine answers that it
+    /// took the call back before any worker had it: UNAVAILABLE marked
+    /// `x-orcher-retry: not-delivered`. An engine that is stopping answers so for a query
+    /// or update no worker was handed yet, and another engine takes it. The
+    /// pause between attempts starts at 100 ms and doubles up to 2 s, as a
+    /// result wait's does, all within the client's timeout.
+    ///
+    /// An UNAVAILABLE without the mark is returned at once: a relay that
+    /// timed out, a connection that broke after sending, an engine that is
+    /// down or older. The call may have reached a worker then, and sending
+    /// an update again could run it twice.
+    async fn sent_until_available<T: Clone, R, Fut>(
+        &self,
+        body: T,
+        mut send: impl FnMut(tonic::Request<T>) -> Fut,
+    ) -> std::result::Result<tonic::Response<R>, tonic::Status>
+    where
+        Fut: std::future::Future<Output = std::result::Result<tonic::Response<R>, tonic::Status>>,
+    {
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        let mut pause = Duration::from_millis(100);
+        loop {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let mut request = tonic::Request::new(body.clone());
+            request.set_timeout(left.max(Duration::from_millis(1)));
+            match send(request).await {
+                Err(status) if not_delivered(&status) => {
+                    let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if left <= pause {
+                        return Err(status);
+                    }
+                    debug!(
+                        message = %status.message(),
+                        pause_ms = pause.as_millis(),
+                        "The engine cannot take the call now; sending it again"
+                    );
+                    tokio::time::sleep(pause).await;
+                    pause = (pause * 2).min(Duration::from_secs(2));
+                }
+                answer => return answer,
+            }
+        }
+    }
+
     /// Waits for a workflow's result, without a deadline, and returns its raw
     /// bytes.
     ///
@@ -733,6 +777,10 @@ impl WorkflowClient {
 
     /// Queries a running workflow with arguments already encoded, and returns
     /// the answer as it was encoded.
+    ///
+    /// A query an engine that is stopping took back undelivered is sent
+    /// again within the client's timeout; any other failure is returned at
+    /// once.
     pub async fn query_workflow_raw(
         &self,
         workflow_id: impl Into<String>,
@@ -752,10 +800,12 @@ impl WorkflowClient {
             ..Default::default()
         };
 
+        // A query changes nothing, so it is safe to send again.
         let response = self
-            .client
-            .clone()
-            .query_workflow(self.call(request))
+            .sent_until_available(request, |request| {
+                let mut client = self.client.clone();
+                async move { client.query_workflow(request).await }
+            })
             .await
             .map_err(|s| crate::wire::status::for_workflow(s, &workflow_id))?;
 
@@ -851,6 +901,11 @@ impl WorkflowClient {
     /// Sends an update with arguments already encoded to a running workflow,
     /// and returns its result as it was encoded.
     ///
+    /// Each call is one update under an id of its own. An engine that is
+    /// stopping takes back an update no worker was handed yet and says so;
+    /// the update is then sent again under the same id, within the client's
+    /// timeout. Any other failure is returned at once, never sent again.
+    ///
     /// # Errors
     ///
     /// Returns an internal error carrying the handler's message if the
@@ -871,14 +926,18 @@ impl WorkflowClient {
             namespace: self.namespace.clone(),
             update_type: update_name.into(),
             args: args_bytes,
-            update_id: String::new(),
+            // Chosen here rather than by the engine, so every attempt is the
+            // same update. It is sent again only when the engine took it back
+            // with no worker holding it.
+            update_id: uuid::Uuid::new_v4().to_string(),
             ..Default::default()
         };
 
         let response = self
-            .client
-            .clone()
-            .update_workflow(self.call(request))
+            .sent_until_available(request, |request| {
+                let mut client = self.client.clone();
+                async move { client.update_workflow(request).await }
+            })
             .await
             .map_err(|s| crate::wire::status::for_workflow(s, &workflow_id))?;
 
@@ -1529,6 +1588,22 @@ fn ended_without_message(status: WorkflowStatus) -> &'static str {
         WorkflowStatus::TimedOut => "Workflow timed out",
         _ => "Workflow ended without a result",
     }
+}
+
+/// The metadata an engine sets on an UNAVAILABLE answer to say it took the
+/// call back with no worker holding it, so sending it again is safe.
+const RETRY_METADATA: &str = "x-orcher-retry";
+/// Its value for a call no worker was handed.
+const NOT_DELIVERED: &str = "not-delivered";
+
+/// Whether `status` is an engine saying it took the call back undelivered.
+fn not_delivered(status: &tonic::Status) -> bool {
+    status.code() == tonic::Code::Unavailable
+        && status
+            .metadata()
+            .get(RETRY_METADATA)
+            .and_then(|value| value.to_str().ok())
+            == Some(NOT_DELIVERED)
 }
 
 #[cfg(test)]

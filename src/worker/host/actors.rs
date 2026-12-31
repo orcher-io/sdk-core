@@ -202,6 +202,23 @@ impl ActorService {
         )
     }
 
+    /// Ends `registration_id`, so the actor service routes the handlers'
+    /// operations to it no more.
+    pub(crate) async fn deregister(&self, service_id: &str, registration_id: &str) -> Result<()> {
+        let request = engine::DeregisterHandlersRequest {
+            service_id: service_id.to_string(),
+            namespace: self.namespace.clone(),
+            registration_id: registration_id.to_string(),
+            ..Default::default()
+        };
+        self.client
+            .clone()
+            .deregister_handlers(self.request(request))
+            .await
+            .map_err(crate::wire::status::error)?;
+        Ok(())
+    }
+
     /// Registers the worker's handlers; returns the registration.
     pub(crate) async fn register(
         &self,
@@ -384,9 +401,10 @@ pub(crate) fn follow_re_registration(
     })
 }
 
-/// On the session, the hello registers the actor handlers. Once the worker
-/// polls instead, registers them with the actor service and points the
-/// driver's polls and heartbeats at that registration.
+/// On the session, the hello registers the actor handlers. Each time the
+/// worker polls instead, registers them with the actor service and points
+/// the driver's polls and heartbeats at that registration; once it is on a
+/// stream again, ends that registration, so operations go to the session.
 pub(crate) fn register_on_fallback(
     session: std::sync::Arc<crate::worker::session::Session>,
     service: ActorService,
@@ -396,22 +414,46 @@ pub(crate) fn register_on_fallback(
     registration: RegistrationHandle,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        session.fell_back().await;
-        let mut wait = std::time::Duration::from_millis(500);
         loop {
-            match service.register(&service_id, &handlers, &metadata).await {
-                Ok(registration_id) => {
-                    tracing::info!(
-                        %registration_id,
-                        "Actor handlers registered: the worker polls for its operations"
-                    );
-                    registration.set(registration_id);
-                    return;
+            session.fell_back().await;
+            let mut wait = std::time::Duration::from_millis(500);
+            let registered = loop {
+                let attempt = tokio::select! {
+                    attempt = service.register(&service_id, &handlers, &metadata) => attempt,
+                    _ = session.back_on_stream() => break None,
+                };
+                match attempt {
+                    Ok(registration_id) => break Some(registration_id),
+                    Err(error) => {
+                        tracing::warn!(%error, "Registering the actor handlers failed; trying again");
+                        tokio::select! {
+                            _ = tokio::time::sleep(wait) => {}
+                            _ = session.back_on_stream() => break None,
+                        }
+                        wait = (wait * 2).min(std::time::Duration::from_secs(30));
+                    }
                 }
-                Err(error) => {
-                    tracing::warn!(%error, "Registering the actor handlers failed; trying again");
-                    tokio::time::sleep(wait).await;
-                    wait = (wait * 2).min(std::time::Duration::from_secs(30));
+            };
+            if let Some(registration_id) = registered {
+                tracing::info!(
+                    %registration_id,
+                    "Actor handlers registered: the worker polls for its operations"
+                );
+                registration.set(registration_id);
+            }
+            session.back_on_stream().await;
+            if let Some(registration_id) = registration.clear() {
+                match service.deregister(&service_id, &registration_id).await {
+                    Ok(()) => tracing::debug!(
+                        %registration_id,
+                        "Actor handlers' polling registration ended: the session carries them"
+                    ),
+                    Err(error) => tracing::warn!(
+                        %error,
+                        %registration_id,
+                        "Ending the actor handlers' polling registration failed; it lapses \
+                         without heartbeats"
+                    ),
                 }
             }
         }

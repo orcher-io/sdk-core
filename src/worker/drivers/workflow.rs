@@ -649,7 +649,7 @@ impl WorkflowDriver {
             config.session.clone(),
             Arc::clone(&credits),
         );
-        tracing::info!(
+        tracing::debug!(
             poller_count = poller_count,
             namespace = %config.namespace,
             task_queue = %config.task_queue,
@@ -811,7 +811,7 @@ impl WorkflowDriver {
     /// work can reach it (it has also dropped its work receiver, or the
     /// pollers have stopped).
     pub async fn run(&mut self) -> Result<()> {
-        tracing::info!(
+        tracing::debug!(
             namespace = %self.config.namespace,
             task_queue = %self.config.task_queue,
             identity = %self.config.identity,
@@ -1034,7 +1034,7 @@ impl WorkflowDriver {
 
             if work_closed && !stranded {
                 stranded = true;
-                tracing::info!("Language SDK stopped taking workflow work");
+                tracing::debug!("Language SDK stopped taking workflow work");
                 room = None;
                 // Nothing a poll brings back after this point can run here,
                 // so the pollers stop, abandoning any poll in flight.
@@ -1061,7 +1061,7 @@ impl WorkflowDriver {
                 && (tasks_closed || work_closed)
                 && (outstanding == 0 || results_closed || work_closed)
             {
-                tracing::info!("Workflow driver drained");
+                tracing::debug!("Workflow driver drained");
                 break;
             }
         }
@@ -1083,7 +1083,7 @@ impl WorkflowDriver {
         in_flight.finish(stop_by).await;
         self.renewals.stop_all();
 
-        tracing::info!("Workflow driver stopped");
+        tracing::debug!("Workflow driver stopped");
         Ok(())
     }
 
