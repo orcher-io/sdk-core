@@ -109,6 +109,9 @@ pub struct Script {
     pub streams: HashMap<String, Vec<(u64, Vec<u8>)>>,
     /// Serve worker sessions; otherwise the engine does not know them.
     pub serves_sessions: bool,
+    /// Refuse to open sessions as UNAVAILABLE, as an engine that is down
+    /// behind its balancer does, while it is set.
+    pub sessions_down: bool,
     /// The hello each session opened with.
     pub hellos: Vec<SessionHello>,
     /// Every credit message sessions sent, in order.
@@ -957,6 +960,9 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
         &self,
         request: Request<tonic::Streaming<WorkerMessage>>,
     ) -> Result<Response<tonic::codegen::BoxStream<EngineMessage>>, Status> {
+        if self.script().sessions_down {
+            return Err(Status::unavailable("the engine is down"));
+        }
         if !self.script().serves_sessions {
             return Err(Status::unimplemented("sessions are not served"));
         }

@@ -53,6 +53,10 @@ pub const DEFAULT_MAX_SESSIONS: usize = 10;
 /// has ended, unless configured.
 pub const DEFAULT_SESSION_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 
+/// How long a worker on the stream transport that fell back to polling
+/// first waits before it tries the stream again, unless configured.
+pub const DEFAULT_STREAM_RETRY: Duration = Duration::from_secs(30);
+
 /// One budget of work capacity the worker's workflow, task and actor drivers
 /// share, so the worker as a whole holds no more than it can run.
 ///
@@ -195,6 +199,13 @@ pub struct HostConfig {
     /// ([`Transport::Stream`](crate::Transport::Stream)). Actor operations
     /// are polled either way.
     pub transport: crate::Transport,
+    /// On [`Transport::Stream`](crate::Transport::Stream), how long after
+    /// falling back to polling the worker first tries to open the stream
+    /// again. Each try that fails doubles the wait, up to five minutes (or
+    /// this, if longer), with up to a fifth more at random. An engine that
+    /// does not serve the stream is tried every five minutes. Once a stream
+    /// opens, the worker takes its work from it again.
+    pub stream_retry: Duration,
     /// How many runs the language SDK keeps suspended between activations
     /// ("live runs", `docs/workflow-cache.md`). A run it holds is sent a
     /// continuation, carrying only its new outcomes, when nothing of the run
@@ -275,6 +286,7 @@ impl HostConfig {
             work_budget: None,
             pressure_limits: crate::PressureLimits::new(),
             transport: crate::Transport::Poll,
+            stream_retry: DEFAULT_STREAM_RETRY,
             max_live_runs: 0,
             kernel_holds_live_runs: false,
             live_run_idle_after: DEFAULT_LIVE_RUN_IDLE_AFTER,
@@ -438,9 +450,16 @@ impl HostConfig {
     /// Receives workflow activations and tasks by `transport`; see
     /// [`transport`](Self::transport). On [`Transport::Stream`](crate::Transport::Stream)
     /// the worker polls instead when the engine does not serve the stream,
-    /// or the stream keeps failing.
+    /// or the stream keeps failing, until a stream opens again.
     pub fn with_transport(mut self, transport: crate::Transport) -> Self {
         self.transport = transport;
+        self
+    }
+
+    /// First tries the stream again `retry` after falling back to polling;
+    /// see [`stream_retry`](Self::stream_retry).
+    pub fn with_stream_retry(mut self, retry: Duration) -> Self {
+        self.stream_retry = retry;
         self
     }
 
