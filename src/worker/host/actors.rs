@@ -126,6 +126,9 @@ pub(crate) struct ActorService {
     /// The worker session, on the stream transport: state calls go on it
     /// while it is open.
     session: Option<std::sync::Arc<crate::worker::session::Session>>,
+    /// How often the actor driver heartbeats, told to the actor service
+    /// with each registration so it waits for the beats this worker sends.
+    heartbeat_interval: std::time::Duration,
 }
 
 /// How long a state call made on the session waits for its answer.
@@ -155,6 +158,7 @@ impl ActorService {
             seal: config.connection.payload_seal.clone(),
             identity: config.identity.clone(),
             session,
+            heartbeat_interval: config.heartbeat_interval,
         })
     }
 
@@ -243,6 +247,10 @@ impl ActorService {
                 })
                 .collect(),
             metadata: metadata.clone(),
+            heartbeat_interval: Some(orcher_proto::prost_types::Duration {
+                seconds: i64::try_from(self.heartbeat_interval.as_secs()).unwrap_or(i64::MAX),
+                nanos: self.heartbeat_interval.subsec_nanos() as i32,
+            }),
             ..Default::default()
         };
         let response = self

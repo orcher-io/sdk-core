@@ -670,3 +670,25 @@ async fn every_actor_call_names_the_workers_namespace() {
         assert_eq!(namespace, "shop", "{method} named another namespace");
     }
 }
+
+/// The actor service is told how often the worker heartbeats, so it waits
+/// for the beats this worker sends rather than its own default's.
+#[tokio::test]
+async fn the_registration_names_the_heartbeat_interval() {
+    let engine = Engine::default();
+    let addr = engine.serve().await;
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_namespace("shop")
+            .with_heartbeat_interval(Duration::from_millis(2_500)),
+        handlers(),
+    )
+    .await
+    .unwrap();
+
+    let registration = engine.script().handler_registrations[0].clone();
+    let interval = registration.heartbeat_interval.expect("an interval");
+    assert_eq!((interval.seconds, interval.nanos), (2, 500_000_000));
+    host.shutdown().await;
+}
