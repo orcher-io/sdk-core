@@ -34,7 +34,7 @@ pub enum Error {
     Status(#[source] Status),
 
     /// Workflow not found.
-    #[error("Workflow not found: workflow_id={workflow_id}, run_id={run_id:?}")]
+    #[error("Workflow not found: {}", run_named(.workflow_id, .run_id))]
     #[non_exhaustive]
     WorkflowNotFound {
         workflow_id: String,
@@ -46,7 +46,7 @@ pub enum Error {
     /// Either an execution with this id is still open, or a closed one exists
     /// that the start's reuse policy does not allow reusing. `run_id` names
     /// that execution when the server reports it.
-    #[error("Workflow already exists: workflow_id={workflow_id}, run_id={run_id:?}")]
+    #[error("Workflow already exists: {}", run_named(.workflow_id, .run_id))]
     #[non_exhaustive]
     WorkflowAlreadyExists {
         workflow_id: String,
@@ -200,6 +200,15 @@ pub enum Error {
     /// Any other error, including a [`TaskFailure`].
     #[error(transparent)]
     Other(#[from] anyhow::Error),
+}
+
+/// `workflow_id`, and the run in brackets when one is named: as a person
+/// reads it, with no `Some` or `None`.
+fn run_named(workflow_id: &str, run_id: &Option<String>) -> String {
+    match run_id.as_deref().filter(|run| !run.is_empty()) {
+        Some(run) => format!("{workflow_id} (run {run})"),
+        None => workflow_id.to_string(),
+    }
 }
 
 /// `error` followed by each error in its source chain, as `error: cause: cause`.
@@ -801,6 +810,28 @@ mod tests {
         fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
             self.1.as_deref().map(|e| e as _)
         }
+    }
+
+    #[test]
+    fn a_missing_workflow_is_named_as_a_person_reads_it() {
+        let missing = |run_id: Option<&str>| {
+            Error::WorkflowNotFound {
+                workflow_id: "order-7".into(),
+                run_id: run_id.map(String::from),
+            }
+            .to_string()
+        };
+        assert_eq!(missing(None), "Workflow not found: order-7");
+        assert_eq!(missing(Some("")), "Workflow not found: order-7");
+        assert_eq!(
+            missing(Some("run-1")),
+            "Workflow not found: order-7 (run run-1)"
+        );
+        let taken = Error::WorkflowAlreadyExists {
+            workflow_id: "order-7".into(),
+            run_id: None,
+        };
+        assert_eq!(taken.to_string(), "Workflow already exists: order-7");
     }
 
     #[test]
