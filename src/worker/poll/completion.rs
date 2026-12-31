@@ -804,41 +804,93 @@ impl TaskIds {
 /// tasks, so a driver that is stopping waits for those too.
 ///
 /// The token is a credential, so it is never logged.
+///
+/// Every task reaches the language through [`HandedTasks::hand`], polled or
+/// eager, so each is counted once in the worker's wire and in-progress
+/// metrics, however it arrived.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct HandedTasks(Arc<parking_lot::Mutex<std::collections::HashMap<Vec<u8>, TaskIds>>>);
+pub(crate) struct HandedTasks(Arc<Handed>);
+
+#[derive(Debug, Default)]
+struct Handed {
+    tasks: parking_lot::Mutex<std::collections::HashMap<Vec<u8>, TaskIds>>,
+    wire: Arc<crate::observability::WireMetrics>,
+    metrics: parking_lot::Mutex<Option<Arc<crate::worker::metrics::WorkerMetrics>>>,
+}
 
 impl HandedTasks {
-    pub(crate) fn insert(&self, token: Vec<u8>, ids: TaskIds) {
-        self.0.lock().insert(token, ids);
+    /// No tasks outstanding yet; those handed over are counted in `wire`.
+    pub(crate) fn new(wire: Arc<crate::observability::WireMetrics>) -> Self {
+        Self(Arc::new(Handed {
+            wire,
+            ..Handed::default()
+        }))
+    }
+
+    /// Count the tasks handed over from now on as in progress in `metrics`.
+    pub(crate) fn count_in(&self, metrics: Arc<crate::worker::metrics::WorkerMetrics>) {
+        *self.0.metrics.lock() = Some(metrics);
+    }
+
+    fn metrics(&self) -> Option<Arc<crate::worker::metrics::WorkerMetrics>> {
+        self.0.metrics.lock().clone()
     }
 
     /// The ids of the task under `token`, which is no longer outstanding;
     /// empty for one never handed over here.
     pub(crate) fn remove(&self, token: &[u8]) -> TaskIds {
-        self.0.lock().remove(token).unwrap_or_default()
+        self.0.tasks.lock().remove(token).unwrap_or_default()
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.0.lock().len()
+        self.0.tasks.lock().len()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.lock().is_empty()
+        self.0.tasks.lock().is_empty()
     }
 
-    /// Hand `work` over through `sender`, counted as outstanding from before
-    /// it is sent, so a result that comes back at once finds it. On failure
-    /// it is not outstanding, and the work is given back.
+    /// Hand `work` to the language through `send`: outstanding and in
+    /// progress from before it is sent, so a result that comes back at once
+    /// finds it, and counted in the wire metrics once it is sent. If `send`
+    /// fails, the task is neither outstanding nor in progress.
+    pub(crate) fn hand<E>(
+        &self,
+        work: TaskWork,
+        send: impl FnOnce(TaskWork) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        let token = work.task.task_token.clone();
+        let input_bytes = work.task.input.len();
+        let metrics = self.metrics();
+        if let Some(metrics) = &metrics {
+            metrics.task_started();
+        }
+        self.0
+            .tasks
+            .lock()
+            .insert(token.clone(), TaskIds::of(&work));
+        let sent = send(work);
+        match &sent {
+            Ok(()) => self.0.wire.record_task(input_bytes),
+            Err(_) => {
+                self.remove(&token);
+                if let Some(metrics) = &metrics {
+                    metrics.task_finished(false);
+                }
+            }
+        }
+        sent
+    }
+
+    /// Hand `work` over through `sender` without waiting; see
+    /// [`HandedTasks::hand`]. On failure the work is given back.
     pub(crate) fn try_send(
         &self,
         sender: &mpsc::Sender<TaskWork>,
         work: TaskWork,
     ) -> std::result::Result<(), TaskWork> {
-        let token = work.task.task_token.clone();
-        self.insert(token.clone(), TaskIds::of(&work));
-        sender.try_send(work).map_err(|e| {
-            self.remove(&token);
-            e.into_inner()
+        self.hand(work, |work| {
+            sender.try_send(work).map_err(|e| e.into_inner())
         })
     }
 }

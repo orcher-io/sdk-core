@@ -540,6 +540,7 @@ impl TaskDriver {
         mpsc::UnboundedSender<SessionQueueChange>,
     )> {
         let config = Arc::new(config);
+        let handed = HandedTasks::new(Arc::clone(&config.wire));
 
         crate::transport::plaintext::check_credential_transport(
             &config.server_url,
@@ -661,7 +662,7 @@ impl TaskDriver {
             completion_retry: CompletionRetryConfig::default(),
             heartbeats,
             credits,
-            handed: HandedTasks::default(),
+            handed,
         };
 
         Ok((driver, work_receiver, result_sender, session_queue_tx))
@@ -670,6 +671,7 @@ impl TaskDriver {
     /// Share the worker's counters, so the heartbeat can report the tasks
     /// this driver is running.
     pub fn with_metrics(mut self, metrics: Arc<SharedWorkerMetrics>) -> Self {
+        self.handed.count_in(Arc::clone(&metrics));
         self.metrics = Some(metrics);
         self
     }
@@ -1052,22 +1054,15 @@ impl TaskDriver {
     /// Hand a polled task to the language SDK through the room reserved for
     /// it, so handing it over never waits.
     fn hand_over(&self, task: TaskExecutionTask, room: mpsc::OwnedPermit<TaskWork>) {
-        // Counted here rather than at the poll: this is where the task is
-        // handed to the language SDK, and it is in progress until its report
-        // is sent.
-        if let Some(metrics) = &self.metrics {
-            metrics.task_started();
-        }
-        self.config.wire.record_task(task.input.len());
+        // Counted as it is handed to the language SDK, the same way as an
+        // eager task, rather than at the poll: it is in progress until its
+        // report is sent.
         let token = task.task_token.clone();
         let ids = TaskIds {
             task_id: task.task_id.clone(),
             // For log lines: the id the run's users know it by.
             workflow_id: task.client_workflow_id.clone(),
         };
-        // Outstanding from before it is sent, so a result that comes back
-        // at once finds it.
-        self.handed.insert(token.clone(), ids.clone());
         tracing::debug!(
             task_id = %ids.task_id,
             workflow_id = %ids.workflow_id,
@@ -1077,7 +1072,14 @@ impl TaskDriver {
         // hand-over fails, the work is dropped along with its heartbeat handle,
         // which stops the heartbeats.
         let heartbeat = self.heartbeats.start(&task);
-        if room.send(TaskWork { task, heartbeat }).is_closed() {
+        let sent = self.handed.hand(TaskWork { task, heartbeat }, |work| {
+            if room.send(work).is_closed() {
+                Err(())
+            } else {
+                Ok(())
+            }
+        });
+        if sent.is_err() {
             // The language SDK dropped its work receiver after the room was
             // reserved.
             tracing::error!(
@@ -1086,10 +1088,6 @@ impl TaskDriver {
                 "Language SDK stopped taking work; task not handed over, it waits out its \
                  timeouts"
             );
-            if let Some(metrics) = &self.metrics {
-                metrics.task_finished(false);
-            }
-            self.handed.remove(&token);
             drop(self.credits.give_back(&token));
         }
     }
