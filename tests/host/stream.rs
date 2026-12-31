@@ -553,7 +553,7 @@ async fn a_worker_returns_to_the_stream_after_an_outage() {
         HostConfig::new(format!("http://{addr}"), "orders")
             .with_shutdown_grace(Duration::from_millis(300))
             .with_transport(Transport::Stream)
-            .with_stream_retry(Duration::from_millis(200)),
+            .with_stream_retry(Duration::from_secs(1)),
         Registrations::new([] as [&str; 0], ["charge"], [] as [&str; 0]),
     )
     .await

@@ -201,8 +201,9 @@ pub struct HostConfig {
     pub transport: crate::Transport,
     /// On [`Transport::Stream`](crate::Transport::Stream), how long after
     /// falling back to polling the worker first tries to open the stream
-    /// again. Each try that fails doubles the wait, up to five minutes (or
-    /// this, if longer), with up to a fifth more at random. An engine that
+    /// again: 30 s unless configured, and at least one second and at most
+    /// five minutes whatever is configured. Each try that fails doubles the
+    /// wait, up to five minutes, with up to a fifth more at random. An engine that
     /// does not serve the stream is tried every five minutes. Once a stream
     /// opens, the worker takes its work from it again.
     pub stream_retry: Duration,
@@ -456,8 +457,9 @@ impl HostConfig {
         self
     }
 
-    /// First tries the stream again `retry` after falling back to polling;
-    /// see [`stream_retry`](Self::stream_retry).
+    /// First tries the stream again `retry` after falling back to polling,
+    /// kept between one second and five minutes; see
+    /// [`stream_retry`](Self::stream_retry).
     pub fn with_stream_retry(mut self, retry: Duration) -> Self {
         self.stream_retry = retry;
         self

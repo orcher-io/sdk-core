@@ -33,7 +33,8 @@
 //! (`UNIMPLEMENTED`), or when the stream keeps failing:
 //! [`FAILURES_BEFORE_POLLING`] opens in a row that fail, or end within
 //! [`SHORT_LIVED`]. While it polls it tries to open the stream again, the
-//! first time after [`Connect::retry`] and then twice as long each time, up
+//! first time after [`Connect::retry`] (kept between [`RETRY_AT_LEAST`]
+//! and [`RETRY_AT_MOST`]) and then twice as long each time, up
 //! to [`RETRY_AT_MOST`] (from the start for an engine that does not serve
 //! sessions), with up to a fifth more at random so workers do not all try at
 //! once. Once a stream opens it goes back to the stream: each poller ends
@@ -84,6 +85,17 @@ pub(crate) const SHORT_LIVED: Duration = Duration::from_secs(10);
 /// The longest the worker waits between tries to open the stream again
 /// while it polls.
 pub(crate) const RETRY_AT_MOST: Duration = Duration::from_secs(300);
+
+/// The shortest first wait before the worker tries the stream again: a
+/// shorter one, zero above all, would try it without pause while the engine
+/// is down.
+pub(crate) const RETRY_AT_LEAST: Duration = Duration::from_secs(1);
+
+/// The first wait before the stream is tried again, for a configured
+/// `retry`: kept between [`RETRY_AT_LEAST`] and [`RETRY_AT_MOST`].
+pub(crate) fn first_retry(retry: Duration) -> Duration {
+    retry.clamp(RETRY_AT_LEAST, RETRY_AT_MOST)
+}
 
 /// `wait` and up to a fifth more, at random.
 fn with_jitter(wait: Duration) -> Duration {
@@ -647,7 +659,7 @@ impl Session {
                 Err(Refused::Failed(error)) => {
                     if retry.is_some() {
                         tracing::debug!(%error, "The worker session could not be opened again");
-                        retry = retry.map(|wait| (wait * 2).min(RETRY_AT_MOST.max(connect.retry)));
+                        retry = retry.map(|wait| (wait * 2).min(RETRY_AT_MOST));
                     } else {
                         tracing::warn!(%error, "The worker session could not be opened");
                         failures += 1;
@@ -661,8 +673,8 @@ impl Session {
                      it opens again"
                 );
                 self.fall_back();
-                retry = Some(last_retry.map_or(connect.retry, |wait| {
-                    (wait * 2).min(RETRY_AT_MOST.max(connect.retry))
+                retry = Some(last_retry.map_or(first_retry(connect.retry), |wait| {
+                    (wait * 2).min(RETRY_AT_MOST)
                 }));
                 failures = 0;
                 // Past the engine's resume window by the time it opens
@@ -893,11 +905,6 @@ impl<T> StreamSource<T> {
         self.stash.len()
     }
 
-    /// The items pushed within `wait`, each with the credit it used, after
-    /// granting the engine the credits in `in_hand` too. Returns at once
-    /// with what has arrived; empty when nothing did, or the stream or the
-    /// worker stopped meanwhile. `scope` restricts what the engine pushes,
-    /// for workflow activations.
     /// Give back the credits held for items not yet pushed, as when the
     /// worker polls instead: they are the poller's again, for its polls.
     /// What the engine pushed on the stream before is still taken by the
@@ -907,6 +914,11 @@ impl<T> StreamSource<T> {
         self.granted = 0;
     }
 
+    /// The items pushed within `wait`, each with the credit it used, after
+    /// granting the engine the credits in `in_hand` too. Returns at once
+    /// with what has arrived; empty when nothing did, or the stream or the
+    /// worker stopped meanwhile. `scope` restricts what the engine pushes,
+    /// for workflow activations.
     pub(crate) async fn next(
         &mut self,
         in_hand: Vec<Credit>,

@@ -361,6 +361,23 @@ async fn a_worker_that_polls_learns_when_it_is_on_a_stream_again() {
 }
 
 #[test]
+fn the_first_try_of_the_stream_waits_between_one_second_and_five_minutes() {
+    assert_eq!(first_retry(Duration::ZERO), Duration::from_secs(1));
+    assert_eq!(
+        first_retry(Duration::from_millis(200)),
+        Duration::from_secs(1)
+    );
+    assert_eq!(
+        first_retry(Duration::from_secs(30)),
+        Duration::from_secs(30)
+    );
+    assert_eq!(first_retry(Duration::MAX), Duration::from_secs(300));
+    // The longest wait, doubled and spread, stays a wait.
+    let longest = with_jitter((first_retry(Duration::MAX) * 2).min(RETRY_AT_MOST));
+    assert!(longest <= RETRY_AT_MOST + RETRY_AT_MOST / 5);
+}
+
+#[test]
 fn tries_of_the_stream_are_spread_by_up_to_a_fifth() {
     let wait = Duration::from_secs(30);
     for _ in 0..200 {
