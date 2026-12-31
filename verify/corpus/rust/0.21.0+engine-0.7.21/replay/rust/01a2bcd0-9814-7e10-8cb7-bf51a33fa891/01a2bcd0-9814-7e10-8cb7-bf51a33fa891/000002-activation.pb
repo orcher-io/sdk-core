@@ -1,0 +1,3 @@
+
+$01a2bcd0-9814-7e10-8cb7-bf51a33fa891$01a2bcd0-9814-7e10-8cb7-bf51a33fa891parent_two_children_parallel"contract0:(ôÄÉÙ€œ÷è R
+unknowndefault:}ôÄÉÙ¸¡âñF ²f,01a2bcd0-9814-7e10-8cb7-bf51a33fa891-child-0$01a2bcd0-9827-7cf2-b085-86225f71ca98"contract_child:}ôÄÉÙÂŠõF ²f,01a2bcd0-9814-7e10-8cb7-bf51a33fa891-child-1$01a2bcd0-982e-7353-8912-b0f47839d149"contract_child:ŒôÄÉÙ€¾÷€G ºu,01a2bcd0-9814-7e10-8cb7-bf51a33fa891-child-0"$01a2bcd0-9827-7cf2-b085-86225f71ca98*{"child_saw":10,"doubled":20}@HZôÄÉÙàÀìbôÄÉÙøûù‚j{}r8act1.MDFhMmJjZDAtOTgxNC03ZTEwLThjYjctYmY1MWEzM2ZhODkxOjI€Š$01a2bcd0-9814-7e10-8cb7-bf51a33fa891šverify-1798464116753940170-13¢¨

@@ -1,0 +1,3 @@
+
+$01a2bcd2-f146-7193-9b7a-c2c1ab6890c1$01a2bcd2-f146-7193-9b7a-c2c1ab6890c1contract"python-worker*8act1.MDFhMmJjZDItZjE0Ni03MTkzLTliN2EtYzJjMWFiNjg5MGMxOjI2´j¯
+¬{"workflow_received": {"name": "widget", "count": 0, "tags": ["a", "b"], "gift": false}, "task_received": {"count": 0, "gift": false, "name": "widget", "tags": ["a", "b"]}}R8act1.MDFhMmJjZDItZjE0Ni03MTkzLTliN2EtYzJjMWFiNjg5MGMxOjIbh

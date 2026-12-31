@@ -1,0 +1,1944 @@
+{
+  "format": 1,
+  "namespace": "contract",
+  "vectors": [
+    {
+      "name": "typescript/01a2bcd1-140a-7e70-97af-9b50f11475a3/01a2bcd1-140a-7e70-97af-9b50f11475a3/0",
+      "sdk": "typescript",
+      "workflow_type": "echo",
+      "workflow_id": "01a2bcd1-140a-7e70-97af-9b50f11475a3",
+      "run_id": "01a2bcd1-140a-7e70-97af-9b50f11475a3",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-140a-7e70-97af-9b50f11475a3/01a2bcd1-140a-7e70-97af-9b50f11475a3/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-140a-7e70-97af-9b50f11475a3/01a2bcd1-140a-7e70-97af-9b50f11475a3/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-140a-7e70-97af-9b50f11475a3/01a2bcd1-140a-7e70-97af-9b50f11475a3/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-1433-7de3-851a-e82aa5719e85/01a2bcd1-1433-7de3-851a-e82aa5719e85/0",
+      "sdk": "typescript",
+      "workflow_type": "catch_task_failure",
+      "workflow_id": "01a2bcd1-1433-7de3-851a-e82aa5719e85",
+      "run_id": "01a2bcd1-1433-7de3-851a-e82aa5719e85",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-1433-7de3-851a-e82aa5719e85/01a2bcd1-1433-7de3-851a-e82aa5719e85/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-1433-7de3-851a-e82aa5719e85/01a2bcd1-1433-7de3-851a-e82aa5719e85/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-1433-7de3-851a-e82aa5719e85/01a2bcd1-1433-7de3-851a-e82aa5719e85/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-1433-7de3-851a-e82aa5719e85/01a2bcd1-1433-7de3-851a-e82aa5719e85/1",
+      "sdk": "typescript",
+      "workflow_type": "catch_task_failure",
+      "workflow_id": "01a2bcd1-1433-7de3-851a-e82aa5719e85",
+      "run_id": "01a2bcd1-1433-7de3-851a-e82aa5719e85",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-1433-7de3-851a-e82aa5719e85/01a2bcd1-1433-7de3-851a-e82aa5719e85/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-1433-7de3-851a-e82aa5719e85/01a2bcd1-1433-7de3-851a-e82aa5719e85/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-1433-7de3-851a-e82aa5719e85/01a2bcd1-1433-7de3-851a-e82aa5719e85/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-147b-70f2-85c6-8965df828aae/01a2bcd1-147b-70f2-85c6-8965df828aae/0",
+      "sdk": "typescript",
+      "workflow_type": "task_retries_exhausted",
+      "workflow_id": "01a2bcd1-147b-70f2-85c6-8965df828aae",
+      "run_id": "01a2bcd1-147b-70f2-85c6-8965df828aae",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-147b-70f2-85c6-8965df828aae/01a2bcd1-147b-70f2-85c6-8965df828aae/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-147b-70f2-85c6-8965df828aae/01a2bcd1-147b-70f2-85c6-8965df828aae/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-147b-70f2-85c6-8965df828aae/01a2bcd1-147b-70f2-85c6-8965df828aae/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-147b-70f2-85c6-8965df828aae/01a2bcd1-147b-70f2-85c6-8965df828aae/1",
+      "sdk": "typescript",
+      "workflow_type": "task_retries_exhausted",
+      "workflow_id": "01a2bcd1-147b-70f2-85c6-8965df828aae",
+      "run_id": "01a2bcd1-147b-70f2-85c6-8965df828aae",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-147b-70f2-85c6-8965df828aae/01a2bcd1-147b-70f2-85c6-8965df828aae/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-147b-70f2-85c6-8965df828aae/01a2bcd1-147b-70f2-85c6-8965df828aae/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-147b-70f2-85c6-8965df828aae/01a2bcd1-147b-70f2-85c6-8965df828aae/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-307d-73f3-b51c-1970aea3848e/01a2bcd1-307d-73f3-b51c-1970aea3848e/0",
+      "sdk": "typescript",
+      "workflow_type": "task_non_retryable_listed",
+      "workflow_id": "01a2bcd1-307d-73f3-b51c-1970aea3848e",
+      "run_id": "01a2bcd1-307d-73f3-b51c-1970aea3848e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-307d-73f3-b51c-1970aea3848e/01a2bcd1-307d-73f3-b51c-1970aea3848e/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-307d-73f3-b51c-1970aea3848e/01a2bcd1-307d-73f3-b51c-1970aea3848e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-307d-73f3-b51c-1970aea3848e/01a2bcd1-307d-73f3-b51c-1970aea3848e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-307d-73f3-b51c-1970aea3848e/01a2bcd1-307d-73f3-b51c-1970aea3848e/1",
+      "sdk": "typescript",
+      "workflow_type": "task_non_retryable_listed",
+      "workflow_id": "01a2bcd1-307d-73f3-b51c-1970aea3848e",
+      "run_id": "01a2bcd1-307d-73f3-b51c-1970aea3848e",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-307d-73f3-b51c-1970aea3848e/01a2bcd1-307d-73f3-b51c-1970aea3848e/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-307d-73f3-b51c-1970aea3848e/01a2bcd1-307d-73f3-b51c-1970aea3848e/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-307d-73f3-b51c-1970aea3848e/01a2bcd1-307d-73f3-b51c-1970aea3848e/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-30b9-7703-adc0-033c62fb4c25/01a2bcd1-30b9-7703-adc0-033c62fb4c25/0",
+      "sdk": "typescript",
+      "workflow_type": "task_failure_type",
+      "workflow_id": "01a2bcd1-30b9-7703-adc0-033c62fb4c25",
+      "run_id": "01a2bcd1-30b9-7703-adc0-033c62fb4c25",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-30b9-7703-adc0-033c62fb4c25/01a2bcd1-30b9-7703-adc0-033c62fb4c25/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-30b9-7703-adc0-033c62fb4c25/01a2bcd1-30b9-7703-adc0-033c62fb4c25/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-30b9-7703-adc0-033c62fb4c25/01a2bcd1-30b9-7703-adc0-033c62fb4c25/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-30b9-7703-adc0-033c62fb4c25/01a2bcd1-30b9-7703-adc0-033c62fb4c25/1",
+      "sdk": "typescript",
+      "workflow_type": "task_failure_type",
+      "workflow_id": "01a2bcd1-30b9-7703-adc0-033c62fb4c25",
+      "run_id": "01a2bcd1-30b9-7703-adc0-033c62fb4c25",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-30b9-7703-adc0-033c62fb4c25/01a2bcd1-30b9-7703-adc0-033c62fb4c25/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-30b9-7703-adc0-033c62fb4c25/01a2bcd1-30b9-7703-adc0-033c62fb4c25/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-30b9-7703-adc0-033c62fb4c25/01a2bcd1-30b9-7703-adc0-033c62fb4c25/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/0",
+      "sdk": "typescript",
+      "workflow_type": "task_non_retryable_marked",
+      "workflow_id": "01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f",
+      "run_id": "01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/1",
+      "sdk": "typescript",
+      "workflow_type": "task_non_retryable_marked",
+      "workflow_id": "01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f",
+      "run_id": "01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/01a2bcd1-30ed-75d3-b5b1-0f7e2a14d86f/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-3124-7f81-8152-467d5227c9fb/01a2bcd1-3124-7f81-8152-467d5227c9fb/0",
+      "sdk": "typescript",
+      "workflow_type": "task_unlisted_retried",
+      "workflow_id": "01a2bcd1-3124-7f81-8152-467d5227c9fb",
+      "run_id": "01a2bcd1-3124-7f81-8152-467d5227c9fb",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-3124-7f81-8152-467d5227c9fb/01a2bcd1-3124-7f81-8152-467d5227c9fb/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-3124-7f81-8152-467d5227c9fb/01a2bcd1-3124-7f81-8152-467d5227c9fb/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-3124-7f81-8152-467d5227c9fb/01a2bcd1-3124-7f81-8152-467d5227c9fb/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-3124-7f81-8152-467d5227c9fb/01a2bcd1-3124-7f81-8152-467d5227c9fb/1",
+      "sdk": "typescript",
+      "workflow_type": "task_unlisted_retried",
+      "workflow_id": "01a2bcd1-3124-7f81-8152-467d5227c9fb",
+      "run_id": "01a2bcd1-3124-7f81-8152-467d5227c9fb",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-3124-7f81-8152-467d5227c9fb/01a2bcd1-3124-7f81-8152-467d5227c9fb/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-3124-7f81-8152-467d5227c9fb/01a2bcd1-3124-7f81-8152-467d5227c9fb/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-3124-7f81-8152-467d5227c9fb/01a2bcd1-3124-7f81-8152-467d5227c9fb/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/0",
+      "sdk": "typescript",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd1-4fb4-7aa0-b440-3e718c27f065",
+      "run_id": "01a2bcd1-4fb4-7aa0-b440-3e718c27f065",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-4fb4-7aa0-b440-3e718c27f065/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/1",
+      "sdk": "typescript",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd1-4fb4-7aa0-b440-3e718c27f065",
+      "run_id": "01a2bcd1-4fb4-7aa0-b440-3e718c27f065",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-4fb4-7aa0-b440-3e718c27f065/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/01a2bcd1-4fb4-7aa0-b440-3e718c27f065/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/0",
+      "sdk": "typescript",
+      "workflow_type": "parent_starts_child",
+      "workflow_id": "01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008",
+      "run_id": "01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/1",
+      "sdk": "typescript",
+      "workflow_type": "parent_starts_child",
+      "workflow_id": "01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008",
+      "run_id": "01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/01a2bcd1-4fe6-7fd1-92d7-38f7cd30e008/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-4ff5-7031-84e1-7ad02bbb7973/01a2bcd1-4ff5-7031-84e1-7ad02bbb7973/0",
+      "sdk": "typescript",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd1-4ff5-7031-84e1-7ad02bbb7973",
+      "run_id": "01a2bcd1-4ff5-7031-84e1-7ad02bbb7973",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-4ff5-7031-84e1-7ad02bbb7973/01a2bcd1-4ff5-7031-84e1-7ad02bbb7973/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-4ff5-7031-84e1-7ad02bbb7973/01a2bcd1-4ff5-7031-84e1-7ad02bbb7973/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-4ff5-7031-84e1-7ad02bbb7973/01a2bcd1-4ff5-7031-84e1-7ad02bbb7973/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/0",
+      "sdk": "typescript",
+      "workflow_type": "parent_catches_child_failure",
+      "workflow_id": "01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c",
+      "run_id": "01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/1",
+      "sdk": "typescript",
+      "workflow_type": "parent_catches_child_failure",
+      "workflow_id": "01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c",
+      "run_id": "01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/01a2bcd1-5021-7a73-96c7-5ebcd92b7e0c/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-502f-7d11-a9d3-156cecbbcaeb/01a2bcd1-502f-7d11-a9d3-156cecbbcaeb/0",
+      "sdk": "typescript",
+      "workflow_type": "failing_child",
+      "workflow_id": "01a2bcd1-502f-7d11-a9d3-156cecbbcaeb",
+      "run_id": "01a2bcd1-502f-7d11-a9d3-156cecbbcaeb",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-502f-7d11-a9d3-156cecbbcaeb/01a2bcd1-502f-7d11-a9d3-156cecbbcaeb/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-502f-7d11-a9d3-156cecbbcaeb/01a2bcd1-502f-7d11-a9d3-156cecbbcaeb/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/typescript/01a2bcd1-502f-7d11-a9d3-156cecbbcaeb/01a2bcd1-502f-7d11-a9d3-156cecbbcaeb/000001-failure.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-5058-7c33-9f49-0806175864d8/01a2bcd1-5058-7c33-9f49-0806175864d8/0",
+      "sdk": "typescript",
+      "workflow_type": "parent_retries_child",
+      "workflow_id": "01a2bcd1-5058-7c33-9f49-0806175864d8",
+      "run_id": "01a2bcd1-5058-7c33-9f49-0806175864d8",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-5058-7c33-9f49-0806175864d8/01a2bcd1-5058-7c33-9f49-0806175864d8/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-5058-7c33-9f49-0806175864d8/01a2bcd1-5058-7c33-9f49-0806175864d8/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-5058-7c33-9f49-0806175864d8/01a2bcd1-5058-7c33-9f49-0806175864d8/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-5058-7c33-9f49-0806175864d8/01a2bcd1-5058-7c33-9f49-0806175864d8/1",
+      "sdk": "typescript",
+      "workflow_type": "parent_retries_child",
+      "workflow_id": "01a2bcd1-5058-7c33-9f49-0806175864d8",
+      "run_id": "01a2bcd1-5058-7c33-9f49-0806175864d8",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-5058-7c33-9f49-0806175864d8/01a2bcd1-5058-7c33-9f49-0806175864d8/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-5058-7c33-9f49-0806175864d8/01a2bcd1-5058-7c33-9f49-0806175864d8/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-5058-7c33-9f49-0806175864d8/01a2bcd1-5058-7c33-9f49-0806175864d8/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-5064-7db3-a332-d178bea7effb/01a2bcd1-5064-7db3-a332-d178bea7effb/0",
+      "sdk": "typescript",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "01a2bcd1-5064-7db3-a332-d178bea7effb",
+      "run_id": "01a2bcd1-5064-7db3-a332-d178bea7effb",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-5064-7db3-a332-d178bea7effb/01a2bcd1-5064-7db3-a332-d178bea7effb/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-5064-7db3-a332-d178bea7effb/01a2bcd1-5064-7db3-a332-d178bea7effb/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/typescript/01a2bcd1-5064-7db3-a332-d178bea7effb/01a2bcd1-5064-7db3-a332-d178bea7effb/000001-failure.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/0",
+      "sdk": "typescript",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd1-549e-7180-8e18-1059bd0c50d4",
+      "run_id": "01a2bcd1-549e-7180-8e18-1059bd0c50d4",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/1",
+      "sdk": "typescript",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd1-549e-7180-8e18-1059bd0c50d4",
+      "run_id": "01a2bcd1-549e-7180-8e18-1059bd0c50d4",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/2",
+      "sdk": "typescript",
+      "workflow_type": "parent_non_retryable_child",
+      "workflow_id": "01a2bcd1-549e-7180-8e18-1059bd0c50d4",
+      "run_id": "01a2bcd1-549e-7180-8e18-1059bd0c50d4",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-549e-7180-8e18-1059bd0c50d4/01a2bcd1-549e-7180-8e18-1059bd0c50d4/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-54a9-7d50-9938-fedafef2babf/01a2bcd1-54a9-7d50-9938-fedafef2babf/0",
+      "sdk": "typescript",
+      "workflow_type": "non_retryable_first_run",
+      "workflow_id": "01a2bcd1-54a9-7d50-9938-fedafef2babf",
+      "run_id": "01a2bcd1-54a9-7d50-9938-fedafef2babf",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-54a9-7d50-9938-fedafef2babf/01a2bcd1-54a9-7d50-9938-fedafef2babf/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-54a9-7d50-9938-fedafef2babf/01a2bcd1-54a9-7d50-9938-fedafef2babf/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/typescript/01a2bcd1-54a9-7d50-9938-fedafef2babf/01a2bcd1-54a9-7d50-9938-fedafef2babf/000001-failure.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-54c9-7be2-b80b-0afcae7e74a3/01a2bcd1-54c9-7be2-b80b-0afcae7e74a3/0",
+      "sdk": "typescript",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "01a2bcd1-54c9-7be2-b80b-0afcae7e74a3",
+      "run_id": "01a2bcd1-54c9-7be2-b80b-0afcae7e74a3",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-54c9-7be2-b80b-0afcae7e74a3/01a2bcd1-54c9-7be2-b80b-0afcae7e74a3/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-54c9-7be2-b80b-0afcae7e74a3/01a2bcd1-54c9-7be2-b80b-0afcae7e74a3/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/typescript/01a2bcd1-54c9-7be2-b80b-0afcae7e74a3/01a2bcd1-54c9-7be2-b80b-0afcae7e74a3/000001-failure.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-5903-75a0-aca5-abd3169fd3f2/01a2bcd1-5903-75a0-aca5-abd3169fd3f2/0",
+      "sdk": "typescript",
+      "workflow_type": "restart_once",
+      "workflow_id": "01a2bcd1-5903-75a0-aca5-abd3169fd3f2",
+      "run_id": "01a2bcd1-5903-75a0-aca5-abd3169fd3f2",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-5903-75a0-aca5-abd3169fd3f2/01a2bcd1-5903-75a0-aca5-abd3169fd3f2/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-5903-75a0-aca5-abd3169fd3f2/01a2bcd1-5903-75a0-aca5-abd3169fd3f2/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-5903-75a0-aca5-abd3169fd3f2/01a2bcd1-5903-75a0-aca5-abd3169fd3f2/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-590e-7823-8468-d048bc68f127/01a2bcd1-590e-7823-8468-d048bc68f127/0",
+      "sdk": "typescript",
+      "workflow_type": "restart_once",
+      "workflow_id": "01a2bcd1-590e-7823-8468-d048bc68f127",
+      "run_id": "01a2bcd1-590e-7823-8468-d048bc68f127",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-590e-7823-8468-d048bc68f127/01a2bcd1-590e-7823-8468-d048bc68f127/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-590e-7823-8468-d048bc68f127/01a2bcd1-590e-7823-8468-d048bc68f127/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-590e-7823-8468-d048bc68f127/01a2bcd1-590e-7823-8468-d048bc68f127/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/0",
+      "sdk": "typescript",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746",
+      "run_id": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/1",
+      "sdk": "typescript",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746",
+      "run_id": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/2",
+      "sdk": "typescript",
+      "workflow_type": "parent_two_children_parallel",
+      "workflow_id": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746",
+      "run_id": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/01a2bcd1-64c3-70a3-8a4d-2e6ea30b6746/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-64d0-7e90-8573-27b6722187aa/01a2bcd1-64d0-7e90-8573-27b6722187aa/0",
+      "sdk": "typescript",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd1-64d0-7e90-8573-27b6722187aa",
+      "run_id": "01a2bcd1-64d0-7e90-8573-27b6722187aa",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-64d0-7e90-8573-27b6722187aa/01a2bcd1-64d0-7e90-8573-27b6722187aa/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-64d0-7e90-8573-27b6722187aa/01a2bcd1-64d0-7e90-8573-27b6722187aa/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-64d0-7e90-8573-27b6722187aa/01a2bcd1-64d0-7e90-8573-27b6722187aa/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-64d6-7961-bbc8-be262bf8693a/01a2bcd1-64d6-7961-bbc8-be262bf8693a/0",
+      "sdk": "typescript",
+      "workflow_type": "contract_child",
+      "workflow_id": "01a2bcd1-64d6-7961-bbc8-be262bf8693a",
+      "run_id": "01a2bcd1-64d6-7961-bbc8-be262bf8693a",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-64d6-7961-bbc8-be262bf8693a/01a2bcd1-64d6-7961-bbc8-be262bf8693a/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-64d6-7961-bbc8-be262bf8693a/01a2bcd1-64d6-7961-bbc8-be262bf8693a/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-64d6-7961-bbc8-be262bf8693a/01a2bcd1-64d6-7961-bbc8-be262bf8693a/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/0",
+      "sdk": "typescript",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd1-6505-7771-9e61-aafdd39a9ff7",
+      "run_id": "01a2bcd1-6505-7771-9e61-aafdd39a9ff7",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6505-7771-9e61-aafdd39a9ff7/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/1",
+      "sdk": "typescript",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd1-6505-7771-9e61-aafdd39a9ff7",
+      "run_id": "01a2bcd1-6505-7771-9e61-aafdd39a9ff7",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6505-7771-9e61-aafdd39a9ff7/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/01a2bcd1-6505-7771-9e61-aafdd39a9ff7/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/0",
+      "sdk": "typescript",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd1-690b-7fd0-a34b-89105b2f57e9",
+      "run_id": "01a2bcd1-690b-7fd0-a34b-89105b2f57e9",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-690b-7fd0-a34b-89105b2f57e9/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/1",
+      "sdk": "typescript",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd1-690b-7fd0-a34b-89105b2f57e9",
+      "run_id": "01a2bcd1-690b-7fd0-a34b-89105b2f57e9",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-690b-7fd0-a34b-89105b2f57e9/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/01a2bcd1-690b-7fd0-a34b-89105b2f57e9/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6935-7243-8ad7-17afd30ca267/01a2bcd1-6935-7243-8ad7-17afd30ca267/0",
+      "sdk": "typescript",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd1-6935-7243-8ad7-17afd30ca267",
+      "run_id": "01a2bcd1-6935-7243-8ad7-17afd30ca267",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6935-7243-8ad7-17afd30ca267/01a2bcd1-6935-7243-8ad7-17afd30ca267/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6935-7243-8ad7-17afd30ca267/01a2bcd1-6935-7243-8ad7-17afd30ca267/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6935-7243-8ad7-17afd30ca267/01a2bcd1-6935-7243-8ad7-17afd30ca267/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6935-7243-8ad7-17afd30ca267/01a2bcd1-6935-7243-8ad7-17afd30ca267/1",
+      "sdk": "typescript",
+      "workflow_type": "task_input_roundtrip",
+      "workflow_id": "01a2bcd1-6935-7243-8ad7-17afd30ca267",
+      "run_id": "01a2bcd1-6935-7243-8ad7-17afd30ca267",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6935-7243-8ad7-17afd30ca267/01a2bcd1-6935-7243-8ad7-17afd30ca267/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6935-7243-8ad7-17afd30ca267/01a2bcd1-6935-7243-8ad7-17afd30ca267/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6935-7243-8ad7-17afd30ca267/01a2bcd1-6935-7243-8ad7-17afd30ca267/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6b91-7481-ac75-4fe160f69d82/01a2bcd1-6b91-7481-ac75-4fe160f69d82/0",
+      "sdk": "typescript",
+      "workflow_type": "typed_failure",
+      "workflow_id": "01a2bcd1-6b91-7481-ac75-4fe160f69d82",
+      "run_id": "01a2bcd1-6b91-7481-ac75-4fe160f69d82",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6b91-7481-ac75-4fe160f69d82/01a2bcd1-6b91-7481-ac75-4fe160f69d82/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6b91-7481-ac75-4fe160f69d82/01a2bcd1-6b91-7481-ac75-4fe160f69d82/000000-activation.pb",
+      "expected": {
+        "kind": "failure",
+        "file": "replay/typescript/01a2bcd1-6b91-7481-ac75-4fe160f69d82/01a2bcd1-6b91-7481-ac75-4fe160f69d82/000001-failure.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6ba4-7bb0-84b5-32e9cade9869/01a2bcd1-6ba4-7bb0-84b5-32e9cade9869/0",
+      "sdk": "typescript",
+      "workflow_type": "report_attempt",
+      "workflow_id": "01a2bcd1-6ba4-7bb0-84b5-32e9cade9869",
+      "run_id": "01a2bcd1-6ba4-7bb0-84b5-32e9cade9869",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6ba4-7bb0-84b5-32e9cade9869/01a2bcd1-6ba4-7bb0-84b5-32e9cade9869/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6ba4-7bb0-84b5-32e9cade9869/01a2bcd1-6ba4-7bb0-84b5-32e9cade9869/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6ba4-7bb0-84b5-32e9cade9869/01a2bcd1-6ba4-7bb0-84b5-32e9cade9869/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/0",
+      "sdk": "typescript",
+      "workflow_type": "task_timeouts_echo",
+      "workflow_id": "01a2bcd1-6bb2-7e50-8486-d4af20407ad7",
+      "run_id": "01a2bcd1-6bb2-7e50-8486-d4af20407ad7",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6bb2-7e50-8486-d4af20407ad7/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/1",
+      "sdk": "typescript",
+      "workflow_type": "task_timeouts_echo",
+      "workflow_id": "01a2bcd1-6bb2-7e50-8486-d4af20407ad7",
+      "run_id": "01a2bcd1-6bb2-7e50-8486-d4af20407ad7",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6bb2-7e50-8486-d4af20407ad7/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/01a2bcd1-6bb2-7e50-8486-d4af20407ad7/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/0",
+      "sdk": "typescript",
+      "workflow_type": "outlive_heartbeat_timeout",
+      "workflow_id": "01a2bcd1-6bd5-7b81-b21b-a983f5452c18",
+      "run_id": "01a2bcd1-6bd5-7b81-b21b-a983f5452c18",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6bd5-7b81-b21b-a983f5452c18/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/1",
+      "sdk": "typescript",
+      "workflow_type": "outlive_heartbeat_timeout",
+      "workflow_id": "01a2bcd1-6bd5-7b81-b21b-a983f5452c18",
+      "run_id": "01a2bcd1-6bd5-7b81-b21b-a983f5452c18",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-6bd5-7b81-b21b-a983f5452c18/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/01a2bcd1-6bd5-7b81-b21b-a983f5452c18/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/0",
+      "sdk": "typescript",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd1-9314-7d63-a269-ada0b63ae0e0",
+      "run_id": "01a2bcd1-9314-7d63-a269-ada0b63ae0e0",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-9314-7d63-a269-ada0b63ae0e0/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/1",
+      "sdk": "typescript",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd1-9314-7d63-a269-ada0b63ae0e0",
+      "run_id": "01a2bcd1-9314-7d63-a269-ada0b63ae0e0",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-9314-7d63-a269-ada0b63ae0e0/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/01a2bcd1-9314-7d63-a269-ada0b63ae0e0/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/0",
+      "sdk": "typescript",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd1-a2e2-78e2-938b-a12b06b4c73d",
+      "run_id": "01a2bcd1-a2e2-78e2-938b-a12b06b4c73d",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/1",
+      "sdk": "typescript",
+      "workflow_type": "heartbeat_from_code",
+      "workflow_id": "01a2bcd1-a2e2-78e2-938b-a12b06b4c73d",
+      "run_id": "01a2bcd1-a2e2-78e2-938b-a12b06b4c73d",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/01a2bcd1-a2e2-78e2-938b-a12b06b4c73d/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-aeca-7442-9dca-275293d9e9b7/01a2bcd1-aeca-7442-9dca-275293d9e9b7/0",
+      "sdk": "typescript",
+      "workflow_type": "wait_for_event_echo",
+      "workflow_id": "01a2bcd1-aeca-7442-9dca-275293d9e9b7",
+      "run_id": "01a2bcd1-aeca-7442-9dca-275293d9e9b7",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-aeca-7442-9dca-275293d9e9b7/01a2bcd1-aeca-7442-9dca-275293d9e9b7/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-aeca-7442-9dca-275293d9e9b7/01a2bcd1-aeca-7442-9dca-275293d9e9b7/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-aeca-7442-9dca-275293d9e9b7/01a2bcd1-aeca-7442-9dca-275293d9e9b7/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-aeca-7442-9dca-275293d9e9b7/01a2bcd1-aeca-7442-9dca-275293d9e9b7/1",
+      "sdk": "typescript",
+      "workflow_type": "wait_for_event_echo",
+      "workflow_id": "01a2bcd1-aeca-7442-9dca-275293d9e9b7",
+      "run_id": "01a2bcd1-aeca-7442-9dca-275293d9e9b7",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-aeca-7442-9dca-275293d9e9b7/01a2bcd1-aeca-7442-9dca-275293d9e9b7/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-aeca-7442-9dca-275293d9e9b7/01a2bcd1-aeca-7442-9dca-275293d9e9b7/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-aeca-7442-9dca-275293d9e9b7/01a2bcd1-aeca-7442-9dca-275293d9e9b7/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/0",
+      "sdk": "typescript",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd1-bc8f-7bb1-bd50-14a424273285",
+      "run_id": "01a2bcd1-bc8f-7bb1-bd50-14a424273285",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/1",
+      "sdk": "typescript",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd1-bc8f-7bb1-bd50-14a424273285",
+      "run_id": "01a2bcd1-bc8f-7bb1-bd50-14a424273285",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/2",
+      "sdk": "typescript",
+      "workflow_type": "wait_for_event_timeout",
+      "workflow_id": "01a2bcd1-bc8f-7bb1-bd50-14a424273285",
+      "run_id": "01a2bcd1-bc8f-7bb1-bd50-14a424273285",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-bc8f-7bb1-bd50-14a424273285/01a2bcd1-bc8f-7bb1-bd50-14a424273285/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-c47a-7870-a285-7c81418c7064/01a2bcd1-c47a-7870-a285-7c81418c7064/0",
+      "sdk": "typescript",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd1-c47a-7870-a285-7c81418c7064",
+      "run_id": "01a2bcd1-c47a-7870-a285-7c81418c7064",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-c47a-7870-a285-7c81418c7064/01a2bcd1-c47a-7870-a285-7c81418c7064/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-c47a-7870-a285-7c81418c7064/01a2bcd1-c47a-7870-a285-7c81418c7064/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-c47a-7870-a285-7c81418c7064/01a2bcd1-c47a-7870-a285-7c81418c7064/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-c47a-7870-a285-7c81418c7064/01a2bcd1-c47a-7870-a285-7c81418c7064/1",
+      "sdk": "typescript",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd1-c47a-7870-a285-7c81418c7064",
+      "run_id": "01a2bcd1-c47a-7870-a285-7c81418c7064",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-c47a-7870-a285-7c81418c7064/01a2bcd1-c47a-7870-a285-7c81418c7064/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-c47a-7870-a285-7c81418c7064/01a2bcd1-c47a-7870-a285-7c81418c7064/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-c47a-7870-a285-7c81418c7064/01a2bcd1-c47a-7870-a285-7c81418c7064/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/0",
+      "sdk": "typescript",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd1-c87e-7691-b348-9ebfb68f74c6",
+      "run_id": "01a2bcd1-c87e-7691-b348-9ebfb68f74c6",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-c87e-7691-b348-9ebfb68f74c6/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/1",
+      "sdk": "typescript",
+      "workflow_type": "sleep_once",
+      "workflow_id": "01a2bcd1-c87e-7691-b348-9ebfb68f74c6",
+      "run_id": "01a2bcd1-c87e-7691-b348-9ebfb68f74c6",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-c87e-7691-b348-9ebfb68f74c6/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/01a2bcd1-c87e-7691-b348-9ebfb68f74c6/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-cc81-7d10-a662-59998573cd51/01a2bcd1-cc81-7d10-a662-59998573cd51/0",
+      "sdk": "typescript",
+      "workflow_type": "cancel_sleep",
+      "workflow_id": "01a2bcd1-cc81-7d10-a662-59998573cd51",
+      "run_id": "01a2bcd1-cc81-7d10-a662-59998573cd51",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-cc81-7d10-a662-59998573cd51/01a2bcd1-cc81-7d10-a662-59998573cd51/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-cc81-7d10-a662-59998573cd51/01a2bcd1-cc81-7d10-a662-59998573cd51/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-cc81-7d10-a662-59998573cd51/01a2bcd1-cc81-7d10-a662-59998573cd51/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-cc81-7d10-a662-59998573cd51/01a2bcd1-cc81-7d10-a662-59998573cd51/1",
+      "sdk": "typescript",
+      "workflow_type": "cancel_sleep",
+      "workflow_id": "01a2bcd1-cc81-7d10-a662-59998573cd51",
+      "run_id": "01a2bcd1-cc81-7d10-a662-59998573cd51",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-cc81-7d10-a662-59998573cd51/01a2bcd1-cc81-7d10-a662-59998573cd51/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-cc81-7d10-a662-59998573cd51/01a2bcd1-cc81-7d10-a662-59998573cd51/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-cc81-7d10-a662-59998573cd51/01a2bcd1-cc81-7d10-a662-59998573cd51/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/0",
+      "sdk": "typescript",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615",
+      "run_id": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/1",
+      "sdk": "typescript",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615",
+      "run_id": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/2",
+      "sdk": "typescript",
+      "workflow_type": "cancel_cleanup",
+      "workflow_id": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615",
+      "run_id": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/01a2bcd1-cf8a-7e80-a23e-4aaaf71da615/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/0",
+      "sdk": "typescript",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c",
+      "run_id": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/1",
+      "sdk": "typescript",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c",
+      "run_id": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/2",
+      "sdk": "typescript",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c",
+      "run_id": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/3",
+      "sdk": "typescript",
+      "workflow_type": "cancel_saga",
+      "workflow_id": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c",
+      "run_id": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/3"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/01a2bcd1-dbb8-7121-aa9a-db5b6497158c/000007-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/0",
+      "sdk": "typescript",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "run_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/1",
+      "sdk": "typescript",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "run_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/2",
+      "sdk": "typescript",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "run_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/3",
+      "sdk": "typescript",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "run_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/3"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000007-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/4",
+      "sdk": "typescript",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "run_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/4"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000009-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/5",
+      "sdk": "typescript",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "run_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/5"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000011-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/6",
+      "sdk": "typescript",
+      "workflow_type": "saga_step_failure",
+      "workflow_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "run_id": "01a2bcd1-de14-7d51-934e-87c41a2fb062",
+      "activation": 6,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/6"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000012-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de14-7d51-934e-87c41a2fb062/01a2bcd1-de14-7d51-934e-87c41a2fb062/000013-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/0",
+      "sdk": "typescript",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "run_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/1",
+      "sdk": "typescript",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "run_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/2",
+      "sdk": "typescript",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "run_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/3",
+      "sdk": "typescript",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "run_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/3"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000007-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/4",
+      "sdk": "typescript",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "run_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/4"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000009-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/5",
+      "sdk": "typescript",
+      "workflow_type": "saga_compensate_failure",
+      "workflow_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "run_id": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/5"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/01a2bcd1-de9c-7212-bb6f-bdbcb167ebd1/000011-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-df0b-7573-b83d-4b809bd175bc/01a2bcd1-df0b-7573-b83d-4b809bd175bc/0",
+      "sdk": "typescript",
+      "workflow_type": "child_id_changes_on_replay",
+      "workflow_id": "01a2bcd1-df0b-7573-b83d-4b809bd175bc",
+      "run_id": "01a2bcd1-df0b-7573-b83d-4b809bd175bc",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-df0b-7573-b83d-4b809bd175bc/01a2bcd1-df0b-7573-b83d-4b809bd175bc/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-df0b-7573-b83d-4b809bd175bc/01a2bcd1-df0b-7573-b83d-4b809bd175bc/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-df0b-7573-b83d-4b809bd175bc/01a2bcd1-df0b-7573-b83d-4b809bd175bc/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-df15-7183-b2d3-d0e048cc9b13/01a2bcd1-df15-7183-b2d3-d0e048cc9b13/0",
+      "sdk": "typescript",
+      "workflow_type": "counted_child",
+      "workflow_id": "01a2bcd1-df15-7183-b2d3-d0e048cc9b13",
+      "run_id": "01a2bcd1-df15-7183-b2d3-d0e048cc9b13",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-df15-7183-b2d3-d0e048cc9b13/01a2bcd1-df15-7183-b2d3-d0e048cc9b13/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-df15-7183-b2d3-d0e048cc9b13/01a2bcd1-df15-7183-b2d3-d0e048cc9b13/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-df15-7183-b2d3-d0e048cc9b13/01a2bcd1-df15-7183-b2d3-d0e048cc9b13/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/0",
+      "sdk": "typescript",
+      "workflow_type": "task_added_on_replay",
+      "workflow_id": "01a2bcd1-f310-7ff2-ba53-50b39bd7bee0",
+      "run_id": "01a2bcd1-f310-7ff2-ba53-50b39bd7bee0",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/1",
+      "sdk": "typescript",
+      "workflow_type": "task_added_on_replay",
+      "workflow_id": "01a2bcd1-f310-7ff2-ba53-50b39bd7bee0",
+      "run_id": "01a2bcd1-f310-7ff2-ba53-50b39bd7bee0",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/01a2bcd1-f310-7ff2-ba53-50b39bd7bee0/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-0b42-7d81-b429-5e35ea799cb8/01a2bcd2-0b42-7d81-b429-5e35ea799cb8/0",
+      "sdk": "typescript",
+      "workflow_type": "long_activation",
+      "workflow_id": "01a2bcd2-0b42-7d81-b429-5e35ea799cb8",
+      "run_id": "01a2bcd2-0b42-7d81-b429-5e35ea799cb8",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-0b42-7d81-b429-5e35ea799cb8/01a2bcd2-0b42-7d81-b429-5e35ea799cb8/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-0b42-7d81-b429-5e35ea799cb8/01a2bcd2-0b42-7d81-b429-5e35ea799cb8/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-0b42-7d81-b429-5e35ea799cb8/01a2bcd2-0b42-7d81-b429-5e35ea799cb8/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/0",
+      "sdk": "typescript",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "run_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/1",
+      "sdk": "typescript",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "run_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/2",
+      "sdk": "typescript",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "run_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/3",
+      "sdk": "typescript",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "run_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "activation": 3,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/3"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000006-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000007-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/4",
+      "sdk": "typescript",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "run_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "activation": 4,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/4"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000008-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000009-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/5",
+      "sdk": "typescript",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "run_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "activation": 5,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/5"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000010-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000011-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/6",
+      "sdk": "typescript",
+      "workflow_type": "falsy_task_results",
+      "workflow_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "run_id": "01a2bcd2-3a50-7d32-8246-48a212cb22c6",
+      "activation": 6,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/6"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000012-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3a50-7d32-8246-48a212cb22c6/01a2bcd2-3a50-7d32-8246-48a212cb22c6/000013-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3aea-7693-8bcf-7f53c9072fd7/01a2bcd2-3aea-7693-8bcf-7f53c9072fd7/0",
+      "sdk": "typescript",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-3aea-7693-8bcf-7f53c9072fd7",
+      "run_id": "01a2bcd2-3aea-7693-8bcf-7f53c9072fd7",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3aea-7693-8bcf-7f53c9072fd7/01a2bcd2-3aea-7693-8bcf-7f53c9072fd7/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3aea-7693-8bcf-7f53c9072fd7/01a2bcd2-3aea-7693-8bcf-7f53c9072fd7/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3aea-7693-8bcf-7f53c9072fd7/01a2bcd2-3aea-7693-8bcf-7f53c9072fd7/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b02-79e2-8427-e771910c784c/01a2bcd2-3b02-79e2-8427-e771910c784c/0",
+      "sdk": "typescript",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-3b02-79e2-8427-e771910c784c",
+      "run_id": "01a2bcd2-3b02-79e2-8427-e771910c784c",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b02-79e2-8427-e771910c784c/01a2bcd2-3b02-79e2-8427-e771910c784c/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b02-79e2-8427-e771910c784c/01a2bcd2-3b02-79e2-8427-e771910c784c/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b02-79e2-8427-e771910c784c/01a2bcd2-3b02-79e2-8427-e771910c784c/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b18-77d2-91d8-6d806d220f0b/01a2bcd2-3b18-77d2-91d8-6d806d220f0b/0",
+      "sdk": "typescript",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-3b18-77d2-91d8-6d806d220f0b",
+      "run_id": "01a2bcd2-3b18-77d2-91d8-6d806d220f0b",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b18-77d2-91d8-6d806d220f0b/01a2bcd2-3b18-77d2-91d8-6d806d220f0b/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b18-77d2-91d8-6d806d220f0b/01a2bcd2-3b18-77d2-91d8-6d806d220f0b/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b18-77d2-91d8-6d806d220f0b/01a2bcd2-3b18-77d2-91d8-6d806d220f0b/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b28-7e60-a662-91bb86c1981e/01a2bcd2-3b28-7e60-a662-91bb86c1981e/0",
+      "sdk": "typescript",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-3b28-7e60-a662-91bb86c1981e",
+      "run_id": "01a2bcd2-3b28-7e60-a662-91bb86c1981e",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b28-7e60-a662-91bb86c1981e/01a2bcd2-3b28-7e60-a662-91bb86c1981e/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b28-7e60-a662-91bb86c1981e/01a2bcd2-3b28-7e60-a662-91bb86c1981e/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b28-7e60-a662-91bb86c1981e/01a2bcd2-3b28-7e60-a662-91bb86c1981e/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b3b-7870-8e5b-52f3d62ef401/01a2bcd2-3b3b-7870-8e5b-52f3d62ef401/0",
+      "sdk": "typescript",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-3b3b-7870-8e5b-52f3d62ef401",
+      "run_id": "01a2bcd2-3b3b-7870-8e5b-52f3d62ef401",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b3b-7870-8e5b-52f3d62ef401/01a2bcd2-3b3b-7870-8e5b-52f3d62ef401/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b3b-7870-8e5b-52f3d62ef401/01a2bcd2-3b3b-7870-8e5b-52f3d62ef401/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b3b-7870-8e5b-52f3d62ef401/01a2bcd2-3b3b-7870-8e5b-52f3d62ef401/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b/01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b/0",
+      "sdk": "typescript",
+      "workflow_type": "falsy_result",
+      "workflow_id": "01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b",
+      "run_id": "01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b/01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b/01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b/01a2bcd2-3b4a-7dc3-89ed-ff1ce487d21b/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/0",
+      "sdk": "typescript",
+      "workflow_type": "list_input",
+      "workflow_id": "01a2bcd2-3b5f-7f61-be76-f78a9ecff241",
+      "run_id": "01a2bcd2-3b5f-7f61-be76-f78a9ecff241",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b5f-7f61-be76-f78a9ecff241/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/1",
+      "sdk": "typescript",
+      "workflow_type": "list_input",
+      "workflow_id": "01a2bcd2-3b5f-7f61-be76-f78a9ecff241",
+      "run_id": "01a2bcd2-3b5f-7f61-be76-f78a9ecff241",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b5f-7f61-be76-f78a9ecff241/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/01a2bcd2-3b5f-7f61-be76-f78a9ecff241/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b84-7301-b234-c4ef9d99b014/01a2bcd2-3b84-7301-b234-c4ef9d99b014/0",
+      "sdk": "typescript",
+      "workflow_type": "several_arguments",
+      "workflow_id": "01a2bcd2-3b84-7301-b234-c4ef9d99b014",
+      "run_id": "01a2bcd2-3b84-7301-b234-c4ef9d99b014",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b84-7301-b234-c4ef9d99b014/01a2bcd2-3b84-7301-b234-c4ef9d99b014/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b84-7301-b234-c4ef9d99b014/01a2bcd2-3b84-7301-b234-c4ef9d99b014/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b84-7301-b234-c4ef9d99b014/01a2bcd2-3b84-7301-b234-c4ef9d99b014/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3b84-7301-b234-c4ef9d99b014/01a2bcd2-3b84-7301-b234-c4ef9d99b014/1",
+      "sdk": "typescript",
+      "workflow_type": "several_arguments",
+      "workflow_id": "01a2bcd2-3b84-7301-b234-c4ef9d99b014",
+      "run_id": "01a2bcd2-3b84-7301-b234-c4ef9d99b014",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3b84-7301-b234-c4ef9d99b014/01a2bcd2-3b84-7301-b234-c4ef9d99b014/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3b84-7301-b234-c4ef9d99b014/01a2bcd2-3b84-7301-b234-c4ef9d99b014/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3b84-7301-b234-c4ef9d99b014/01a2bcd2-3b84-7301-b234-c4ef9d99b014/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3bac-7e01-ad19-c999634fe269/01a2bcd2-3bac-7e01-ad19-c999634fe269/0",
+      "sdk": "typescript",
+      "workflow_type": "crash_mid_task",
+      "workflow_id": "01a2bcd2-3bac-7e01-ad19-c999634fe269",
+      "run_id": "01a2bcd2-3bac-7e01-ad19-c999634fe269",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3bac-7e01-ad19-c999634fe269/01a2bcd2-3bac-7e01-ad19-c999634fe269/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3bac-7e01-ad19-c999634fe269/01a2bcd2-3bac-7e01-ad19-c999634fe269/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3bac-7e01-ad19-c999634fe269/01a2bcd2-3bac-7e01-ad19-c999634fe269/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-3bac-7e01-ad19-c999634fe269/01a2bcd2-3bac-7e01-ad19-c999634fe269/1",
+      "sdk": "typescript",
+      "workflow_type": "crash_mid_task",
+      "workflow_id": "01a2bcd2-3bac-7e01-ad19-c999634fe269",
+      "run_id": "01a2bcd2-3bac-7e01-ad19-c999634fe269",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-3bac-7e01-ad19-c999634fe269/01a2bcd2-3bac-7e01-ad19-c999634fe269/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-3bac-7e01-ad19-c999634fe269/01a2bcd2-3bac-7e01-ad19-c999634fe269/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-3bac-7e01-ad19-c999634fe269/01a2bcd2-3bac-7e01-ad19-c999634fe269/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/0",
+      "sdk": "typescript",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd2-53f8-7603-820a-09f4188feded",
+      "run_id": "01a2bcd2-53f8-7603-820a-09f4188feded",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/1",
+      "sdk": "typescript",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd2-53f8-7603-820a-09f4188feded",
+      "run_id": "01a2bcd2-53f8-7603-820a-09f4188feded",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/2",
+      "sdk": "typescript",
+      "workflow_type": "cancel_queued_task",
+      "workflow_id": "01a2bcd2-53f8-7603-820a-09f4188feded",
+      "run_id": "01a2bcd2-53f8-7603-820a-09f4188feded",
+      "activation": 2,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/2"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/000004-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-53f8-7603-820a-09f4188feded/01a2bcd2-53f8-7603-820a-09f4188feded/000005-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-6088-7cf0-9366-5563d0a396e3/01a2bcd2-6088-7cf0-9366-5563d0a396e3/0",
+      "sdk": "typescript",
+      "workflow_type": "task_timeout_terminal",
+      "workflow_id": "01a2bcd2-6088-7cf0-9366-5563d0a396e3",
+      "run_id": "01a2bcd2-6088-7cf0-9366-5563d0a396e3",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-6088-7cf0-9366-5563d0a396e3/01a2bcd2-6088-7cf0-9366-5563d0a396e3/0"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-6088-7cf0-9366-5563d0a396e3/01a2bcd2-6088-7cf0-9366-5563d0a396e3/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-6088-7cf0-9366-5563d0a396e3/01a2bcd2-6088-7cf0-9366-5563d0a396e3/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/01a2bcd2-6088-7cf0-9366-5563d0a396e3/01a2bcd2-6088-7cf0-9366-5563d0a396e3/1",
+      "sdk": "typescript",
+      "workflow_type": "task_timeout_terminal",
+      "workflow_id": "01a2bcd2-6088-7cf0-9366-5563d0a396e3",
+      "run_id": "01a2bcd2-6088-7cf0-9366-5563d0a396e3",
+      "activation": 1,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "01a2bcd2-6088-7cf0-9366-5563d0a396e3/01a2bcd2-6088-7cf0-9366-5563d0a396e3/1"
+      },
+      "recorded_activation": "replay/typescript/01a2bcd2-6088-7cf0-9366-5563d0a396e3/01a2bcd2-6088-7cf0-9366-5563d0a396e3/000002-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/01a2bcd2-6088-7cf0-9366-5563d0a396e3/01a2bcd2-6088-7cf0-9366-5563d0a396e3/000003-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/3c05a7d8-e79b-511e-a509-895429129ac2/3c05a7d8-e79b-511e-a509-895429129ac2/0",
+      "sdk": "typescript",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "3c05a7d8-e79b-511e-a509-895429129ac2",
+      "run_id": "3c05a7d8-e79b-511e-a509-895429129ac2",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "3c05a7d8-e79b-511e-a509-895429129ac2/3c05a7d8-e79b-511e-a509-895429129ac2/0"
+      },
+      "recorded_activation": "replay/typescript/3c05a7d8-e79b-511e-a509-895429129ac2/3c05a7d8-e79b-511e-a509-895429129ac2/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/3c05a7d8-e79b-511e-a509-895429129ac2/3c05a7d8-e79b-511e-a509-895429129ac2/000001-completion.pb"
+      }
+    },
+    {
+      "name": "typescript/e6d55f77-e4e3-53fd-b069-237b98d4393d/e6d55f77-e4e3-53fd-b069-237b98d4393d/0",
+      "sdk": "typescript",
+      "workflow_type": "fails_first_run",
+      "workflow_id": "e6d55f77-e4e3-53fd-b069-237b98d4393d",
+      "run_id": "e6d55f77-e4e3-53fd-b069-237b98d4393d",
+      "activation": 0,
+      "run_activation": {
+        "file": "replay/typescript/resolutions.json",
+        "key": "e6d55f77-e4e3-53fd-b069-237b98d4393d/e6d55f77-e4e3-53fd-b069-237b98d4393d/0"
+      },
+      "recorded_activation": "replay/typescript/e6d55f77-e4e3-53fd-b069-237b98d4393d/e6d55f77-e4e3-53fd-b069-237b98d4393d/000000-activation.pb",
+      "expected": {
+        "kind": "completion",
+        "file": "replay/typescript/e6d55f77-e4e3-53fd-b069-237b98d4393d/e6d55f77-e4e3-53fd-b069-237b98d4393d/000001-completion.pb"
+      }
+    }
+  ]
+}
