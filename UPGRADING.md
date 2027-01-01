@@ -4,6 +4,21 @@ What a language SDK, or any other user of this crate, changes when it moves to
 a new minor release. Every breaking change is also listed in
 [CHANGELOG.md](CHANGELOG.md).
 
+## 0.30 to 0.31
+
+A failed update and an actor operation whose handler failed each have an
+error of their own, so a caller can tell them from the engine's own failures.
+
+| Before | Now |
+| --- | --- |
+| a failed update: `Error::Internal("Update rejected: ...")`, client protocol code `UNKNOWN` | `Error::UpdateFailed { message, error_type }`, code `ERROR_CODE_UPDATE_FAILED`; `Error::UpdateRejected` and `ERROR_CODE_UPDATE_REJECTED` once the engine says the workflow refused it before applying it |
+| an actor operation whose handler failed: `Error::WorkflowExecutionFailed`, code `UNKNOWN` | `Error::ActorOperationFailed(failure)`, code `ERROR_CODE_ACTOR_OPERATION_FAILED`; `failure` names the actor, key, operation, message and code |
+| `ClientError.message` for these: core's sentence around the handler's message | the handler's own message, with nothing in front; `ClientError.error_type` is the type of error it raised, empty from an engine that does not pass it on |
+
+An actor operation that timed out or was cancelled keeps
+`Error::WorkflowExecutionFailed`, as before. `Error::error_type()` and
+`Error::application_message()` read the new fields, under context too.
+
 ## 0.26 to 0.27
 
 0.27 marks the structs and enums in `orcher_sdk_core::protocol` (the commands

@@ -1025,9 +1025,12 @@ impl WorkflowClient {
                 open(self.seal.as_ref(), &mut result_bytes)?;
                 Ok(result_bytes)
             }
-            Some(update_workflow_response::Outcome::Failure(failure)) => Err(Error::internal(
-                format!("Update rejected: {}", failure.message),
-            )),
+            // An engine that tells a refusal apart will say so; until one
+            // does, every failed update is reported as failed.
+            Some(update_workflow_response::Outcome::Failure(failure)) => Err(Error::UpdateFailed {
+                message: failure.message,
+                error_type: Some(failure.failure_type).filter(|kind| !kind.is_empty()),
+            }),
             None => Err(Error::internal("No outcome in update response")),
         }
     }

@@ -64,6 +64,12 @@ pub enum ErrorCode {
     Internal,
     /// No more specific code applies.
     Unknown,
+    /// The workflow refused an update before applying it.
+    UpdateRejected,
+    /// The workflow's update handler failed while applying it.
+    UpdateFailed,
+    /// An actor operation failed.
+    ActorOperationFailed,
 }
 
 impl ErrorCode {
@@ -92,6 +98,9 @@ impl ErrorCode {
             Self::DataLoss => "DATA_LOSS",
             Self::Internal => "INTERNAL",
             Self::Unknown => "UNKNOWN",
+            Self::UpdateRejected => "UPDATE_REJECTED",
+            Self::UpdateFailed => "UPDATE_FAILED",
+            Self::ActorOperationFailed => "ACTOR_OPERATION_FAILED",
         }
     }
 }
@@ -106,8 +115,9 @@ impl Error {
     /// What this error means, from its variant.
     ///
     /// A [`Error::WorkflowExecutionFailed`] is [`ErrorCode::Unknown`] here,
-    /// because the same variant reports an actor operation's failure; use
-    /// [`Error::result_code`] for an error from waiting on a workflow's result.
+    /// because the same variant reports an actor operation that timed out or
+    /// was cancelled; use [`Error::result_code`] for an error from waiting
+    /// on a workflow's result.
     pub fn code(&self) -> ErrorCode {
         match self {
             Error::WorkflowNotFound { .. } => ErrorCode::WorkflowNotFound,
@@ -118,6 +128,9 @@ impl Error {
             Error::Connection(_) => ErrorCode::ConnectionFailed,
             Error::Authentication(_) => ErrorCode::Unauthenticated,
             Error::Authorization(_) => ErrorCode::PermissionDenied,
+            Error::UpdateRejected { .. } => ErrorCode::UpdateRejected,
+            Error::UpdateFailed { .. } => ErrorCode::UpdateFailed,
+            Error::ActorOperationFailed(_) => ErrorCode::ActorOperationFailed,
             Error::Configuration(_) | Error::InvalidPayload { .. } => ErrorCode::InvalidArgument,
             Error::Serialization(_) | Error::Deserialization(_) | Error::Codec(_) => {
                 ErrorCode::Internal
@@ -212,6 +225,52 @@ mod tests {
             Error::workflow_not_found("wf").result_code(),
             ErrorCode::WorkflowNotFound
         );
+    }
+
+    /// A refused or failed update and a failed actor operation each have a
+    /// code of their own, and keep the application's message and error type
+    /// under context.
+    #[test]
+    fn an_application_failure_has_its_own_code() {
+        let update = |rejected: bool| {
+            let (message, error_type) = ("no stock".to_string(), Some("OutOfStock".to_string()));
+            if rejected {
+                Error::UpdateRejected {
+                    message,
+                    error_type,
+                }
+            } else {
+                Error::UpdateFailed {
+                    message,
+                    error_type,
+                }
+            }
+        };
+        let actor = Error::ActorOperationFailed(Box::new(crate::error::ActorOperationFailure {
+            actor: "Wallet".into(),
+            key: "w-7".into(),
+            operation: "charge".into(),
+            message: "card declined".into(),
+            error_type: Some("Declined".into()),
+            error_code: String::new(),
+        }));
+        assert_eq!(
+            actor.to_string(),
+            "Actor operation Wallet.charge on key 'w-7' failed: card declined"
+        );
+        for (error, code, message, kind) in [
+            (update(true), "UPDATE_REJECTED", "no stock", "OutOfStock"),
+            (update(false), "UPDATE_FAILED", "no stock", "OutOfStock"),
+            (actor, "ACTOR_OPERATION_FAILED", "card declined", "Declined"),
+        ] {
+            let wrapped = Error::WithContext {
+                context: "checkout".into(),
+                source: Box::new(error),
+            };
+            assert_eq!(wrapped.code().as_str(), code);
+            assert_eq!(wrapped.application_message(), Some(message));
+            assert_eq!(wrapped.error_type(), Some(kind));
+        }
     }
 
     /// Context added for people does not hide what the error is.

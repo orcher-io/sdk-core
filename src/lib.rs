@@ -136,7 +136,7 @@ pub use client::{
 pub use transport::TlsConfig;
 
 // Errors.
-pub use error::{Error, Result, TaskFailure};
+pub use error::{ActorOperationFailure, Error, Result, TaskFailure};
 pub use error_code::ErrorCode;
 
 // Payloads.

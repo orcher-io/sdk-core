@@ -77,8 +77,9 @@ impl ActorClient {
     /// # Errors
     ///
     /// Returns the transport error if the RPC fails, and
-    /// [`Error::WorkflowExecutionFailed`] if the operation failed, timed out,
-    /// was cancelled, or came back with an unknown status.
+    /// [`Error::ActorOperationFailed`] if the operation's handler failed, and
+    /// [`Error::WorkflowExecutionFailed`] if it timed out, was cancelled, or
+    /// came back with an unknown status.
     pub async fn invoke_operation(
         &self,
         actor_name: String,
@@ -190,40 +191,39 @@ impl ActorClient {
             .map_err(crate::wire::status::error)?
             .into_inner();
 
+        let ended =
+            |how: &str, status: crate::types::WorkflowStatus| Error::WorkflowExecutionFailed {
+                message: format!("Actor operation {actor_name}.{operation} on key '{key}' {how}"),
+                status,
+            };
         match ExecutionStatus::try_from(response.status) {
             Ok(ExecutionStatus::Success) => {
                 let mut result = response.result;
                 crate::payload::seal::open(self.seal.as_ref(), &mut result)?;
                 Ok(result)
             }
-            Ok(ExecutionStatus::Error) => Err(Error::WorkflowExecutionFailed {
-                message: format!(
-                    "Actor operation {}.{} on key '{}' failed: {} (code: {})",
-                    actor_name, operation, key, response.error_message, response.error_code
-                ),
-                status: crate::types::WorkflowStatus::Failed,
-            }),
-            Ok(ExecutionStatus::Timeout) => Err(Error::WorkflowExecutionFailed {
-                message: format!(
-                    "Actor operation {}.{} on key '{}' timed out",
-                    actor_name, operation, key
-                ),
-                status: crate::types::WorkflowStatus::TimedOut,
-            }),
-            Ok(ExecutionStatus::Cancelled) => Err(Error::WorkflowExecutionFailed {
-                message: format!(
-                    "Actor operation {}.{} on key '{}' was cancelled",
-                    actor_name, operation, key
-                ),
-                status: crate::types::WorkflowStatus::Cancelled,
-            }),
-            _ => Err(Error::WorkflowExecutionFailed {
-                message: format!(
-                    "Actor operation {}.{} on key '{}' returned unknown status: {}",
-                    actor_name, operation, key, response.status
-                ),
-                status: crate::types::WorkflowStatus::Failed,
-            }),
+            // The error type comes once engines pass on the worker's.
+            Ok(ExecutionStatus::Error) => Err(Error::ActorOperationFailed(Box::new(
+                crate::error::ActorOperationFailure {
+                    actor: actor_name.clone(),
+                    key: key.clone(),
+                    operation: operation.clone(),
+                    message: response.error_message,
+                    error_type: None,
+                    error_code: response.error_code,
+                },
+            ))),
+            Ok(ExecutionStatus::Timeout) => {
+                Err(ended("timed out", crate::types::WorkflowStatus::TimedOut))
+            }
+            Ok(ExecutionStatus::Cancelled) => Err(ended(
+                "was cancelled",
+                crate::types::WorkflowStatus::Cancelled,
+            )),
+            _ => Err(ended(
+                &format!("returned unknown status: {}", response.status),
+                crate::types::WorkflowStatus::Failed,
+            )),
         }
     }
 

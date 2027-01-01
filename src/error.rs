@@ -71,6 +71,34 @@ pub enum Error {
         status: crate::types::WorkflowStatus,
     },
 
+    /// The workflow refused an update before applying it: nothing changed.
+    ///
+    /// `message` is the workflow's own, and `error_type` the type of error
+    /// it raised, when it named one.
+    #[error("Update rejected: {message}")]
+    #[non_exhaustive]
+    UpdateRejected {
+        message: String,
+        error_type: Option<String>,
+    },
+
+    /// The workflow's update handler failed while applying the update:
+    /// changes it made before failing may stand. Also a failed update from
+    /// an engine that does not tell a refusal apart. Fields as for
+    /// [`Error::UpdateRejected`].
+    #[error("Update failed: {message}")]
+    #[non_exhaustive]
+    UpdateFailed {
+        message: String,
+        error_type: Option<String>,
+    },
+
+    /// An actor operation's handler failed. An operation that timed out or
+    /// was cancelled is a [`Error::WorkflowExecutionFailed`], as before.
+    /// Boxed, so the error stays small.
+    #[error("{0}")]
+    ActorOperationFailed(Box<ActorOperationFailure>),
+
     /// Task execution failed.
     #[error("Task execution failed: task_id={task_id}, reason={reason}")]
     #[non_exhaustive]
@@ -200,6 +228,39 @@ pub enum Error {
     /// Any other error, including a [`TaskFailure`].
     #[error(transparent)]
     Other(#[from] anyhow::Error),
+}
+
+/// How an actor operation failed; see [`Error::ActorOperationFailed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ActorOperationFailure {
+    /// The actor type.
+    pub actor: String,
+    /// The actor instance.
+    pub key: String,
+    /// The operation called.
+    pub operation: String,
+    /// What went wrong, as the operation said.
+    pub message: String,
+    /// The type of error the operation raised, when the engine passes it
+    /// on.
+    pub error_type: Option<String>,
+    /// The code the operation failed with; empty when it named none.
+    pub error_code: String,
+}
+
+impl fmt::Display for ActorOperationFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Actor operation {}.{} on key '{}' failed: {}",
+            self.actor, self.operation, self.key, self.message
+        )?;
+        if !self.error_code.is_empty() {
+            write!(f, " (code {})", self.error_code)?;
+        }
+        Ok(())
+    }
 }
 
 /// `workflow_id`, and the run in brackets when one is named: as a person
@@ -524,6 +585,32 @@ impl Error {
         Self::WorkflowExecutionFailed {
             message: message.into(),
             status,
+        }
+    }
+
+    /// The type of error the application raised, for a refused or failed
+    /// update or a failed actor operation that names one.
+    pub fn error_type(&self) -> Option<&str> {
+        match self {
+            Self::UpdateRejected { error_type, .. } | Self::UpdateFailed { error_type, .. } => {
+                error_type.as_deref()
+            }
+            Self::ActorOperationFailed(failure) => failure.error_type.as_deref(),
+            Self::WithContext { source, .. } => source.error_type(),
+            _ => None,
+        }
+    }
+
+    /// The application's own message, for a refused or failed update or a
+    /// failed actor operation: what its handler said, with nothing in front.
+    pub fn application_message(&self) -> Option<&str> {
+        match self {
+            Self::UpdateRejected { message, .. } | Self::UpdateFailed { message, .. } => {
+                Some(message)
+            }
+            Self::ActorOperationFailed(failure) => Some(&failure.message),
+            Self::WithContext { source, .. } => source.application_message(),
+            _ => None,
         }
     }
 

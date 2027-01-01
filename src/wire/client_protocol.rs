@@ -55,12 +55,15 @@ fn client_error(error: &Error) -> proto::ClientError {
     };
     proto::ClientError {
         code: error_code(code) as i32,
-        message: error.to_string(),
+        message: error
+            .application_message()
+            .map_or_else(|| error.to_string(), str::to_string),
         retryable: error.is_retryable(),
         run_id,
         status: error
             .workflow_status()
             .map_or(proto::WorkflowStatus::Unspecified, status) as i32,
+        error_type: error.error_type().unwrap_or_default().to_string(),
         ..Default::default()
     }
 }
@@ -89,6 +92,9 @@ fn error_code(code: ErrorCode) -> proto::ErrorCode {
         ErrorCode::Unimplemented => P::Unimplemented,
         ErrorCode::DataLoss => P::DataLoss,
         ErrorCode::Internal => P::Internal,
+        ErrorCode::UpdateRejected => P::UpdateRejected,
+        ErrorCode::UpdateFailed => P::UpdateFailed,
+        ErrorCode::ActorOperationFailed => P::ActorOperationFailed,
         _ => P::Unknown,
     }
 }

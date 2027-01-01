@@ -182,6 +182,14 @@ impl WorkflowService for Engine {
         match request.update_type.as_str() {
             _ if first => Err(stopping()),
             "refused" => Err(Status::failed_precondition("the run has ended")),
+            "rejected" => Ok(Response::new(UpdateWorkflowResponse {
+                outcome: Some(update_workflow_response::Outcome::Failure(Failure {
+                    message: "quantity must be positive".into(),
+                    failure_type: "ValueError".into(),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            })),
             _ => Ok(Response::new(UpdateWorkflowResponse {
                 outcome: Some(update_workflow_response::Outcome::Result(request.args)),
                 ..Default::default()
@@ -479,6 +487,27 @@ async fn an_update_refused_is_not_sent_again() {
     error(call(&client, update()).await);
     error(call(&client, update()).await);
     assert_eq!(engine.updates.lock().unwrap().len(), 3);
+}
+
+/// An update the workflow failed is its own error, with the workflow's own
+/// message and the type of error it raised, never an internal one. An engine
+/// that does not tell a refusal apart gets UPDATE_FAILED.
+#[tokio::test]
+async fn an_update_the_workflow_failed_is_named_with_its_error_type() {
+    let client = protocol_client(Engine::default()).await;
+    let update = || {
+        on(Call::Update(client::Update {
+            workflow: order_7(),
+            update_name: "rejected".into(),
+            ..Default::default()
+        }))
+    };
+    // The first is answered UNAVAILABLE, then failed by the workflow.
+    let failed = error(call(&client, update()).await);
+    assert_eq!(failed.code, client::ErrorCode::UpdateFailed as i32);
+    assert_eq!(failed.error_type, "ValueError");
+    assert_eq!(failed.message, "quantity must be positive");
+    assert!(!failed.retryable);
 }
 
 /// A refusal keeps the engine's status code; a call that cannot be decoded,
