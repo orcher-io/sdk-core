@@ -258,9 +258,15 @@ impl ActorService {
             .clone()
             .register_handlers(self.request(request))
             .await
-            .map_err(|status| {
-                crate::wire::registration_warnings::refused(&status)
-                    .unwrap_or_else(|| crate::wire::status::error(status))
+            .map_err(|status| match crate::wire::registration_warnings::refused(&status) {
+                // Logged here too, so the reason is found also when the
+                // refusal comes on a registration after the start, such as
+                // after an engine upgrade.
+                Some(refusal) => {
+                    tracing::error!(error = %refusal, "The engine refused the worker's actor handlers");
+                    refusal
+                }
+                None => crate::wire::status::error(status),
             })?
             .into_inner();
         crate::wire::registration_warnings::log(&response.warnings);
