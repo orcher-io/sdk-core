@@ -18,11 +18,24 @@ pub(crate) fn log(warnings: &[proto::RegistrationWarning]) {
     }
 }
 
-/// The refusal of a registration that gives an operation another mode than
-/// a live registration of its actor does: a mistake in the worker's
-/// handlers, which trying again does not mend.
+/// How the engine marks its refusal of the worker's actor handlers, on a
+/// registration and on a session's hello: metadata `x-orcher-refused:
+/// actor-handlers`. The engine answers FAILED_PRECONDITION for other things
+/// too, such as a session version it does not speak, which stay errors to
+/// try again or fall back from.
+const REFUSED_METADATA: &str = "x-orcher-refused";
+const ACTOR_HANDLERS: &str = "actor-handlers";
+
+/// The refusal of handlers that give an operation another mode than a live
+/// registration of its actor does: a mistake in the worker's handlers,
+/// which trying again does not mend.
 pub(crate) fn refused(status: &tonic::Status) -> Option<crate::Error> {
-    (status.code() == tonic::Code::FailedPrecondition).then(|| {
+    let marked = status
+        .metadata()
+        .get(REFUSED_METADATA)
+        .and_then(|value| value.to_str().ok())
+        == Some(ACTOR_HANDLERS);
+    (status.code() == tonic::Code::FailedPrecondition && marked).then(|| {
         crate::Error::Configuration(format!(
             "the engine refused the worker's actor handlers: {}",
             status.message()

@@ -112,6 +112,9 @@ pub struct Script {
     /// Refuse actor handlers, on a registration and on a session's hello,
     /// as FAILED_PRECONDITION with this message.
     pub refuses_actor_modes: Option<String>,
+    /// Refuse every hello as FAILED_PRECONDITION with this message and no
+    /// mark, as for a session version the engine does not speak.
+    pub refuses_hellos_unmarked: Option<String>,
     /// Accept actor handlers with these warnings, on a registration and on
     /// a session's hello.
     pub actor_warnings: Vec<orcher_proto::orcher::v1::RegistrationWarning>,
@@ -781,7 +784,7 @@ impl ActorService for Engine {
         let mut script = self.script();
         script.handler_registrations.push(request.into_inner());
         if let Some(refusal) = &script.refuses_actor_modes {
-            return Err(Status::failed_precondition(refusal.clone()));
+            return Err(refused_handlers(refusal));
         }
         let registration_id = format!("reg-{}", script.handler_registrations.len());
         Ok(Response::new(RegisterHandlersResponse {
@@ -1001,8 +1004,13 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                                         script.actor_warnings.clone(),
                                     )
                                 };
+                                let unmarked = engine.script().refuses_hellos_unmarked.clone();
+                                if let Some(reason) = unmarked {
+                                    let _ = out.send(Err(Status::failed_precondition(reason)));
+                                    return;
+                                }
                                 if let Some(refusal) = refusal {
-                                    let _ = out.send(Err(Status::failed_precondition(refusal)));
+                                    let _ = out.send(Err(refused_handlers(&refusal)));
                                     return;
                                 }
                                 let accepted = EngineMessage {
@@ -1155,4 +1163,13 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
             tokio_stream::wrappers::UnboundedReceiverStream::new(outbound),
         )))
     }
+}
+
+/// The engine's refusal of actor handlers, marked as it marks it.
+fn refused_handlers(reason: &str) -> Status {
+    let mut status = Status::failed_precondition(reason);
+    status
+        .metadata_mut()
+        .insert("x-orcher-refused", "actor-handlers".parse().unwrap());
+    status
 }

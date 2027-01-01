@@ -805,3 +805,22 @@ async fn handlers_the_engine_refuses_are_a_start_error() {
         );
     }
 }
+
+/// A FAILED_PRECONDITION without the engine's mark, such as for a session
+/// version the engine does not speak, is no refusal of the handlers: the
+/// worker starts and polls.
+#[tokio::test]
+async fn an_unmarked_hello_refusal_does_not_stop_the_start() {
+    let engine = Engine::default();
+    engine.script().serves_sessions = true;
+    engine.script().refuses_hellos_unmarked =
+        Some("session_version 9 is not spoken here: this engine speaks 1 to 1".into());
+    let host = start(&engine, orcher_sdk_core::Transport::Stream)
+        .await
+        .unwrap();
+    eventually("a polling registration", || {
+        !engine.script().handler_registrations.is_empty()
+    })
+    .await;
+    host.shutdown().await;
+}

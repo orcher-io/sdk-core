@@ -557,11 +557,8 @@ pub(crate) async fn open(connect: &Connect, hello: &Hello) -> Result<Opened, Ref
     let refused = |status: tonic::Status| {
         if status.code() == tonic::Code::Unimplemented {
             Refused::Unimplemented
-        } else if status.code() == tonic::Code::FailedPrecondition {
-            Refused::Rejected(Error::Configuration(format!(
-                "the engine refused the worker session: {}",
-                status.message()
-            )))
+        } else if let Some(error) = crate::wire::registration_warnings::refused(&status) {
+            Refused::Rejected(error)
         } else {
             Refused::Failed(crate::wire::status::error(status))
         }
