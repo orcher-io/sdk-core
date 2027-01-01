@@ -1579,7 +1579,7 @@ impl WorkflowDriver {
             attempt,
             retry_in_ms = after.as_millis() as u64,
             failure_type = NON_DETERMINISM_FAILURE_TYPE,
-            "Workflow {workflow_type:?} (id {:?}, run {:?}) is not deterministic: {found}. The \
+            "Workflow {workflow_type:?} (id {:?}, run {:?}) is not deterministic: {}. The \
              workflow code no longer replays this run's journal: it changed incompatibly while \
              the run was in flight, or it is not deterministic. This activation is not \
              applied and the run stays open; it is tried again in {}. To carry the run on, \
@@ -1587,6 +1587,7 @@ impl WorkflowDriver {
              and let in-flight runs finish before deploying an incompatible change.",
             leftover.workflow_id,
             leftover.run_id,
+            crate::log_text::one_line(&found),
             humanize(after),
         );
         Report::Retry { leftover, after }

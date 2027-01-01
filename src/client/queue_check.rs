@@ -105,6 +105,10 @@ pub(crate) fn warning(namespace: &str, task_queue: &str, within: Duration) -> St
     } else {
         format!("the last {} seconds", within.as_secs())
     };
+    let (task_queue, namespace) = (
+        crate::log_text::one_line(task_queue),
+        crate::log_text::one_line(namespace),
+    );
     format!(
         "No worker has polled queue {task_queue} in namespace {namespace} in {window}. The run \
          will wait until one does. Is the worker on another namespace or queue name?"
@@ -127,6 +131,14 @@ mod tests {
         check.settle("default", "0", Found::Failed);
         assert!(check.begin("default", "one-more"));
         assert_eq!(check.asked.lock().unwrap().len(), MAX_QUEUES);
+    }
+
+    /// A queue name with a line break in it keeps the warning one line.
+    #[test]
+    fn the_warning_is_one_line() {
+        let text = warning("default", "orders\nERROR forged", Duration::from_secs(60));
+        assert!(!text.contains('\n'), "{text}");
+        assert!(text.contains("orders\\nERROR forged"), "{text}");
     }
 
     #[test]

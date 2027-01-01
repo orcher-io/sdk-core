@@ -1068,7 +1068,8 @@ impl Replayer {
                         tracing::error!(
                             step_id = violation.step_id.as_deref().unwrap_or_default(),
                             entry_id = violation.event_id,
-                            "{violation}"
+                            "{}",
+                            crate::log_text::one_line(&violation.to_string())
                         );
                     }
                     result.success = false;
