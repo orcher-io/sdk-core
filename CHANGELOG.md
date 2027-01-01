@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.30.2](https://github.com/orcher-io/sdk-core/compare/v0.30.1...v0.30.2) (2027-01-01)
+
+
+### Features
+
+* **capi:** add orcher_host_wire_metrics, the worker's wire metrics for C and Java ([#313](https://github.com/orcher-io/sdk-core/issues/313)) ([3ec946e](https://github.com/orcher-io/sdk-core/commit/3ec946ee105464de3897895e37b43935d5341df8))
+* **client:** let a caller name an update's id ([#314](https://github.com/orcher-io/sdk-core/issues/314)) ([7962585](https://github.com/orcher-io/sdk-core/commit/7962585f4387e2ba3b6546433bd8060296fb938f))
+* **worker:** tell the actor service how often the worker heartbeats ([#316](https://github.com/orcher-io/sdk-core/issues/316)) ([38b8e96](https://github.com/orcher-io/sdk-core/commit/38b8e96f8b920c571f9a0e1e37d2655b29ca4952))
+
+
+### Bug Fixes
+
+* **client:** name a missing or taken workflow without Rust's None and Some ([#317](https://github.com/orcher-io/sdk-core/issues/317)) ([e895958](https://github.com/orcher-io/sdk-core/commit/e89595887b28caca9bd746712795c73058ae3254))
+
 ## [0.30.1](https://github.com/orcher-io/sdk-core/compare/v0.30.0...v0.30.1) (2026-12-31)
 
 
