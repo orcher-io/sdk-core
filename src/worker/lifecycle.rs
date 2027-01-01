@@ -51,6 +51,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 use tonic::{Code, Status};
 
+use crate::log_text::LogText;
 use crate::transport::channel::{Breaker, ChannelManager};
 use crate::worker::poll::completion::{retried_after, Caller, CompletionRetryConfig};
 use orcher_proto::orcher::v1::{
@@ -129,7 +130,7 @@ pub(crate) async fn announce_shutdown(
     .await;
     match sent {
         Ok(Ok(_)) => tracing::debug!(
-            identity = %caller.identity,
+            identity = %LogText(&caller.identity),
             "Told the engine this worker is shutting down; its open polls end now"
         ),
         Ok(Err(status)) if unsupported(&status) => {
@@ -141,14 +142,14 @@ pub(crate) async fn announce_shutdown(
             }
         }
         Ok(Err(status)) => tracing::warn!(
-            identity = %caller.identity,
+            identity = %LogText(&caller.identity),
             code = ?status.code(),
-            error = %status.message(),
+            error = %LogText(&status.message()),
             "Could not tell the engine this worker is shutting down; idle pollers stop when \
              their polls end or the shutdown grace runs out"
         ),
         Err(_) => tracing::warn!(
-            identity = %caller.identity,
+            identity = %LogText(&caller.identity),
             timeout_ms = timeout.as_millis() as u64,
             "The engine did not acknowledge this worker's shutdown in time; idle pollers stop \
              when their polls end or the shutdown grace runs out"
@@ -213,8 +214,8 @@ pub(crate) fn release_request(
 ) -> Option<ReleaseWorkflowExecutionRequest> {
     if leftover.verify {
         tracing::debug!(
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
             "Verify activation not judged; the engine offers it again once its lease runs out"
         );
         return None;
@@ -240,21 +241,21 @@ pub(crate) fn release_request(
 pub(crate) fn released(leftover: &Leftover) {
     if leftover.history_missing {
         tracing::debug!(
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
             "Workflow activation carried only new journal entries this worker does not hold the \
              rest of; handed back for the whole journal"
         );
     } else if leftover.retried {
         tracing::info!(
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
             "Workflow activation not applied; handed back to the engine to be tried again"
         );
     } else {
         tracing::info!(
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
             "Workflow activation received but not run; handed back to the engine"
         );
     }
@@ -267,9 +268,9 @@ pub(crate) fn release_refused(leftover: &Leftover, status: &Status) {
         // The activation is no longer this worker's: answered, handed to
         // another worker, or its run is gone. Nothing is left claimed.
         tracing::info!(
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
-            reason = %status.message(),
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
+            reason = %LogText(&status.message()),
             "Workflow activation not handed back: it is no longer this worker's"
         );
     } else if unsupported(status) {
@@ -356,10 +357,10 @@ pub(crate) async fn release_on(
             break;
         }
         tracing::debug!(
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
             attempt,
-            error = %last_error,
+            error = %LogText(&last_error),
             "Hand-back of a workflow activation failed; sending it again"
         );
         let wake = Instant::now() + retry.backoff(attempt);
@@ -385,18 +386,18 @@ pub(crate) async fn release_on(
 pub(crate) fn not_released(leftover: &Leftover, why: &str) {
     if leftover.retried {
         tracing::error!(
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
-            reason = %why,
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
+            reason = %LogText(&why),
             "Workflow activation not applied and not handed back; it is tried again after \
              the engine's claim timeout"
         );
         return;
     }
     tracing::error!(
-        workflow_id = %leftover.workflow_id,
-        run_id = %leftover.run_id,
-        reason = %why,
+        workflow_id = %LogText(&leftover.workflow_id),
+        run_id = %LogText(&leftover.run_id),
+        reason = %LogText(&why),
         "Workflow activation received but never handed over; it stays claimed until the \
          engine's claim timeout"
     );

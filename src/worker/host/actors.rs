@@ -23,6 +23,7 @@ use orcher_proto::orcher::v1::{
 };
 use tokio::sync::mpsc;
 
+use crate::log_text::LogText;
 use crate::worker::host::HostConfig;
 
 /// One operation a worker runs for an actor type.
@@ -397,11 +398,11 @@ pub(crate) fn follow_re_registration(
         while events.recv().await.is_some() {
             match service.register(&service_id, &handlers, &metadata).await {
                 Ok(registration_id) => {
-                    tracing::info!(%registration_id, "Actor handlers registered again");
+                    tracing::info!(registration_id = %LogText(&registration_id), "Actor handlers registered again");
                     registration.set(registration_id);
                 }
                 Err(error) => tracing::warn!(
-                    %error,
+                    error = %LogText(&error),
                     "Registering the actor handlers again failed; the next heartbeat asks again"
                 ),
             }
@@ -433,7 +434,7 @@ pub(crate) fn register_on_fallback(
                 match attempt {
                     Ok(registration_id) => break Some(registration_id),
                     Err(error) => {
-                        tracing::warn!(%error, "Registering the actor handlers failed; trying again");
+                        tracing::warn!(error = %LogText(&error), "Registering the actor handlers failed; trying again");
                         tokio::select! {
                             _ = tokio::time::sleep(wait) => {}
                             _ = session.back_on_stream() => break None,
@@ -444,7 +445,7 @@ pub(crate) fn register_on_fallback(
             };
             if let Some(registration_id) = registered {
                 tracing::info!(
-                    %registration_id,
+                    registration_id = %LogText(&registration_id),
                     "Actor handlers registered: the worker polls for its operations"
                 );
                 registration.set(registration_id);
@@ -453,12 +454,12 @@ pub(crate) fn register_on_fallback(
             if let Some(registration_id) = registration.clear() {
                 match service.deregister(&service_id, &registration_id).await {
                     Ok(()) => tracing::debug!(
-                        %registration_id,
+                        registration_id = %LogText(&registration_id),
                         "Actor handlers' polling registration ended: the session carries them"
                     ),
                     Err(error) => tracing::warn!(
-                        %error,
-                        %registration_id,
+                        error = %LogText(&error),
+                        registration_id = %LogText(&registration_id),
                         "Ending the actor handlers' polling registration failed; it lapses \
                          without heartbeats"
                     ),

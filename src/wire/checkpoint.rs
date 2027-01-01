@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tonic::Code;
 
+use crate::log_text::LogText;
 use crate::transport::channel::{Breaker, ChannelManager};
 use crate::worker::claim_renewal::Checkpoint;
 use crate::worker::poll::completion::{note_connection_failure, Caller};
@@ -99,10 +100,10 @@ pub(crate) async fn send(
                 let code = Code::from(answer.refused_code);
                 if code != Code::Ok {
                     tracing::debug!(
-                        workflow_id = %answer.workflow_id,
-                        run_id = %answer.execution_id,
+                        workflow_id = %LogText(&answer.workflow_id),
+                        run_id = %LogText(&answer.execution_id),
                         code = ?code,
-                        error = %answer.refused_message,
+                        error = %LogText(&answer.refused_message),
                         "Checkpoint refused"
                     );
                 }
@@ -118,7 +119,7 @@ pub(crate) async fn send(
                 tracing::debug!(
                     checkpoints = sent,
                     code = ?status.code(),
-                    error = %status.message(),
+                    error = %LogText(&status.message()),
                     "Checkpoint call failed"
                 );
             }
@@ -149,8 +150,8 @@ fn step_results(
         Ok(commands) => commands,
         Err(error) => {
             tracing::debug!(
-                workflow_id = %workflow_id,
-                error = %error,
+                workflow_id = %LogText(&workflow_id),
+                error = %LogText(&error),
                 "Step results not sent ahead: they could not be converted or sealed"
             );
             Vec::new()
