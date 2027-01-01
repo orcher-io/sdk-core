@@ -511,6 +511,10 @@ impl Incoming {
 pub(crate) enum Refused {
     /// The engine does not serve sessions.
     Unimplemented,
+    /// The engine refused the hello itself, such as for actor handlers that
+    /// give an operation another mode than a live service does: trying again
+    /// mends nothing until the handlers or the other service change.
+    Rejected(Error),
     /// Anything else: worth trying again.
     Failed(Error),
 }
@@ -553,6 +557,11 @@ pub(crate) async fn open(connect: &Connect, hello: &Hello) -> Result<Opened, Ref
     let refused = |status: tonic::Status| {
         if status.code() == tonic::Code::Unimplemented {
             Refused::Unimplemented
+        } else if status.code() == tonic::Code::FailedPrecondition {
+            Refused::Rejected(Error::Configuration(format!(
+                "the engine refused the worker session: {}",
+                status.message()
+            )))
         } else {
             Refused::Failed(crate::wire::status::error(status))
         }
@@ -567,15 +576,18 @@ pub(crate) async fn open(connect: &Connect, hello: &Hello) -> Result<Opened, Ref
         .map_err(|_| Refused::Failed(Error::timeout("the worker session's hello")))?
         .map_err(refused)?;
     match first.and_then(|message| message.message) {
-        Some(engine_message::Message::Accepted(accepted)) => Ok(Opened {
-            out,
-            inbound: Incoming(inbound),
-            session_id: accepted.session_id,
-            resumed: accepted.resumed,
-            keepalive: accepted
-                .keepalive_interval
-                .and_then(|interval| Duration::try_from(interval).ok())
-                .filter(|interval| !interval.is_zero()),
+        Some(engine_message::Message::Accepted(accepted)) => Ok({
+            crate::wire::registration_warnings::log(&accepted.actor_warnings);
+            Opened {
+                out,
+                inbound: Incoming(inbound),
+                session_id: accepted.session_id,
+                resumed: accepted.resumed,
+                keepalive: accepted
+                    .keepalive_interval
+                    .and_then(|interval| Duration::try_from(interval).ok())
+                    .filter(|interval| !interval.is_zero()),
+            }
         }),
         other => Err(Refused::Failed(Error::Internal(format!(
             "the engine answered the worker session's hello with {other:?}"

@@ -258,8 +258,12 @@ impl ActorService {
             .clone()
             .register_handlers(self.request(request))
             .await
-            .map_err(crate::wire::status::error)?
+            .map_err(|status| {
+                crate::wire::registration_warnings::refused(&status)
+                    .unwrap_or_else(|| crate::wire::status::error(status))
+            })?
             .into_inner();
+        crate::wire::registration_warnings::log(&response.warnings);
         if !response.success {
             return Err(Error::Configuration(format!(
                 "the actor service refused the worker's handlers: {}",

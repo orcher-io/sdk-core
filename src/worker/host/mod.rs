@@ -437,6 +437,14 @@ impl Host {
                     Some((Arc::clone(&load), config.heartbeat_interval)),
                 );
                 stops.session = Some((Arc::clone(session), running));
+                // Handlers the engine refuses are a mistake to report at
+                // start, not a stream to keep trying in the background.
+                if !registrations.actor_handlers.is_empty() {
+                    if let Err(error) = session.first_answer(FIRST_ANSWER_WAIT).await {
+                        session.close();
+                        return Err(error);
+                    }
+                }
                 stops.registration = Some(register_on_fallback(
                     Arc::clone(session),
                     registration_config,
@@ -846,6 +854,11 @@ impl Host {
         }
     }
 }
+
+/// How long a worker with actor handlers waits at start for the engine's
+/// answer to its first hello, to report a refusal of its handlers as a start
+/// error. An engine that has not answered by then is not waited for.
+const FIRST_ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Where the worker's session connects, as its other connections do.
 fn stream_connect(config: &HostConfig, wire: &Arc<WireMetrics>) -> crate::worker::session::Connect {

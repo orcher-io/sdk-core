@@ -692,3 +692,116 @@ async fn the_registration_names_the_heartbeat_interval() {
     assert_eq!((interval.seconds, interval.nanos), (2, 500_000_000));
     host.shutdown().await;
 }
+
+/// The warning events a worker logged: each one's actor and code, with its
+/// message.
+#[derive(Clone, Default)]
+struct Warnings(std::sync::Arc<std::sync::Mutex<Vec<(String, String, String)>>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Warnings {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        #[derive(Default)]
+        struct Fields(String, String, String);
+        impl tracing::field::Visit for Fields {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                let value = format!("{value:?}");
+                match field.name() {
+                    "actor" => self.0 = value,
+                    "code" => self.1 = value,
+                    "message" => self.2 = value,
+                    _ => {}
+                }
+            }
+        }
+        if *event.metadata().level() == tracing::Level::WARN {
+            let mut fields = Fields::default();
+            event.record(&mut fields);
+            if !fields.0.is_empty() {
+                self.0.lock().unwrap().push((fields.0, fields.1, fields.2));
+            }
+        }
+    }
+}
+
+fn shared_name() -> orcher_proto::orcher::v1::RegistrationWarning {
+    orcher_proto::orcher::v1::RegistrationWarning {
+        code: "ACTOR_NAME_SHARED".into(),
+        message: "another service serves Cart with none of the same operations".into(),
+        actor_name: "Cart".into(),
+        other_service_id: "billing-1".into(),
+        ..Default::default()
+    }
+}
+
+async fn start(
+    engine: &Engine,
+    transport: orcher_sdk_core::Transport,
+) -> orcher_sdk_core::Result<Host> {
+    let addr = engine.serve().await;
+    Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_namespace("shop")
+            .with_transport(transport),
+        handlers(),
+    )
+    .await
+}
+
+/// What the engine noticed about the handlers and accepted is logged at
+/// warning level, with the actor and the code, whichever way the handlers
+/// were registered.
+#[tokio::test]
+async fn an_accepted_registrations_warnings_are_logged() {
+    use tracing_subscriber::layer::SubscriberExt;
+    for transport in [
+        orcher_sdk_core::Transport::Poll,
+        orcher_sdk_core::Transport::Stream,
+    ] {
+        let warnings = Warnings::default();
+        let _logging =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+        let engine = Engine::default();
+        engine.script().serves_sessions = true;
+        engine.script().actor_warnings = vec![shared_name()];
+        let host = start(&engine, transport).await.unwrap();
+        eventually("the warning", || !warnings.0.lock().unwrap().is_empty()).await;
+        assert_eq!(
+            warnings.0.lock().unwrap()[0],
+            (
+                "Cart".to_string(),
+                "ACTOR_NAME_SHARED".to_string(),
+                "another service serves Cart with none of the same operations".to_string()
+            ),
+            "{transport:?}"
+        );
+        host.shutdown().await;
+    }
+}
+
+/// Handlers the engine refuses, for giving an operation another mode than a
+/// live service does, stop the worker at start with the engine's reason,
+/// whichever way they were registered.
+#[tokio::test]
+async fn handlers_the_engine_refuses_are_a_start_error() {
+    for transport in [
+        orcher_sdk_core::Transport::Poll,
+        orcher_sdk_core::Transport::Stream,
+    ] {
+        let engine = Engine::default();
+        engine.script().serves_sessions = true;
+        engine.script().refuses_actor_modes =
+            Some("Cart.total is exclusive on service billing-1".into());
+        let error = start(&engine, transport).await.unwrap_err();
+        assert!(
+            matches!(error, orcher_sdk_core::Error::Configuration(_)),
+            "{transport:?}: {error:?}"
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("Cart.total is exclusive on service billing-1"),
+            "{error}"
+        );
+    }
+}

@@ -109,6 +109,12 @@ pub struct Script {
     pub streams: HashMap<String, Vec<(u64, Vec<u8>)>>,
     /// Serve worker sessions; otherwise the engine does not know them.
     pub serves_sessions: bool,
+    /// Refuse actor handlers, on a registration and on a session's hello,
+    /// as FAILED_PRECONDITION with this message.
+    pub refuses_actor_modes: Option<String>,
+    /// Accept actor handlers with these warnings, on a registration and on
+    /// a session's hello.
+    pub actor_warnings: Vec<orcher_proto::orcher::v1::RegistrationWarning>,
     /// Refuse to open sessions as UNAVAILABLE, as an engine that is down
     /// behind its balancer does, while it is set.
     pub sessions_down: bool,
@@ -774,10 +780,14 @@ impl ActorService for Engine {
             .push(("register_handlers", request.get_ref().namespace.clone()));
         let mut script = self.script();
         script.handler_registrations.push(request.into_inner());
+        if let Some(refusal) = &script.refuses_actor_modes {
+            return Err(Status::failed_precondition(refusal.clone()));
+        }
         let registration_id = format!("reg-{}", script.handler_registrations.len());
         Ok(Response::new(RegisterHandlersResponse {
             success: true,
             registration_id,
+            warnings: script.actor_warnings.clone(),
             ..Default::default()
         }))
     }
@@ -978,19 +988,30 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                         let Ok(Some(message)) = message else { return };
                         match message.message {
                             Some(worker_message::Message::Hello(hello)) => {
-                                let (session_id, resumed) = {
+                                let (session_id, resumed, refusal, actor_warnings) = {
                                     let mut script = engine.script();
                                     let resumed =
                                         script.resumes_sessions && !hello.resume_session_id.is_empty();
+                                    let has_actors = !hello.actor_handlers.is_empty();
                                     script.hellos.push(hello);
-                                    (format!("session-{}", script.hellos.len()), resumed)
+                                    (
+                                        format!("session-{}", script.hellos.len()),
+                                        resumed,
+                                        script.refuses_actor_modes.clone().filter(|_| has_actors),
+                                        script.actor_warnings.clone(),
+                                    )
                                 };
+                                if let Some(refusal) = refusal {
+                                    let _ = out.send(Err(Status::failed_precondition(refusal)));
+                                    return;
+                                }
                                 let accepted = EngineMessage {
                                     message: Some(engine_message::Message::Accepted(
                                         SessionAccepted {
                                             session_id,
                                             resumed,
                                             session_version: 1,
+                                            actor_warnings,
                                             ..Default::default()
                                         },
                                     )),

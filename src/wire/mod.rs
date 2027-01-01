@@ -14,6 +14,7 @@ pub(crate) mod history;
 pub(crate) mod host;
 pub(crate) mod journal_parts;
 pub(crate) mod options;
+pub(crate) mod registration_warnings;
 pub(crate) mod run_check;
 pub(crate) mod seal;
 pub(crate) mod session;

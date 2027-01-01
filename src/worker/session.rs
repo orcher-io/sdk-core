@@ -203,6 +203,9 @@ pub(crate) struct Session {
     link: watch::Sender<Link>,
     fallen_back: watch::Sender<bool>,
     stopping: watch::Sender<bool>,
+    /// How the engine answered the first hello: `None` until it has, then
+    /// the refusal of a hello the engine turned away, if it did.
+    first_answer: watch::Sender<Option<Option<String>>>,
     activations: Route<Activation>,
     tasks: Route<Task>,
     operations: Route<Operation>,
@@ -236,6 +239,7 @@ impl Session {
             link: watch::Sender::new(Link::default()),
             fallen_back: watch::Sender::new(false),
             stopping: watch::Sender::new(false),
+            first_answer: watch::Sender::new(None),
             activations: Route::new(),
             tasks: Route::new(),
             operations: Route::new(),
@@ -494,6 +498,23 @@ impl Session {
         wire::hello(base, declared.workflows.as_ref(), declared.tasks.as_ref())
     }
 
+    /// Waits up to `within` for the engine's answer to the first hello.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a hello the engine turned away, such as for actor
+    /// handlers that give an operation another mode than a live service
+    /// does. Any other answer, or none in time, is `Ok`: the session keeps
+    /// trying, and the worker polls meanwhile.
+    pub(crate) async fn first_answer(&self, within: Duration) -> crate::Result<()> {
+        let mut answer = self.first_answer.subscribe();
+        let refusal = match tokio::time::timeout(within, answer.wait_for(Option::is_some)).await {
+            Ok(Ok(answer)) => answer.clone().flatten(),
+            _ => None,
+        };
+        refusal.map_or(Ok(()), |refusal| Err(crate::Error::Configuration(refusal)))
+    }
+
     /// Open the session and keep it open until [`close`](Self::close), or
     /// until the worker falls back to polling. `load` is reported every
     /// `load_every`.
@@ -557,6 +578,16 @@ impl Session {
                 opened = wire::open(&connect, &hello) => opened,
                 _ = stopping.wait_for(|stop| *stop) => return,
             };
+            self.first_answer.send_if_modified(|first| {
+                if first.is_some() {
+                    return false;
+                }
+                *first = Some(match &opened {
+                    Err(Refused::Rejected(error)) => Some(error.to_string()),
+                    _ => None,
+                });
+                true
+            });
             match opened {
                 Ok(Opened {
                     out,
@@ -653,6 +684,18 @@ impl Session {
                     // An engine that serves no sessions now is unlikely to
                     // soon: try again seldom.
                     retry = Some(retry.map_or(RETRY_AT_MOST, |wait| (wait * 2).min(RETRY_AT_MOST)));
+                    failures = 0;
+                    previous = None;
+                }
+                Err(Refused::Rejected(error)) => {
+                    // A mistake in the hello, which only a change to the
+                    // handlers or to the other service mends: poll, and try
+                    // the stream again seldom.
+                    tracing::error!(%error, "The engine refused the worker session");
+                    self.fall_back();
+                    retry = Some(retry.map_or(first_retry(connect.retry), |wait| {
+                        (wait * 2).min(RETRY_AT_MOST)
+                    }));
                     failures = 0;
                     previous = None;
                 }
