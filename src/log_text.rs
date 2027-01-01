@@ -4,8 +4,8 @@
 //!
 //! Control characters and the Unicode line and paragraph separators become
 //! escapes: `\n`, `\r` and `\t` keep their short forms, the rest become
-//! `\uXXXX`, as the language SDKs write them. Nothing else changes,
-//! backslashes included.
+//! `\uXXXX`, as the Rust, Python, TypeScript and Java SDKs write them.
+//! Nothing else changes, backslashes included.
 
 use std::borrow::Cow;
 use std::fmt::{self, Display, Write};
