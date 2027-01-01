@@ -107,3 +107,20 @@ async fn an_operation_that_timed_out_keeps_its_error() {
         "Workflow execution failed: Actor operation Wallet.slow on key 'w-7' timed out"
     );
 }
+
+/// A language SDK can build these errors for its own tests.
+#[test]
+fn an_sdk_can_build_the_errors() {
+    use orcher_sdk_core::ActorOperationFailure;
+    let actor: Error = ActorOperationFailure::new("Wallet", "w-7", "charge", "card declined")
+        .with_error_type("CardDeclined")
+        .with_error_code("DECLINED")
+        .into();
+    assert_eq!(actor.code(), ErrorCode::ActorOperationFailed);
+    assert_eq!(actor.error_type(), Some("CardDeclined"));
+    let rejected = Error::update_rejected("shipped", None);
+    assert_eq!(rejected.code(), ErrorCode::UpdateRejected);
+    let failed = Error::update_failed("boom", Some("ValueError".into()));
+    assert_eq!(failed.code(), ErrorCode::UpdateFailed);
+    assert_eq!(failed.application_message(), Some("boom"));
+}

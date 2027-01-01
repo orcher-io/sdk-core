@@ -249,6 +249,43 @@ pub struct ActorOperationFailure {
     pub error_code: String,
 }
 
+impl ActorOperationFailure {
+    /// Creates a failure with no error type and no code.
+    pub fn new(
+        actor: impl Into<String>,
+        key: impl Into<String>,
+        operation: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            actor: actor.into(),
+            key: key.into(),
+            operation: operation.into(),
+            message: message.into(),
+            error_type: None,
+            error_code: String::new(),
+        }
+    }
+
+    /// Sets the type of error the operation raised.
+    pub fn with_error_type(mut self, error_type: impl Into<String>) -> Self {
+        self.error_type = Some(error_type.into());
+        self
+    }
+
+    /// Sets the code the operation failed with.
+    pub fn with_error_code(mut self, error_code: impl Into<String>) -> Self {
+        self.error_code = error_code.into();
+        self
+    }
+}
+
+impl From<ActorOperationFailure> for Error {
+    fn from(failure: ActorOperationFailure) -> Self {
+        Error::ActorOperationFailed(Box::new(failure))
+    }
+}
+
 impl fmt::Display for ActorOperationFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -585,6 +622,22 @@ impl Error {
         Self::WorkflowExecutionFailed {
             message: message.into(),
             status,
+        }
+    }
+
+    /// An update the workflow refused before applying it.
+    pub fn update_rejected(message: impl Into<String>, error_type: Option<String>) -> Self {
+        Self::UpdateRejected {
+            message: message.into(),
+            error_type,
+        }
+    }
+
+    /// An update whose handler failed while applying it.
+    pub fn update_failed(message: impl Into<String>, error_type: Option<String>) -> Self {
+        Self::UpdateFailed {
+            message: message.into(),
+            error_type,
         }
     }
 
