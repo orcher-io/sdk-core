@@ -17,6 +17,11 @@ use std::time::Duration;
 /// How long the question may take.
 pub(crate) const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The most queues one connection asks about. A client that starts runs on
+/// ever new queue names asks about the first ones only, so what it keeps,
+/// and the calls it makes, stay bounded.
+pub(crate) const MAX_QUEUES: usize = 1024;
+
 /// What the question found out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Found {
@@ -58,7 +63,7 @@ impl QueueCheck {
         }
         let key = (namespace.to_string(), task_queue.to_string());
         let mut asked = self.asked.lock().unwrap_or_else(|e| e.into_inner());
-        if asked.contains_key(&key) {
+        if asked.contains_key(&key) || asked.len() >= MAX_QUEUES {
             return false;
         }
         asked.insert(key, false);
@@ -109,6 +114,20 @@ pub(crate) fn warning(namespace: &str, task_queue: &str, within: Duration) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Past the limit, a new queue is not asked about, and nothing more is
+    /// kept; a question that failed frees its place.
+    #[test]
+    fn only_so_many_queues_are_asked_about() {
+        let check = QueueCheck::new(true);
+        for queue in 0..MAX_QUEUES {
+            assert!(check.begin("default", &queue.to_string()));
+        }
+        assert!(!check.begin("default", "one-more"));
+        check.settle("default", "0", Found::Failed);
+        assert!(check.begin("default", "one-more"));
+        assert_eq!(check.asked.lock().unwrap().len(), MAX_QUEUES);
+    }
 
     #[test]
     fn a_queue_is_asked_about_once_it_is_settled() {

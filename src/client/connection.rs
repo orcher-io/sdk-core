@@ -348,12 +348,12 @@ pub(crate) type ClientChannel =
     tonic::service::interceptor::InterceptedService<WireChannel, AuthInterceptor>;
 
 impl Connection {
-    /// The channel with the connection's credentials on every call.
     /// Which started workflows' queues the connection's clients asked about.
     pub(crate) fn queue_check(&self) -> Arc<super::queue_check::QueueCheck> {
         Arc::clone(&self.queue_check)
     }
 
+    /// The channel with the connection's credentials on every call.
     pub(crate) fn authenticated(&self) -> ClientChannel {
         ClientChannel::new(self.channel(), self.options.auth())
     }
