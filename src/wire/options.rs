@@ -70,6 +70,9 @@ fn connection(options: proto::ConnectOptions) -> Result<ConnectOptions> {
             connect = connect.with_payload_seal(seal);
         }
     }
+    if let Some(check) = options.task_queue_check {
+        connect = connect.with_task_queue_check(check);
+    }
     Ok(connect)
 }
 

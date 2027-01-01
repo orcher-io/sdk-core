@@ -58,6 +58,12 @@ pub struct ConnectOptions {
     /// workers that exchange payloads must be given the same seal. `None`
     /// sends payloads as they are.
     pub payload_seal: Option<crate::payload::PayloadSeal>,
+    /// After a workflow is started, ask the engine whether a worker polls
+    /// its queue, and log a warning if none has lately: the run would wait
+    /// with no other sign of why. Asked once per namespace and queue for the
+    /// clients of a connection, beside the start, so a start never waits on
+    /// it or fails because of it. On unless turned off.
+    pub task_queue_check: bool,
 }
 
 impl ConnectOptions {
@@ -73,6 +79,7 @@ impl ConnectOptions {
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             max_message_bytes: crate::transport::limits::default_max_message_bytes(),
             payload_seal: None,
+            task_queue_check: true,
         }
     }
 
@@ -119,6 +126,13 @@ impl ConnectOptions {
         self
     }
 
+    /// Asks, or doesn't, whether a worker polls a started workflow's queue;
+    /// see [`ConnectOptions::task_queue_check`].
+    pub fn with_task_queue_check(mut self, check: bool) -> Self {
+        self.task_queue_check = check;
+        self
+    }
+
     /// The credentials every call carries.
     pub(crate) fn auth(&self) -> AuthInterceptor {
         AuthInterceptor {
@@ -159,6 +173,7 @@ impl std::fmt::Debug for ConnectOptions {
             connect_timeout,
             max_message_bytes,
             payload_seal,
+            task_queue_check,
         } = self;
         f.debug_struct("ConnectOptions")
             .field("url", url)
@@ -169,6 +184,7 @@ impl std::fmt::Debug for ConnectOptions {
             .field("connect_timeout", connect_timeout)
             .field("max_message_bytes", max_message_bytes)
             .field("payload_seal", payload_seal)
+            .field("task_queue_check", task_queue_check)
             .finish()
     }
 }
@@ -182,6 +198,7 @@ pub struct Connection {
     channel: WireChannel,
     options: Arc<ConnectOptions>,
     wire: Arc<WireMetrics>,
+    queue_check: Arc<super::queue_check::QueueCheck>,
 }
 
 impl Connection {
@@ -228,6 +245,9 @@ impl Connection {
         let wire = WireMetrics::new();
         Self {
             channel: Instrumented::new(channel, Arc::clone(&wire)),
+            queue_check: Arc::new(super::queue_check::QueueCheck::new(
+                options.task_queue_check,
+            )),
             options: Arc::new(options),
             wire,
         }
@@ -329,6 +349,11 @@ pub(crate) type ClientChannel =
 
 impl Connection {
     /// The channel with the connection's credentials on every call.
+    /// Which started workflows' queues the connection's clients asked about.
+    pub(crate) fn queue_check(&self) -> Arc<super::queue_check::QueueCheck> {
+        Arc::clone(&self.queue_check)
+    }
+
     pub(crate) fn authenticated(&self) -> ClientChannel {
         ClientChannel::new(self.channel(), self.options.auth())
     }
