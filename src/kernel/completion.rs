@@ -169,14 +169,17 @@ pub(crate) fn execution_result(
                     output: payload(value),
                 },
                 Some(update_answer::Answer::Rejected(failure)) => UpdateResult::Rejected {
+                    error_type: named(failure.error_type),
                     message: failure.message,
                 },
                 Some(update_answer::Answer::Failed(failure)) => UpdateResult::Failed {
+                    error_type: named(failure.error_type),
                     message: failure.message,
                     details: None,
                 },
                 None => UpdateResult::Failed {
                     message: "the update handler gave no answer".to_string(),
+                    error_type: None,
                     details: None,
                 },
             },
@@ -627,6 +630,12 @@ fn duration(d: prost_types::Duration) -> Duration {
         + Duration::from_nanos(u64::try_from(d.nanos).unwrap_or(0))
 }
 
+/// An error type the code named; `None` for the empty one it sends when it
+/// named none.
+fn named(error_type: String) -> Option<String> {
+    Some(error_type).filter(|kind| !kind.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -891,6 +900,7 @@ mod tests {
             update_id: "u1".into(),
             answer: Some(update_answer::Answer::Rejected(Failure {
                 message: "closed".into(),
+                error_type: "Closed".into(),
                 ..Default::default()
             })),
             ..Default::default()
@@ -900,7 +910,7 @@ mod tests {
             matches!(&result.query_responses[0].result, QueryResult::Success { output } if output.data == b"1")
         );
         assert!(
-            matches!(&result.update_results[0].result, UpdateResult::Rejected { message } if message == "closed")
+            matches!(&result.update_results[0].result, UpdateResult::Rejected { message, error_type } if message == "closed" && error_type.as_deref() == Some("Closed"))
         );
     }
 

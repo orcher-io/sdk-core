@@ -345,18 +345,28 @@ pub(crate) fn update_answers(responses: &[UpdateResponse]) -> Vec<proto::UpdateR
     responses
         .iter()
         .map(|resp| {
-            let (result_type, result) = match &resp.result {
+            let (result_type, result, error_type) = match &resp.result {
                 BridgeUpdateResult::Completed { output } => (
                     proto::UpdateResultType::Completed as i32,
                     Some(proto::update_result::Result::Answer(output.data.clone())),
+                    &None,
                 ),
-                BridgeUpdateResult::Rejected { message } => (
+                BridgeUpdateResult::Rejected {
+                    message,
+                    error_type,
+                } => (
                     proto::UpdateResultType::Rejected as i32,
                     Some(proto::update_result::Result::ErrorMessage(message.clone())),
+                    error_type,
                 ),
-                BridgeUpdateResult::Failed { message, .. } => (
+                BridgeUpdateResult::Failed {
+                    message,
+                    error_type,
+                    ..
+                } => (
                     proto::UpdateResultType::Failed as i32,
                     Some(proto::update_result::Result::ErrorMessage(message.clone())),
+                    error_type,
                 ),
             };
 
@@ -364,6 +374,7 @@ pub(crate) fn update_answers(responses: &[UpdateResponse]) -> Vec<proto::UpdateR
                 update_id: resp.update_id.clone(),
                 result_type,
                 result,
+                error_type: error_type.clone().unwrap_or_default(),
                 ..Default::default()
             }
         })
@@ -607,6 +618,37 @@ mod tests {
             client_workflow_id: client_workflow_id.into(),
             ..Default::default()
         }
+    }
+
+    /// A refused or failed update's answer carries the type of error the
+    /// workflow raised, for the engine to pass on.
+    #[test]
+    fn an_update_answer_carries_its_error_type() {
+        let answer = |result| UpdateResponse {
+            update_id: "u-1".into(),
+            result,
+        };
+        let answers = update_answers(&[
+            answer(BridgeUpdateResult::Rejected {
+                message: "no stock".into(),
+                error_type: Some("OutOfStock".into()),
+            }),
+            answer(BridgeUpdateResult::Failed {
+                message: "boom".into(),
+                error_type: None,
+                details: None,
+            }),
+        ]);
+        assert_eq!(answers[0].error_type, "OutOfStock");
+        assert_eq!(
+            answers[0].result_type,
+            proto::UpdateResultType::Rejected as i32
+        );
+        assert_eq!(answers[1].error_type, "");
+        assert_eq!(
+            answers[1].result_type,
+            proto::UpdateResultType::Failed as i32
+        );
     }
 
     /// A polled run is named by the id its users know it, and reported to

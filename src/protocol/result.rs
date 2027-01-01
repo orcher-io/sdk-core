@@ -713,12 +713,20 @@ pub enum UpdateResult {
     Rejected {
         /// Why the update was rejected.
         message: String,
+
+        /// The type of error the workflow raised, when it named one.
+        #[serde(default)]
+        error_type: Option<String>,
     },
 
     /// The update failed while being applied.
     Failed {
         /// Error message.
         message: String,
+
+        /// The type of error the handler raised, when it named one.
+        #[serde(default)]
+        error_type: Option<String>,
 
         /// Error details.
         details: Option<Payload>,

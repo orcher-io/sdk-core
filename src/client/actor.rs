@@ -202,14 +202,13 @@ impl ActorClient {
                 crate::payload::seal::open(self.seal.as_ref(), &mut result)?;
                 Ok(result)
             }
-            // The error type comes once engines pass on the worker's.
             Ok(ExecutionStatus::Error) => Err(Error::ActorOperationFailed(Box::new(
                 crate::error::ActorOperationFailure {
                     actor: actor_name.clone(),
                     key: key.clone(),
                     operation: operation.clone(),
                     message: response.error_message,
-                    error_type: None,
+                    error_type: Some(response.error_type).filter(|kind| !kind.is_empty()),
                     error_code: response.error_code,
                 },
             ))),

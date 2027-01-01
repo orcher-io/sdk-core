@@ -27,6 +27,7 @@ impl ActorService for Engine {
                 status: ExecutionStatus::Error as i32,
                 error_message: "card declined".into(),
                 error_code: "DECLINED".into(),
+                error_type: "CardDeclined".into(),
                 ..Default::default()
             },
         };
@@ -72,8 +73,12 @@ async fn a_failed_operation_names_the_actor_and_its_code() {
         panic!("not an actor failure");
     };
     assert_eq!(
-        (failure.actor.as_str(), failure.error_code.as_str()),
-        ("Wallet", "DECLINED")
+        (
+            failure.actor.as_str(),
+            failure.error_code.as_str(),
+            failure.error_type.as_deref()
+        ),
+        ("Wallet", "DECLINED", Some("CardDeclined"))
     );
 }
 

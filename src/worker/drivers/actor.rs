@@ -672,16 +672,15 @@ impl ActorDriver {
 
     /// Count an actor operation's result from the language SDK, and build
     /// the report to send for it.
-    /// The report of an operation's result. A failure the language SDK
-    /// built as a [`TaskFailure`](crate::TaskFailure) is reported with its
-    /// type as the error code; any other error with core's own code.
+    /// The report of an operation's result; a failure as
+    /// [`failure_report`] gives it.
     fn handle_actor_result(&mut self, result: ActorWorkResult) -> CompleteActorOperationRequest {
         self.operations_in_progress.fetch_sub(1, Ordering::Relaxed);
         let duration_ms = self
             .handed_at
             .remove(&result.operation_id)
             .map_or(0, |handed| handed.elapsed().as_millis() as u64);
-        let (output, status, error_message, error_code) = match result.result {
+        let (output, status, error_message, error_code, error_type) = match result.result {
             Ok(output) => {
                 self.operations_completed.fetch_add(1, Ordering::Relaxed);
                 (
@@ -689,15 +688,19 @@ impl ActorDriver {
                     ExecutionStatus::Success,
                     String::new(),
                     String::new(),
+                    String::new(),
                 )
             }
             Err(e) => {
                 self.operations_failed.fetch_add(1, Ordering::Relaxed);
-                let error_code = match e.task_failure() {
-                    Some(failure) => failure.error_type.clone().unwrap_or_default(),
-                    None => e.code().as_str().to_string(),
-                };
-                (vec![], ExecutionStatus::Error, e.to_string(), error_code)
+                let (message, error_code, error_type) = failure_report(&e);
+                (
+                    vec![],
+                    ExecutionStatus::Error,
+                    message,
+                    error_code,
+                    error_type,
+                )
             }
         };
         CompleteActorOperationRequest {
@@ -708,6 +711,7 @@ impl ActorDriver {
             status: status as i32,
             error_message,
             error_code,
+            error_type,
             duration_ms,
             ..Default::default()
         }
@@ -893,9 +897,50 @@ fn retry_before(next_beat: tokio::time::Instant) -> Option<tokio::time::Instant>
     (at < next_beat).then_some(at)
 }
 
+/// What a failed operation reports: its message, code and type. A failure
+/// the language SDK built as a [`TaskFailure`](crate::TaskFailure) gives its
+/// own message and its type, as the type and, for engines and callers that
+/// read only the code, as the code; any other error core's own code and no
+/// type.
+fn failure_report(error: &crate::Error) -> (String, String, String) {
+    match error.task_failure() {
+        Some(failure) => {
+            let error_type = failure.error_type.clone().unwrap_or_default();
+            (failure.message.clone(), error_type.clone(), error_type)
+        }
+        None => (
+            error.to_string(),
+            error.code().as_str().to_string(),
+            String::new(),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A handler's failure reaches the engine with its own message and type;
+    /// core's own errors keep their code and name no type.
+    #[test]
+    fn a_failed_operation_reports_its_message_and_type() {
+        let failure: crate::Error = crate::TaskFailure::new("card declined")
+            .with_type("Declined")
+            .into();
+        let wrapped = crate::Error::WithContext {
+            context: "charging".into(),
+            source: Box::new(failure),
+        };
+        assert_eq!(
+            failure_report(&wrapped),
+            ("card declined".into(), "Declined".into(), "Declined".into())
+        );
+        let own = crate::Error::Serialization("bad input".into());
+        assert_eq!(
+            failure_report(&own),
+            (own.to_string(), "INTERNAL".into(), String::new())
+        );
+    }
 
     #[test]
     fn test_actor_driver_config_default() {

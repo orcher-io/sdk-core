@@ -15,6 +15,9 @@ error of their own, so a caller can tell them from the engine's own failures.
 | an actor operation whose handler failed: `Error::WorkflowExecutionFailed`, code `UNKNOWN` | `Error::ActorOperationFailed(failure)`, code `ERROR_CODE_ACTOR_OPERATION_FAILED`; `failure` names the actor, key, operation, message and code |
 | `ClientError.message` for these: core's sentence around the handler's message | the handler's own message, with nothing in front; `ClientError.error_type` is the type of error it raised, empty from an engine that does not pass it on |
 
+| `protocol::UpdateResult::Rejected { message }`, `Failed { message, details }` | each has `error_type: Option<String>`, the type of error the workflow raised, from the kernel's `Failure.error_type`; add `..` to a pattern that names every field |
+| an actor operation failed with a `TaskFailure`: its `error_message` was core's sentence | the failure's own message, and its type in `CompleteActorOperationRequest.error_type` as well as `error_code` |
+
 An actor operation that timed out or was cancelled keeps
 `Error::WorkflowExecutionFailed`, as before. `Error::error_type()` and
 `Error::application_message()` read the new fields, under context too.

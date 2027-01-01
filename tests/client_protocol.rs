@@ -182,6 +182,14 @@ impl WorkflowService for Engine {
         match request.update_type.as_str() {
             _ if first => Err(stopping()),
             "refused" => Err(Status::failed_precondition("the run has ended")),
+            "turned-away" => Ok(Response::new(UpdateWorkflowResponse {
+                outcome: Some(update_workflow_response::Outcome::Failure(Failure {
+                    message: "the order has shipped".into(),
+                    ..Default::default()
+                })),
+                rejected: true,
+                ..Default::default()
+            })),
             "rejected" => Ok(Response::new(UpdateWorkflowResponse {
                 outcome: Some(update_workflow_response::Outcome::Failure(Failure {
                     message: "quantity must be positive".into(),
@@ -508,6 +516,22 @@ async fn an_update_the_workflow_failed_is_named_with_its_error_type() {
     assert_eq!(failed.error_type, "ValueError");
     assert_eq!(failed.message, "quantity must be positive");
     assert!(!failed.retryable);
+
+    // An engine that says the workflow refused it before applying it.
+    let turned_away = error(
+        call(
+            &client,
+            on(Call::Update(client::Update {
+                workflow: order_7(),
+                update_name: "turned-away".into(),
+                ..Default::default()
+            })),
+        )
+        .await,
+    );
+    assert_eq!(turned_away.code, client::ErrorCode::UpdateRejected as i32);
+    assert_eq!(turned_away.error_type, "");
+    assert_eq!(turned_away.message, "the order has shipped");
 }
 
 /// A refusal keeps the engine's status code; a call that cannot be decoded,
