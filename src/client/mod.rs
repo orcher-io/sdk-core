@@ -11,6 +11,7 @@ pub mod actor;
 pub mod connection;
 pub mod namespace;
 pub mod protocol;
+mod queue_check;
 pub mod stream;
 pub mod workflow;
 
