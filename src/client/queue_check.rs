@@ -105,10 +105,8 @@ pub(crate) fn warning(namespace: &str, task_queue: &str, within: Duration) -> St
     } else {
         format!("the last {} seconds", within.as_secs())
     };
-    let (task_queue, namespace) = (
-        crate::log_text::one_line(task_queue),
-        crate::log_text::one_line(namespace),
-    );
+    use crate::log_text::LogText;
+    let (task_queue, namespace) = (LogText(task_queue), LogText(namespace));
     format!(
         "No worker has polled queue {task_queue} in namespace {namespace} in {window}. The run \
          will wait until one does. Is the worker on another namespace or queue name?"

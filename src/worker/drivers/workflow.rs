@@ -1469,7 +1469,8 @@ impl WorkflowDriver {
                         run_id = %run_id,
                         step_id = violation.step_id.as_deref().unwrap_or_default(),
                         entry_id = violation.event_id,
-                        "{violation}"
+                        "{}",
+                        crate::log_text::one_line(&violation.to_string())
                     );
                 }
                 // The first disagreement is where the code left the history;
@@ -1654,7 +1655,7 @@ impl WorkflowDriver {
             step_id = %divergence.step_id,
             "Run offered to move from release {from:?} not taken: this code does not replay its \
              history ({}). It stays with release {from:?}.",
-            divergence.description,
+            crate::log_text::one_line(&divergence.description),
         );
         Report::Release(Leftover {
             refused: Some(Refused {
