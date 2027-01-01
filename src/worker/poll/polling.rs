@@ -138,6 +138,7 @@ pub(crate) fn unexpected_poll_error_backoff(consecutive_errors: u32) -> Duration
 use tokio::sync::mpsc;
 
 use crate::error::{Error, Result};
+use crate::log_text::LogText;
 use crate::types::WorkflowExecution;
 use orcher_proto::orcher::v1::{
     actor_service_client::ActorServiceClient, execution_service_client::ExecutionServiceClient,
@@ -590,9 +591,9 @@ impl WorkflowExecutionPoller {
     ) -> Result<Self> {
         let address = server_url.into();
         tracing::debug!(
-            server_url = %address,
-            task_queue = %config.task_queue,
-            namespace = %config.namespace,
+            server_url = %LogText(&address),
+            task_queue = %LogText(&config.task_queue),
+            namespace = %LogText(&config.namespace),
             "WorkflowPoller: Connecting to ORCHER server..."
         );
 
@@ -612,7 +613,7 @@ impl WorkflowExecutionPoller {
         .await?;
 
         tracing::debug!(
-            server_url = %address,
+            server_url = %LogText(&address),
             "WorkflowPoller: Successfully connected to ORCHER server"
         );
 
@@ -804,8 +805,8 @@ impl WorkflowExecutionPoller {
     /// Returns an error if reconnecting after a cool-off fails.
     pub async fn poll_loop(&mut self) -> Result<()> {
         tracing::debug!(
-            task_queue = %self.config.task_queue,
-            namespace = %self.config.namespace,
+            task_queue = %LogText(&self.config.task_queue),
+            namespace = %LogText(&self.config.namespace),
             "Starting workflow execution poller"
         );
 
@@ -973,7 +974,7 @@ impl WorkflowExecutionPoller {
                     result = self.poll_inner(max_items) => result,
                     _ = driver_gone.closed() => {
                         tracing::info!(
-                            task_queue = %self.config.task_queue,
+                            task_queue = %LogText(&self.config.task_queue),
                             "Workflow driver stopped taking activations; abandoning the poll in flight"
                         );
                         break;
@@ -1001,10 +1002,10 @@ impl WorkflowExecutionPoller {
                     let mut stopped = false;
                     while let Some((task, claim_term, takes_steps)) = tasks.next() {
                         tracing::debug!(
-                            task_queue = %self.config.task_queue,
-                            workflow_id = %task.client_workflow_id,
-                            run_id = %task.execution.run_id,
-                            workflow_type = %task.workflow_type,
+                            task_queue = %LogText(&self.config.task_queue),
+                            workflow_id = %LogText(&task.client_workflow_id),
+                            run_id = %LogText(&task.execution.run_id),
+                            workflow_type = %LogText(&task.workflow_type),
                             "Received workflow execution task"
                         );
                         let token = crate::worker::poll::completion::activation_token(
@@ -1053,9 +1054,9 @@ impl WorkflowExecutionPoller {
                                 std::iter::once(task).chain(tasks.by_ref().map(|(t, _, _)| t))
                             {
                                 tracing::warn!(
-                                    task_queue = %self.config.task_queue,
-                                    workflow_id = %task.client_workflow_id,
-                                    run_id = %task.execution.run_id,
+                                    task_queue = %LogText(&self.config.task_queue),
+                                    workflow_id = %LogText(&task.client_workflow_id),
+                                    run_id = %LogText(&task.execution.run_id),
                                     "Workflow driver stopped before this activation could be \
                                      handed to it; handing it back to the engine"
                                 );
@@ -1107,7 +1108,7 @@ impl WorkflowExecutionPoller {
                     // Timeouts are normal during long polling; they are not warnings.
                     if e.is_normal_timeout() {
                         tracing::trace!(
-                            task_queue = %self.config.task_queue,
+                            task_queue = %LogText(&self.config.task_queue),
                             "Poll timeout (normal during long-polling)"
                         );
                         self.consecutive_timeouts = self.consecutive_timeouts.saturating_add(1);
@@ -1138,8 +1139,8 @@ impl WorkflowExecutionPoller {
                         self.pause(Duration::from_millis(500)).await;
                     } else if e.is_retryable() {
                         tracing::warn!(
-                            error = %e,
-                            task_queue = %self.config.task_queue,
+                            error = %LogText(&e),
+                            task_queue = %LogText(&self.config.task_queue),
                             "Workflow poll failed (retryable), backing off 2s"
                         );
                         // Jitter, so many pollers do not retry in lockstep.
@@ -1161,8 +1162,8 @@ impl WorkflowExecutionPoller {
                         consecutive_errors = consecutive_errors.saturating_add(1);
                         let backoff = unexpected_poll_error_backoff(consecutive_errors);
                         tracing::error!(
-                            error = %e,
-                            task_queue = %self.config.task_queue,
+                            error = %LogText(&e),
+                            task_queue = %LogText(&self.config.task_queue),
                             consecutive_errors,
                             retry_in_ms = backoff.as_millis(),
                             "Workflow poll failed with an unexpected error, retrying"
@@ -1351,7 +1352,7 @@ impl WorkflowExecutionPoller {
                 }
                 Err(e) if e.code() == tonic::Code::Unimplemented => {
                     tracing::debug!(
-                        task_queue = %self.config.task_queue,
+                        task_queue = %LogText(&self.config.task_queue),
                         "The engine hands out one activation per poll; polling for one at a time"
                     );
                     self.batch_polls = false;
@@ -1363,7 +1364,7 @@ impl WorkflowExecutionPoller {
                     let e = crate::transport::clarify(e);
                     tracing::warn!(
                         error_code = ?e.code(),
-                        error_message = %e.message(),
+                        error_message = %LogText(&e.message()),
                         "Workflow poll gRPC error"
                     );
                     return Err(Error::Status(crate::wire::status::status(e)));
@@ -1422,7 +1423,7 @@ impl WorkflowExecutionPoller {
             let e = crate::transport::clarify(e);
             tracing::warn!(
                 error_code = ?e.code(),
-                error_message = %e.message(),
+                error_message = %LogText(&e.message()),
                 elapsed_ms = elapsed.as_millis(),
                 "Workflow poll gRPC error"
             );
@@ -1445,9 +1446,9 @@ impl WorkflowExecutionPoller {
         };
 
         tracing::debug!(
-            workflow_id = %polled.0.client_workflow_id,
-            execution_id = %polled.0.execution.run_id,
-            workflow_type = %polled.0.workflow_type,
+            workflow_id = %LogText(&polled.0.client_workflow_id),
+            execution_id = %LogText(&polled.0.execution.run_id),
+            workflow_type = %LogText(&polled.0.workflow_type),
             elapsed_ms = elapsed.as_millis(),
             "Polled workflow execution task"
         );
@@ -1603,10 +1604,10 @@ impl WorkflowExecutionPoller {
                 if matches!(status.code(), tonic::Code::FailedPrecondition | tonic::Code::NotFound)
         );
         tracing::warn!(
-            task_queue = %self.config.task_queue,
-            workflow_id = %response.workflow_id,
-            run_id = %response.execution_id,
-            error = %error,
+            task_queue = %LogText(&self.config.task_queue),
+            workflow_id = %LogText(&response.workflow_id),
+            run_id = %LogText(&response.execution_id),
+            error = %LogText(&error),
             "The rest of a workflow activation's journal could not be read, so it is not run{}",
             if gone {
                 "; the engine no longer has it for this worker"
@@ -1648,11 +1649,11 @@ impl WorkflowExecutionPoller {
             id => id,
         };
         tracing::error!(
-            task_queue = %self.config.task_queue,
-            workflow_id = %named,
-            run_id = %response.execution_id,
-            workflow_type = %response.workflow_type,
-            error = %error,
+            task_queue = %LogText(&self.config.task_queue),
+            workflow_id = %LogText(&named),
+            run_id = %LogText(&response.execution_id),
+            workflow_type = %LogText(&response.workflow_type),
+            error = %LogText(&error),
             retry_in_ms = UNREADABLE_ACTIVATION_HOLD.as_millis() as u64,
             "Workflow activation carries a payload this worker cannot open, so it is not run; \
              the run stays open and the activation is handed back to the engine to be tried \
@@ -1781,9 +1782,9 @@ impl TaskExecutionPoller {
     ) -> Result<Self> {
         let address = server_url.into();
         tracing::debug!(
-            server_url = %address,
-            task_queue = %config.task_queue,
-            namespace = %config.namespace,
+            server_url = %LogText(&address),
+            task_queue = %LogText(&config.task_queue),
+            namespace = %LogText(&config.namespace),
             "TaskPoller: Connecting to ORCHER server..."
         );
 
@@ -1803,7 +1804,7 @@ impl TaskExecutionPoller {
         .await?;
 
         tracing::debug!(
-            server_url = %address,
+            server_url = %LogText(&address),
             "TaskPoller: Successfully connected to ORCHER server"
         );
 
@@ -1884,8 +1885,8 @@ impl TaskExecutionPoller {
     /// `Ok`.
     pub async fn poll_loop(&mut self) -> Result<()> {
         tracing::debug!(
-            task_queue = %self.config.task_queue,
-            namespace = %self.config.namespace,
+            task_queue = %LogText(&self.config.task_queue),
+            namespace = %LogText(&self.config.namespace),
             "Starting task execution poller"
         );
 
@@ -2040,7 +2041,7 @@ impl TaskExecutionPoller {
                         result = self.poll_inner(max_items) => result,
                         _ = driver_gone.closed() => {
                             tracing::info!(
-                                task_queue = %self.config.task_queue,
+                                task_queue = %LogText(&self.config.task_queue),
                                 "Task driver stopped taking tasks; abandoning the poll in flight"
                             );
                             break;
@@ -2067,11 +2068,11 @@ impl TaskExecutionPoller {
                     let mut stopped = false;
                     while let Some(task) = tasks.next() {
                         tracing::info!(
-                            task_queue = %self.config.task_queue,
-                            workflow_id = %task.client_workflow_id,
-                            run_id = %task.execution.run_id,
-                            task_id = %task.task_id,
-                            task_type = %task.task_type,
+                            task_queue = %LogText(&self.config.task_queue),
+                            workflow_id = %LogText(&task.client_workflow_id),
+                            run_id = %LogText(&task.execution.run_id),
+                            task_id = %LogText(&task.task_id),
+                            task_type = %LogText(&task.task_type),
                             "Received task execution task"
                         );
                         let token = task.task_token.clone();
@@ -2091,9 +2092,9 @@ impl TaskExecutionPoller {
                             // so the loss is visible.
                             for task in std::iter::once(task).chain(tasks.by_ref()) {
                                 tracing::error!(
-                                    task_queue = %self.config.task_queue,
-                                    task_id = %task.task_id,
-                                    workflow_id = %task.client_workflow_id,
+                                    task_queue = %LogText(&self.config.task_queue),
+                                    task_id = %LogText(&task.task_id),
+                                    workflow_id = %LogText(&task.client_workflow_id),
                                     "Task driver stopped before this task could be handed to \
                                      it; it waits out its start-to-close timeout"
                                 );
@@ -2145,7 +2146,7 @@ impl TaskExecutionPoller {
                     // Timeouts are normal during long polling; they are not warnings.
                     if e.is_normal_timeout() {
                         tracing::trace!(
-                            task_queue = %self.config.task_queue,
+                            task_queue = %LogText(&self.config.task_queue),
                             "Poll timeout (normal during long-polling)"
                         );
 
@@ -2179,8 +2180,8 @@ impl TaskExecutionPoller {
                         self.pause(Duration::from_millis(500)).await;
                     } else {
                         tracing::warn!(
-                            error = %e,
-                            task_queue = %self.config.task_queue,
+                            error = %LogText(&e),
+                            task_queue = %LogText(&self.config.task_queue),
                             "Task poller error"
                         );
 
@@ -2336,7 +2337,7 @@ impl TaskExecutionPoller {
                 }
                 Err(e) if e.code() == tonic::Code::Unimplemented => {
                     tracing::debug!(
-                        task_queue = %self.config.task_queue,
+                        task_queue = %LogText(&self.config.task_queue),
                         "The engine hands out one task per poll; polling for one at a time"
                     );
                     self.batch_polls = false;
@@ -2346,7 +2347,7 @@ impl TaskExecutionPoller {
                 }
                 Err(e) => {
                     let e = crate::transport::clarify(e);
-                    tracing::warn!(error = %e, code = ?e.code(), "Task poll gRPC error");
+                    tracing::warn!(error = %LogText(&e), code = ?e.code(), "Task poll gRPC error");
                     return Err(Error::Status(crate::wire::status::status(e)));
                 }
             }
@@ -2405,7 +2406,7 @@ impl TaskExecutionPoller {
                         return Error::timeout("poll task execution");
                     }
                     let e = crate::transport::clarify(e);
-                    tracing::warn!(error = %e, code = ?e.code(), "Task poll gRPC error");
+                    tracing::warn!(error = %LogText(&e), code = ?e.code(), "Task poll gRPC error");
                     Error::Status(crate::wire::status::status(e))
                 })?;
 
@@ -2426,10 +2427,10 @@ impl TaskExecutionPoller {
         }
 
         tracing::info!(
-            workflow_id = %poll_response.workflow_id,
-            execution_id = %poll_response.execution_id,
-            task_id = %poll_response.task_id,
-            task_type = %poll_response.task_type,
+            workflow_id = %LogText(&poll_response.workflow_id),
+            execution_id = %LogText(&poll_response.execution_id),
+            task_id = %LogText(&poll_response.task_id),
+            task_type = %LogText(&poll_response.task_type),
             "Received task execution"
         );
 
@@ -2450,11 +2451,11 @@ impl TaskExecutionPoller {
             return Some(TaskExecutionTask::from(task));
         };
         tracing::error!(
-            task_queue = %self.config.task_queue,
-            task_id = %task.task_id,
-            task_type = %task.task_type,
-            workflow_id = %task.workflow_id,
-            error = %error,
+            task_queue = %LogText(&self.config.task_queue),
+            task_id = %LogText(&task.task_id),
+            task_type = %LogText(&task.task_type),
+            workflow_id = %LogText(&task.workflow_id),
+            error = %LogText(&error),
             "Task input cannot be opened by this worker, so the task is not run; failing this \
              attempt. Give this worker the payload codec and key the input was written with"
         );
@@ -2480,16 +2481,16 @@ impl TaskExecutionPoller {
         {
             Ok(Ok(_)) => {}
             Ok(Err(status)) => tracing::warn!(
-                task_id = %task.task_id,
-                workflow_id = %task.workflow_id,
+                task_id = %LogText(&task.task_id),
+                workflow_id = %LogText(&task.workflow_id),
                 code = ?status.code(),
-                error = %status.message(),
+                error = %LogText(&status.message()),
                 "Could not fail the task whose input cannot be opened; it waits out its \
                  start-to-close timeout"
             ),
             Err(_) => tracing::warn!(
-                task_id = %task.task_id,
-                workflow_id = %task.workflow_id,
+                task_id = %LogText(&task.task_id),
+                workflow_id = %LogText(&task.workflow_id),
                 "The engine did not answer in time when failing the task whose input cannot \
                  be opened; it waits out its start-to-close timeout"
             ),
@@ -2680,8 +2681,8 @@ impl ActorOperationPoller {
     ) -> Result<Self> {
         let address = server_url.into();
         tracing::debug!(
-            server_url = %address,
-            service_id = %config.service_id,
+            server_url = %LogText(&address),
+            service_id = %LogText(&config.service_id),
             "ActorPoller: Connecting to ORCHER server..."
         );
 
@@ -2701,7 +2702,7 @@ impl ActorOperationPoller {
         .await?;
 
         tracing::debug!(
-            server_url = %address,
+            server_url = %LogText(&address),
             "ActorPoller: Successfully connected to ORCHER server"
         );
 
@@ -2863,7 +2864,7 @@ impl ActorOperationPoller {
 
     pub async fn poll_loop(&mut self) -> Result<()> {
         tracing::debug!(
-            service_id = %self.config.service_id,
+            service_id = %LogText(&self.config.service_id),
             "Starting actor operation poller"
         );
 
@@ -3085,7 +3086,7 @@ impl ActorOperationPoller {
                         tokio::time::sleep(Duration::from_millis(500)).await;
                     } else if e.is_retryable() {
                         tracing::warn!(
-                            error = %e,
+                            error = %LogText(&e),
                             "Actor poll failed (retryable), backing off 2s"
                         );
                         let jitter_ms = (std::time::SystemTime::now()
@@ -3103,7 +3104,7 @@ impl ActorOperationPoller {
                         consecutive_errors = consecutive_errors.saturating_add(1);
                         let backoff = unexpected_poll_error_backoff(consecutive_errors);
                         tracing::error!(
-                            error = %e,
+                            error = %LogText(&e),
                             consecutive_errors,
                             retry_in_ms = backoff.as_millis(),
                             "Actor poll failed with an unexpected error, retrying"
@@ -3186,11 +3187,11 @@ impl ActorOperationPoller {
             return Some(operation);
         };
         tracing::error!(
-            operation_id = %operation.operation_id,
-            execution_id = %operation.execution_id,
-            actor_name = %operation.actor_name,
-            operation = %operation.operation,
-            error = %error,
+            operation_id = %LogText(&operation.operation_id),
+            execution_id = %LogText(&operation.execution_id),
+            actor_name = %LogText(&operation.actor_name),
+            operation = %LogText(&operation.operation),
+            error = %LogText(&error),
             "Actor operation payload cannot be opened by this worker, so the operation is not \
              run; answering it with the error. Give this worker the payload codec and key the \
              payload was written with"
@@ -3217,16 +3218,16 @@ impl ActorOperationPoller {
         {
             Ok(Ok(_)) => {}
             Ok(Err(status)) => tracing::warn!(
-                operation_id = %operation.operation_id,
-                execution_id = %operation.execution_id,
+                operation_id = %LogText(&operation.operation_id),
+                execution_id = %LogText(&operation.execution_id),
                 code = ?status.code(),
-                error = %status.message(),
+                error = %LogText(&status.message()),
                 "Could not answer the actor operation whose payload cannot be opened; it is \
                  left to the engine's own timeout"
             ),
             Err(_) => tracing::warn!(
-                operation_id = %operation.operation_id,
-                execution_id = %operation.execution_id,
+                operation_id = %LogText(&operation.operation_id),
+                execution_id = %LogText(&operation.execution_id),
                 "The engine did not answer in time when answering the actor operation whose \
                  payload cannot be opened; it is left to the engine's own timeout"
             ),

@@ -66,6 +66,7 @@ use rand::Rng;
 use tokio::sync::{mpsc, watch};
 use tonic::{Code, Status};
 
+use crate::log_text::LogText;
 use crate::transport::channel::{Breaker, ChannelManager, Unconnected};
 use crate::transport::limits::{refused_as_too_large, sized, too_large_to_send, PAYLOAD_TOO_LARGE};
 use crate::worker::drivers::task::{AttemptUse, RateLimitReport};
@@ -533,15 +534,15 @@ macro_rules! report_event {
     ($level:ident, $ids:expr, $($rest:tt)+) => {
         match $ids {
             Ids::Workflow { workflow_id, run_id } => {
-                tracing::$level!(workflow_id = %workflow_id, run_id = %run_id, $($rest)+)
+                tracing::$level!(workflow_id = %LogText(&workflow_id), run_id = %LogText(&run_id), $($rest)+)
             }
             Ids::Task { task_id, workflow_id } => {
-                tracing::$level!(task_id = %task_id, workflow_id = %workflow_id, $($rest)+)
+                tracing::$level!(task_id = %LogText(&task_id), workflow_id = %LogText(&workflow_id), $($rest)+)
             }
             Ids::ActorOperation { operation_id, execution_id } => {
                 tracing::$level!(
-                    operation_id = %operation_id,
-                    execution_id = %execution_id,
+                    operation_id = %LogText(&operation_id),
+                    execution_id = %LogText(&execution_id),
                     $($rest)+
                 )
             }
@@ -953,7 +954,7 @@ impl Completer {
         report_event!(
             error,
             subject.ids,
-            error = %error,
+            error = %LogText(&error),
             "{} {} not sent: its payloads could not be sealed; {}",
             subject.kind().title(),
             subject.what,
@@ -1025,10 +1026,10 @@ impl Completer {
                     Delivery::Declined(_) | Delivery::Abandoned => {
                         let attempt = refused::note(&run_id);
                         tracing::error!(
-                            workflow_id = %workflow_id,
-                            run_id = %run_id,
+                            workflow_id = %LogText(&workflow_id),
+                            run_id = %LogText(&run_id),
                             attempt,
-                            commands = %kinds,
+                            commands = %LogText(&kinds),
                             retry_in_ms = refused::pause(&run_id)
                                 .unwrap_or_default()
                                 .as_millis() as u64,
@@ -1178,8 +1179,8 @@ impl Completer {
             .await;
         if let Delivery::Delivered(_) = delivery {
             tracing::debug!(
-                workflow_id = %workflow_id,
-                run_id = %run_id,
+                workflow_id = %LogText(&workflow_id),
+                run_id = %LogText(&run_id),
                 "Replay verdict recorded"
             );
         }
@@ -1228,9 +1229,9 @@ impl Completer {
         if size > limit {
             let reason = too_large_to_send(&what, size, limit);
             tracing::warn!(
-                workflow_id = %workflow_id,
-                run_id = %run_id,
-                reason = %reason,
+                workflow_id = %LogText(&workflow_id),
+                run_id = %LogText(&run_id),
+                reason = %LogText(&reason),
                 "Workflow completion too large to send; failing the workflow"
             );
             return self
@@ -1241,9 +1242,9 @@ impl Completer {
             Delivery::Declined(code) if declined_as_too_large(code) => {
                 let reason = refused_as_too_large(&what, size);
                 tracing::warn!(
-                    workflow_id = %workflow_id,
-                    run_id = %run_id,
-                    reason = %reason,
+                    workflow_id = %LogText(&workflow_id),
+                    run_id = %LogText(&run_id),
+                    reason = %LogText(&reason),
                     "Workflow completion refused as too large; failing the workflow"
                 );
                 self.complete(workflow_id, run_id, fail_workflow_instead(template, reason))
@@ -1297,7 +1298,7 @@ impl Completer {
                 // Every activation ends this way, not only the run's last:
                 // the run's end is the engine's to log. `workflow_id` here is
                 // the engine's id for the run, so the run id names it.
-                tracing::debug!(run_id = %run_id, "Workflow activation completed");
+                tracing::debug!(run_id = %LogText(&run_id), "Workflow activation completed");
                 // Forward any eagerly-returned tasks to the task driver's work channel.
                 if let Some(ref eager) = self.eager_task_injector {
                     let tasks = response.eager_tasks;
@@ -1380,7 +1381,7 @@ impl Completer {
         match delivery {
             Delivery::Delivered(_) => {
                 // The engine's id for the run, so the run id names it.
-                tracing::info!(run_id = %run_id, "Workflow activation failure reported");
+                tracing::info!(run_id = %LogText(&run_id), "Workflow activation failure reported");
                 Delivery::Delivered(())
             }
             Delivery::Declined(code) => Delivery::Declined(code),
@@ -1441,7 +1442,7 @@ impl Completer {
                 let size = request.result.len();
                 if request.encoded_len() > max {
                     let message = too_large_to_send(&what, size, max);
-                    report_event!(warn, task.ids(), reason = %message,
+                    report_event!(warn, task.ids(), reason = %LogText(&message),
                         "Task result too large to send; failing the task");
                     return self
                         .send_task_failure(request.task_token, message, used, task)
@@ -1481,8 +1482,8 @@ impl Completer {
                             };
                             if let Err(eager) = handed {
                                 tracing::error!(
-                                    task_id = %eager.task.task_id,
-                                    workflow_id = %eager.task.execution.workflow_id,
+                                    task_id = %LogText(&eager.task.task_id),
+                                    workflow_id = %LogText(&eager.task.execution.workflow_id),
                                     "No room for a task the engine handed over with a \
                                      completion; it waits out its start-to-close timeout"
                                 );
@@ -1494,7 +1495,7 @@ impl Completer {
                     // refused the message whole: fail the task, saying why.
                     Delivery::Declined(code) if declined_as_too_large(code) => {
                         let message = refused_as_too_large(&what, size);
-                        report_event!(warn, task.ids(), reason = %message,
+                        report_event!(warn, task.ids(), reason = %LogText(&message),
                             "Task result refused as too large; failing the task");
                         self.send_task_failure(token, message, used, task).await
                     }
@@ -1620,8 +1621,8 @@ impl Completer {
         report_event!(
             error,
             ids.ids(),
-            task_type = %task.task_type,
-            error = %e,
+            task_type = %LogText(&task.task_type),
+            error = %LogText(&e),
             "Task input cannot be opened by this worker, so the task is not run; failing this \
              attempt. Give this worker the payload codec and key the input was written with"
         );
@@ -1683,7 +1684,7 @@ impl Completer {
                 report_event!(
                     warn,
                     ids,
-                    error = %response.error_message,
+                    error = %LogText(&response.error_message),
                     "Actor operation {what} not applied: the engine does not know the \
                      operation or has already completed it"
                 );
@@ -1932,7 +1933,7 @@ impl Completer {
                 warn,
                 subject.ids,
                 code = ?code,
-                error = %error,
+                error = %LogText(&error),
                 "{} {} failed; sending it again",
                 subject.kind().title(),
                 subject.what
@@ -1943,7 +1944,7 @@ impl Completer {
                 subject.ids,
                 attempt,
                 code = ?code,
-                error = %error,
+                error = %LogText(&error),
                 "{} {} failed again",
                 subject.kind().title(),
                 subject.what
@@ -2007,7 +2008,7 @@ impl Completer {
             report_event!(
                 info,
                 subject.ids,
-                error = %status.message(),
+                error = %LogText(&status.message()),
                 "{} {} declined: the {} it answers is no longer current",
                 subject.kind().title(),
                 subject.what,
@@ -2022,7 +2023,7 @@ impl Completer {
                 warn,
                 subject.ids,
                 code = ?status.code(),
-                error = %status.message(),
+                error = %LogText(&status.message()),
                 "{} {} refused; sending it again would not change the answer",
                 subject.kind().title(),
                 subject.what

@@ -4,16 +4,18 @@
 
 use orcher_proto::orcher::v1 as proto;
 
+use crate::log_text::LogText;
+
 /// Log each warning with its actor, code and message, and the other service
 /// when the engine names it. An unknown code is logged the same way.
 pub(crate) fn log(warnings: &[proto::RegistrationWarning]) {
     for warning in warnings {
         tracing::warn!(
-            actor = %warning.actor_name,
-            code = %warning.code,
-            other_service = %warning.other_service_id,
+            actor = %LogText(&warning.actor_name),
+            code = %LogText(&warning.code),
+            other_service = %LogText(&warning.other_service_id),
             "{}",
-            warning.message
+            crate::log_text::one_line(&warning.message)
         );
     }
 }

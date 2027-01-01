@@ -266,3 +266,18 @@ fn state_calls_carry_their_scope() {
     let entry = host::StateEntry::decode(state_entry(None).as_slice()).unwrap();
     assert!(!entry.found);
 }
+
+#[test]
+fn a_connection_checks_a_started_workflows_queue_unless_told_not_to() {
+    let unset = connect_options(&connection().encode_to_vec()).unwrap();
+    assert!(unset.task_queue_check);
+    let off = connect_options(
+        &host::ConnectOptions {
+            task_queue_check: Some(false),
+            ..connection()
+        }
+        .encode_to_vec(),
+    )
+    .unwrap();
+    assert!(!off.task_queue_check);
+}

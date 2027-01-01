@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::log_text::LogText;
 use crate::worker::{
     CancellationToken, SessionQueueChange, TaskExecutionTask, TaskWork, TaskWorkResult,
     SESSION_COMPLETE_TASK, SESSION_CREATE_TASK,
@@ -227,9 +228,9 @@ impl Sessions {
             .queue_changes
             .send(SessionQueueChange::Add(session_queue.clone()));
         tracing::info!(
-            session_id = %request.session_id,
-            %workflow_id,
-            %session_queue,
+            session_id = %LogText(&request.session_id),
+            workflow_id = %LogText(&workflow_id),
+            session_queue = %LogText(&session_queue),
             "Session opened"
         );
 
@@ -249,7 +250,7 @@ impl Sessions {
                 if open.get(&key).is_some_and(|open| open.opening == opening) {
                     open.remove(&key);
                 }
-                tracing::info!(%session_id, "Session closed: past its execution timeout");
+                tracing::info!(session_id = %LogText(&session_id), "Session closed: past its execution timeout");
             }
             let _ = sessions
                 .queue_changes
@@ -274,10 +275,10 @@ impl Sessions {
         match self.open_sessions().remove(&key) {
             Some(open) => {
                 open.end.cancel();
-                tracing::info!(session_id = %request.session_id, "Session completed");
+                tracing::info!(session_id = %LogText(&request.session_id), "Session completed");
             }
             None => tracing::debug!(
-                session_id = %request.session_id,
+                session_id = %LogText(&request.session_id),
                 "Completion of a session not open on this worker"
             ),
         }
@@ -359,7 +360,7 @@ impl Sessions {
                     return false;
                 }
                 RunsAnswer::Failed(error) => {
-                    tracing::debug!(%error, "Could not check the sessions' workflows; checking again later");
+                    tracing::debug!(error = %LogText(&error), "Could not check the sessions' workflows; checking again later");
                     return true;
                 }
             }
@@ -381,8 +382,8 @@ impl Sessions {
             if let Some(session) = open.remove(&key) {
                 session.end.cancel();
                 tracing::info!(
-                    session_id = %key.1,
-                    workflow_id = %key.0,
+                    session_id = %LogText(&key.1),
+                    workflow_id = %LogText(&key.0),
                     "Session closed: its workflow has ended"
                 );
             }

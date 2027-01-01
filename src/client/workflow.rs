@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use crate::client::connection::{ClientChannel, Connection};
 use crate::error::{Error, Result};
+use crate::log_text::LogText;
 use crate::payload::seal::{open, seal};
 use crate::types::{
     ListWorkflowsOptions, SearchWorkflowsOptions, TaskExecutionInfo, WorkflowExecution,
@@ -288,6 +289,8 @@ pub struct WorkflowClient {
     timeout: Duration,
     /// Applied to what is sent and removed from what is received.
     seal: Option<crate::payload::PayloadSeal>,
+    /// Whether a worker polls a started workflow's queue.
+    queue_check: std::sync::Arc<super::queue_check::QueueCheck>,
 }
 
 impl WorkflowClient {
@@ -306,6 +309,7 @@ impl WorkflowClient {
             seal: connection.options().payload_seal.clone(),
             namespace: connection.options().namespace.clone(),
             timeout: Duration::from_secs(180),
+            queue_check: connection.queue_check(),
         }
     }
 
@@ -365,7 +369,7 @@ impl WorkflowClient {
                         return Err(status);
                     }
                     debug!(
-                        message = %status.message(),
+                        message = %LogText(&status.message()),
                         pause_ms = pause.as_millis(),
                         "The engine cannot take the call now; sending it again"
                     );
@@ -507,8 +511,8 @@ impl WorkflowClient {
                             None => reconnect_backoff,
                         };
                         debug!(
-                            workflow_id = %workflow_id,
-                            error = %err,
+                            workflow_id = %LogText(&workflow_id),
+                            error = %LogText(&err),
                             pause_ms = pause.as_millis(),
                             "Lost the connection while waiting for a result; waiting again"
                         );
@@ -636,12 +640,14 @@ impl WorkflowClient {
     async fn start(&self, mut request: StartWorkflowRequest) -> Result<WorkflowHandle> {
         seal(self.seal.as_ref(), &mut request.input)?;
         let requested_id = request.workflow_id.clone();
+        let queue = (request.namespace.clone(), request.task_queue.clone());
         let response = self
             .client
             .clone()
             .start_workflow(self.call(request))
             .await
             .map_err(|status| start_error(status, &requested_id))?;
+        self.check_queue(&queue.0, &queue.1);
         let inner = response.into_inner();
         let workflow_id = if requested_id.is_empty() {
             inner.workflow_id
@@ -652,6 +658,46 @@ impl WorkflowClient {
             client: self.clone(),
             execution: WorkflowExecution::new(workflow_id, inner.execution_id),
         })
+    }
+
+    /// Asks the engine, beside the start just made, whether a workflow worker
+    /// polls `task_queue`, once per namespace and queue (see
+    /// [`ConnectOptions::task_queue_check`](super::connection::ConnectOptions::task_queue_check)).
+    fn check_queue(&self, namespace: &str, task_queue: &str) {
+        let namespace = if namespace.is_empty() {
+            crate::DEFAULT_NAMESPACE
+        } else {
+            namespace
+        };
+        if !self.queue_check.begin(namespace, task_queue) {
+            return;
+        }
+        let (namespace, task_queue) = (namespace.to_string(), task_queue.to_string());
+        let mut request =
+            tonic::Request::new(crate::wire::task_queue::describe(&namespace, &task_queue));
+        request.set_timeout(super::queue_check::ASK_TIMEOUT.min(self.timeout));
+        let mut client = self.client.clone();
+        let check = std::sync::Arc::clone(&self.queue_check);
+        tokio::spawn(async move {
+            use super::queue_check::Found;
+            let found = match client.describe_task_queue(request).await {
+                Ok(answer) => match crate::wire::task_queue::served(answer.get_ref()) {
+                    crate::wire::task_queue::Served::Yes => Found::Served,
+                    crate::wire::task_queue::Served::No { within } => Found::Unserved { within },
+                },
+                Err(status) if status.code() == tonic::Code::Unimplemented => Found::NotAsked,
+                Err(status) => {
+                    tracing::debug!(
+                        namespace = %LogText(&namespace),
+                        task_queue = %LogText(&task_queue),
+                        code = ?status.code(),
+                        "Could not ask whether a worker polls the started workflow's queue"
+                    );
+                    Found::Failed
+                }
+            };
+            check.settle(&namespace, &task_queue, found);
+        });
     }
 
     /// Starts a workflow execution with the options in [`StartWorkflowOpts`].
@@ -686,6 +732,10 @@ impl WorkflowClient {
     ) -> Result<Vec<WorkflowHandle>> {
         use orcher_proto::orcher::v1::BatchStartWorkflowRequest;
 
+        let queues: Vec<(String, String)> = workflows
+            .iter()
+            .map(|opts| (self.namespace.clone(), opts.task_queue.clone()))
+            .collect();
         let batch_request = BatchStartWorkflowRequest {
             workflows: workflows
                 .into_iter()
@@ -706,6 +756,9 @@ impl WorkflowClient {
             // No single workflow to attribute a NOT_FOUND to here, so the status
             // stays opaque rather than being misfiled against an arbitrary id.
             .map_err(crate::wire::status::error)?;
+        for (namespace, task_queue) in &queues {
+            self.check_queue(namespace, task_queue);
+        }
 
         let executions = response.into_inner().executions;
         let handles = executions

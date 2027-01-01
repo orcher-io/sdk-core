@@ -39,6 +39,7 @@
 //! may stop the code short on cancellation.
 
 use crate::error::{Error, Result};
+use crate::log_text::LogText;
 use crate::protocol::result::AnsweredKind;
 use crate::protocol::{Command, ExecutionResult};
 use crate::state::journal::JournalSequence;
@@ -919,8 +920,8 @@ impl Replayer {
         from: usize,
     ) -> Result<ReplayResult> {
         tracing::debug!(
-            workflow_id = %execution.workflow_id,
-            run_id = %execution.run_id,
+            workflow_id = %LogText(&execution.workflow_id),
+            run_id = %LogText(&execution.run_id),
             event_count = journal.len(),
             "Starting execution journal replay"
         );
@@ -943,7 +944,7 @@ impl Replayer {
 
         for (idx, entry) in journal.iter().enumerate().skip(from) {
             tracing::debug!(
-                workflow_id = %execution.workflow_id,
+                workflow_id = %LogText(&execution.workflow_id),
                 entry_id = entry.entry_id,
                 entry_type = entry.entry_type,
                 position = idx,
@@ -992,7 +993,7 @@ impl Replayer {
         }
 
         tracing::debug!(
-            workflow_id = %execution.workflow_id,
+            workflow_id = %LogText(&execution.workflow_id),
             events_replayed = journal.len(),
             violations = violations.len(),
             "Execution journal replay complete"
@@ -1068,7 +1069,8 @@ impl Replayer {
                         tracing::error!(
                             step_id = violation.step_id.as_deref().unwrap_or_default(),
                             entry_id = violation.event_id,
-                            "{violation}"
+                            "{}",
+                            crate::log_text::one_line(&violation.to_string())
                         );
                     }
                     result.success = false;

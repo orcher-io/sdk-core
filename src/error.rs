@@ -1,6 +1,7 @@
 //! Error types for every SDK operation: calls to the engine, workflow and
 //! task execution, and replay.
 
+use crate::log_text::LogText;
 use std::fmt;
 use std::sync::Arc;
 
@@ -917,7 +918,7 @@ impl Error {
             Self::Deserialization(crate::payload::read_failure_of(None, &error))
         } else if error.is_data() {
             // No place in a text: from a value, or writing one.
-            tracing::debug!(%error, "a value could not be converted");
+            tracing::debug!(error = %LogText(&error), "a value could not be converted");
             Self::Deserialization(
                 "the value doesn't fit the type it is converted to or from".to_string(),
             )
