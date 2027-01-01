@@ -1469,7 +1469,8 @@ impl WorkflowDriver {
                         run_id = %run_id,
                         step_id = violation.step_id.as_deref().unwrap_or_default(),
                         entry_id = violation.event_id,
-                        "{violation}"
+                        "{}",
+                        crate::log_text::one_line(&violation.to_string())
                     );
                 }
                 // The first disagreement is where the code left the history;
@@ -1579,7 +1580,7 @@ impl WorkflowDriver {
             attempt,
             retry_in_ms = after.as_millis() as u64,
             failure_type = NON_DETERMINISM_FAILURE_TYPE,
-            "Workflow {workflow_type:?} (id {:?}, run {:?}) is not deterministic: {found}. The \
+            "Workflow {workflow_type:?} (id {:?}, run {:?}) is not deterministic: {}. The \
              workflow code no longer replays this run's journal: it changed incompatibly while \
              the run was in flight, or it is not deterministic. This activation is not \
              applied and the run stays open; it is tried again in {}. To carry the run on, \
@@ -1587,6 +1588,7 @@ impl WorkflowDriver {
              and let in-flight runs finish before deploying an incompatible change.",
             leftover.workflow_id,
             leftover.run_id,
+            crate::log_text::one_line(&found),
             humanize(after),
         );
         Report::Retry { leftover, after }
@@ -1653,7 +1655,7 @@ impl WorkflowDriver {
             step_id = %divergence.step_id,
             "Run offered to move from release {from:?} not taken: this code does not replay its \
              history ({}). It stays with release {from:?}.",
-            divergence.description,
+            crate::log_text::one_line(&divergence.description),
         );
         Report::Release(Leftover {
             refused: Some(Refused {
