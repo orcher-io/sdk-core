@@ -137,8 +137,10 @@ type Renewal = futures::future::Shared<futures::future::BoxFuture<'static, ()>>;
 struct Inner {
     source: Source,
     state: parking_lot::Mutex<State>,
-    /// The renewal under way, if one is.
-    renewal: parking_lot::Mutex<Option<Renewal>>,
+    /// The last renewal started, and its task: under way only while the
+    /// task has not finished, so one whose runtime ended, even before the
+    /// task first ran, is never waited on.
+    renewal: parking_lot::Mutex<Option<(Renewal, tokio::task::AbortHandle)>>,
     /// Wakes the background when a renewal ended, so it times the next one
     /// from what that renewal brought.
     renewed: tokio::sync::Notify,
@@ -149,12 +151,11 @@ struct Inner {
     background: AtomicBool,
 }
 
-/// Ends a renewal's turn: clears its slot and wakes the background.
+/// Ends a renewal's turn: wakes the background to time the next one.
 struct RenewalEnded(Arc<Inner>);
 
 impl Drop for RenewalEnded {
     fn drop(&mut self) {
-        *self.0.renewal.lock() = None;
         self.0.renewed.notify_one();
     }
 }
@@ -356,7 +357,7 @@ impl Credentials {
         if !self.renews() {
             return false;
         }
-        let under_way = self.inner.renewal.lock().clone();
+        let under_way = self.under_way();
         let waited = if let Some(renewal) = under_way {
             renewal.await;
             true
@@ -384,12 +385,22 @@ impl Credentials {
         state.generation != generation
     }
 
+    /// The renewal under way, if one is.
+    fn under_way(&self) -> Option<Renewal> {
+        let slot = self.inner.renewal.lock();
+        slot.as_ref()
+            .filter(|(_, task)| !task.is_finished())
+            .map(|(renewal, _)| renewal.clone())
+    }
+
     /// The renewal under way, or a new one started now.
     fn renewal(&self) -> Renewal {
         use futures::FutureExt;
         let mut slot = self.inner.renewal.lock();
-        if let Some(renewal) = slot.as_ref() {
-            return renewal.clone();
+        if let Some((renewal, task)) = slot.as_ref() {
+            if !task.is_finished() {
+                return renewal.clone();
+            }
         }
         let renewing = Credentials {
             inner: Arc::clone(&self.inner),
@@ -397,9 +408,8 @@ impl Credentials {
         };
         let mut stop = self.inner.stop.clone();
         let task = tokio::spawn(async move {
-            // Clears the slot however the task ends: done, cancelled, or
-            // dropped with the runtime it ran on, so later callers start a
-            // new renewal instead of waiting on a finished one.
+            // Wakes the background however the task ends: done, cancelled,
+            // or dropped with the runtime it ran on.
             let _ended = RenewalEnded(Arc::clone(&renewing.inner));
             tokio::select! {
                 _ = renewing.fetch_and_store() => {}
@@ -408,12 +418,13 @@ impl Credentials {
                 _ = stop.changed() => {}
             }
         });
+        let abort = task.abort_handle();
         let renewal = async move {
             let _ = task.await;
         }
         .boxed()
         .shared();
-        *slot = Some(renewal.clone());
+        *slot = Some((renewal.clone(), abort));
         renewal
     }
 

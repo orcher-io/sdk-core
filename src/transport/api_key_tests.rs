@@ -546,7 +546,7 @@ fn a_renewal_whose_runtime_is_gone_is_started_again_on_the_next() {
         let _ = tokio::time::timeout(Duration::from_millis(50), credentials.header()).await;
     });
     drop(first);
-    assert!(credentials.inner.renewal.lock().is_none());
+    assert!(credentials.under_way().is_none());
     assert!(!credentials.inner.background.load(AtomicOrdering::SeqCst));
 
     let second = runtime();
@@ -554,4 +554,26 @@ fn a_renewal_whose_runtime_is_gone_is_started_again_on_the_next() {
     assert_eq!(sent(&header), "Bearer one");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert!(credentials.inner.background.load(AtomicOrdering::SeqCst));
+}
+
+/// A runtime that ends before the renewal's task first ran leaves no
+/// renewal under way: on the next runtime the token comes.
+#[test]
+fn a_renewal_whose_runtime_ends_before_it_ran_is_started_again() {
+    use futures::FutureExt;
+    let credentials = Credentials::provider(|| async { Ok(ApiKeyToken::new("one")) });
+    let runtime = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    };
+    let first = runtime();
+    first.block_on(async {
+        assert!(credentials.header().now_or_never().is_none());
+    });
+    drop(first);
+    assert!(credentials.under_way().is_none());
+    let (header, _) = runtime().block_on(credentials.header()).unwrap();
+    assert_eq!(sent(&header), "Bearer one");
 }
