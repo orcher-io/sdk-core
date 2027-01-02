@@ -180,6 +180,12 @@ async fn a_task_round_trips_through_the_c_interface() {
 
         // The calls so far are measured: the task was polled for and its
         // outcome reported.
+        // The report is counted once its answer is back, which can be a
+        // moment after the engine has it.
+        let until = Instant::now() + Duration::from_secs(5);
+        while wire_metrics(host).work.unwrap().task_reports == 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let metrics = wire_metrics(host);
         assert_eq!(
             metrics.latency_bucket_bounds_ms,
