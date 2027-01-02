@@ -1,35 +1,20 @@
-//! Credential headers for worker-originated gRPC calls.
+//! The organization header for worker-originated gRPC calls, and the
+//! `Debug` stand-in for secrets.
 //!
-//! A worker talks to the server on three paths: it polls for work, it reports
-//! the outcome of that work, and it registers itself. All three have to carry
-//! the same two headers, or a server with authentication enabled rejects them.
-//!
-//! Polling attaches the headers inline. The reporting and registration paths
-//! share the single implementation in this module.
+//! The API key is not put on here: the channel puts the current token on
+//! every call as it is sent ([`super::authorized`]), so no call site can
+//! send a stale one or forget it.
 
-/// Wrap a request body with the credential headers the server expects.
-///
-/// `authorization: Bearer <key>` authenticates the worker and
-/// `x-organization-id` scopes it to a tenant. Both are optional; without them
-/// the request goes out with no credential headers, which is what a server
-/// without authentication expects.
+/// Wrap a request body with the `x-organization-id` header that scopes the
+/// worker to a tenant, when there is one.
 ///
 /// A value that cannot be encoded as a header is dropped rather than causing
 /// a panic.
-pub fn credentialed_request<T>(
-    body: T,
-    api_key: Option<&str>,
-    organization_id: Option<&str>,
-) -> tonic::Request<T> {
+pub fn credentialed_request<T>(body: T, organization_id: Option<&str>) -> tonic::Request<T> {
     let mut request = tonic::Request::new(body);
     if let Some(org_id) = organization_id {
         if let Ok(value) = org_id.parse() {
             request.metadata_mut().insert("x-organization-id", value);
-        }
-    }
-    if let Some(key) = api_key {
-        if let Ok(value) = format!("Bearer {}", key).parse() {
-            request.metadata_mut().insert("authorization", value);
         }
     }
     request
@@ -58,13 +43,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn attaches_both_headers_when_configured() {
-        let request = credentialed_request((), Some("secret"), Some("org_abc"));
+    fn attaches_the_organization_when_configured() {
+        let request = credentialed_request((), Some("org_abc"));
         let metadata = request.metadata();
-        assert_eq!(
-            metadata.get("authorization").unwrap().to_str().unwrap(),
-            "Bearer secret"
-        );
+        assert!(metadata.get("authorization").is_none());
         assert_eq!(
             metadata.get("x-organization-id").unwrap().to_str().unwrap(),
             "org_abc"
@@ -73,15 +55,14 @@ mod tests {
 
     #[test]
     fn attaches_nothing_when_unconfigured() {
-        let request = credentialed_request((), None, None);
+        let request = credentialed_request((), None);
         assert!(request.metadata().get("authorization").is_none());
         assert!(request.metadata().get("x-organization-id").is_none());
     }
 
     #[test]
     fn a_header_that_cannot_be_encoded_is_dropped_not_panicked_on() {
-        let request = credentialed_request((), Some("key\nwith\nnewlines"), Some("org\nid"));
-        assert!(request.metadata().get("authorization").is_none());
+        let request = credentialed_request((), Some("org\nid"));
         assert!(request.metadata().get("x-organization-id").is_none());
     }
 
@@ -111,7 +92,7 @@ mod tests {
             format!(
                 "{:?}",
                 TaskDriverConfig {
-                    api_key: Some(KEY.into()),
+                    api_key: Some(crate::Credentials::key(KEY)),
                     tls_config: tls(),
                     ..Default::default()
                 }
@@ -119,7 +100,7 @@ mod tests {
             format!(
                 "{:?}",
                 WorkflowDriverConfig {
-                    api_key: Some(KEY.into()),
+                    api_key: Some(crate::Credentials::key(KEY)),
                     tls_config: tls(),
                     ..Default::default()
                 }
@@ -127,7 +108,7 @@ mod tests {
             format!(
                 "{:?}",
                 WorkerRegistrationConfig {
-                    api_key: Some(KEY.into()),
+                    api_key: Some(crate::Credentials::key(KEY)),
                     tls_config: tls(),
                     ..Default::default()
                 }
@@ -135,7 +116,7 @@ mod tests {
             format!(
                 "{:?}",
                 ActorDriverConfig {
-                    api_key: Some(KEY.into()),
+                    api_key: Some(crate::Credentials::key(KEY)),
                     tls_config: tls(),
                     ..Default::default()
                 }
@@ -143,14 +124,14 @@ mod tests {
             format!(
                 "{:#?}",
                 PollerConfig {
-                    api_key: Some(KEY.into()),
+                    api_key: Some(crate::Credentials::key(KEY)),
                     ..Default::default()
                 }
             ),
             format!(
                 "{:?}",
                 ActorPollerConfig {
-                    api_key: Some(KEY.into()),
+                    api_key: Some(crate::Credentials::key(KEY)),
                     ..Default::default()
                 }
             ),

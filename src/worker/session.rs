@@ -113,7 +113,7 @@ pub(crate) struct Connect {
     pub(crate) server_url: String,
     pub(crate) tls: Option<TlsConfig>,
     pub(crate) connect_timeout: Duration,
-    pub(crate) api_key: Option<String>,
+    pub(crate) api_key: Option<crate::Credentials>,
     pub(crate) organization_id: Option<String>,
     pub(crate) max_message_bytes: usize,
     pub(crate) wire: Arc<WireMetrics>,

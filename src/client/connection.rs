@@ -14,9 +14,11 @@ use std::time::Duration;
 use crate::client::{ActorClient, NamespaceClient, WorkflowClient};
 use crate::error::Result;
 use crate::observability::{WireMetrics, WireMetricsSnapshot};
+use crate::transport::authorized::Authorized;
 use crate::transport::channel::endpoint_without_call_limit;
 use crate::transport::instrument::{Instrumented, WireChannel};
 use crate::transport::TlsConfig;
+use crate::Credentials;
 use crate::DEFAULT_NAMESPACE;
 
 /// How long a connect may take, unless configured.
@@ -38,8 +40,13 @@ pub struct ConnectOptions {
     pub url: String,
     /// The namespace calls target unless a client is told another.
     pub namespace: String,
-    /// Sent as `authorization: Bearer <key>` on every call.
+    /// Sent as `authorization: Bearer <key>` on every call. Set this or
+    /// [`credentials`](Self::credentials), not both.
     pub api_key: Option<String>,
+    /// Where the token every call carries comes from, when it is renewed
+    /// while the connection lasts: a file or a function (see
+    /// [`Credentials`]). Set this or [`api_key`](Self::api_key), not both.
+    pub credentials: Option<Credentials>,
     /// Sent as `x-organization-id` on every call.
     pub organization_id: Option<String>,
     /// TLS settings: a private CA, a client identity, a server name.
@@ -74,6 +81,7 @@ impl ConnectOptions {
             url: url.into(),
             namespace: DEFAULT_NAMESPACE.to_string(),
             api_key: None,
+            credentials: None,
             organization_id: None,
             tls: None,
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
@@ -93,6 +101,62 @@ impl ConnectOptions {
     pub fn with_api_key(mut self, api_key: impl Into<String>) -> Self {
         self.api_key = Some(api_key.into());
         self
+    }
+
+    /// Sends the token `credentials` holds on every call, renewed as it
+    /// says; see [`Credentials`].
+    pub fn with_credentials(mut self, credentials: Credentials) -> Self {
+        self.credentials = Some(credentials);
+        self
+    }
+
+    /// Sends the token in the file at `path`, read again when it changes;
+    /// see [`Credentials::file`].
+    pub fn with_api_key_file(self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.with_credentials(Credentials::file(path))
+    }
+
+    /// Sends the token `provider` hands over, asked again before it
+    /// expires; see [`Credentials::provider`].
+    pub fn with_api_key_provider<F, Fut>(self, provider: F) -> Self
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = std::result::Result<crate::ApiKeyToken, String>>
+            + Send
+            + 'static,
+    {
+        self.with_credentials(Credentials::provider(provider))
+    }
+
+    /// The credentials every call carries: [`credentials`](Self::credentials),
+    /// or the fixed [`api_key`](Self::api_key).
+    pub(crate) fn credentials_to_send(&self) -> Option<Credentials> {
+        self.credentials
+            .clone()
+            .or_else(|| self.api_key.clone().map(Credentials::key))
+    }
+
+    /// Checks the credentials before the first call, as a connection or a
+    /// worker starts: one source only, not sent unencrypted to another
+    /// machine, and a fixed key or a token file that can be sent. Returns
+    /// them.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Configuration`](crate::Error::Configuration) saying what is
+    /// wrong.
+    pub(crate) fn checked_credentials(&self) -> Result<Option<Credentials>> {
+        if self.api_key.is_some() && self.credentials.is_some() {
+            return Err(crate::Error::configuration(
+                "Both an API key and API key credentials are set: set one".to_string(),
+            ));
+        }
+        let credentials = self.credentials_to_send();
+        crate::transport::plaintext::check_credential_transport(&self.url, credentials.is_some())?;
+        if let Some(credentials) = &credentials {
+            credentials.prepare()?;
+        }
+        Ok(credentials)
     }
 
     /// Names `organization_id` on every call.
@@ -136,7 +200,6 @@ impl ConnectOptions {
     /// The credentials every call carries.
     pub(crate) fn auth(&self) -> AuthInterceptor {
         AuthInterceptor {
-            api_key: self.api_key.clone(),
             organization_id: self.organization_id.clone(),
         }
     }
@@ -168,6 +231,7 @@ impl std::fmt::Debug for ConnectOptions {
             url,
             namespace,
             api_key,
+            credentials,
             organization_id,
             tls,
             connect_timeout,
@@ -179,6 +243,7 @@ impl std::fmt::Debug for ConnectOptions {
             .field("url", url)
             .field("namespace", namespace)
             .field("api_key", &crate::transport::credentials::redacted(api_key))
+            .field("credentials", credentials)
             .field("organization_id", organization_id)
             .field("tls", tls)
             .field("connect_timeout", connect_timeout)
@@ -211,6 +276,7 @@ impl Connection {
     /// [`Error::Connection`](crate::Error::Connection), naming the address
     /// and why, if the engine cannot be reached.
     pub async fn connect(options: ConnectOptions) -> Result<Self> {
+        let credentials = options.checked_credentials()?;
         let channel = endpoint(&options)?.connect().await.map_err(|e| {
             crate::Error::connection(format!(
                 "Failed to connect to {}: {}",
@@ -218,7 +284,7 @@ impl Connection {
                 crate::error::with_causes(&e)
             ))
         })?;
-        Ok(Self::over(channel, options))
+        Ok(Self::over(channel, credentials, options))
     }
 
     /// Like [`lazy`](Self::lazy), from an encoded
@@ -237,14 +303,19 @@ impl Connection {
     /// [`Error::Configuration`](crate::Error::Configuration) for an address
     /// or TLS settings that cannot be used.
     pub fn lazy(options: ConnectOptions) -> Result<Self> {
+        let credentials = options.checked_credentials()?;
         let channel = endpoint(&options)?.connect_lazy();
-        Ok(Self::over(channel, options))
+        Ok(Self::over(channel, credentials, options))
     }
 
-    fn over(channel: tonic::transport::Channel, options: ConnectOptions) -> Self {
+    fn over(
+        channel: tonic::transport::Channel,
+        credentials: Option<Credentials>,
+        options: ConnectOptions,
+    ) -> Self {
         let wire = WireMetrics::new();
         Self {
-            channel: Instrumented::new(channel, Arc::clone(&wire)),
+            channel: Instrumented::new(Authorized::new(channel, credentials), Arc::clone(&wire)),
             queue_check: Arc::new(super::queue_check::QueueCheck::new(
                 options.task_queue_check,
             )),
@@ -292,24 +363,18 @@ impl std::fmt::Debug for Connection {
 }
 
 fn endpoint(options: &ConnectOptions) -> Result<tonic::transport::Endpoint> {
-    crate::transport::plaintext::check_credential_transport(
-        &options.url,
-        options.api_key.is_some(),
-    )?;
     // No limit on the endpoint: it would cap a call's own deadline. The
     // interceptor gives every call without one CLIENT_CALL_TIMEOUT.
     endpoint_without_call_limit(&options.url, options.tls.as_ref(), options.connect_timeout)
 }
 
-/// Attaches the credentials to every call a client makes.
+/// Attaches the organization and a deadline to every call a client makes.
 ///
 /// It is bound when a client is built, so every call made through that
-/// client carries the headers and no call site can forget them. The headers
-/// match the ones the worker sends on its own calls.
+/// client carries them and no call site can forget them. The API key is put
+/// on by the channel itself ([`Authorized`]), as each call is sent.
 #[derive(Clone, Default)]
 pub(crate) struct AuthInterceptor {
-    /// Sent as `authorization: Bearer <key>`.
-    pub(crate) api_key: Option<String>,
     /// Sent as `x-organization-id`, matching the worker's poll requests.
     pub(crate) organization_id: Option<String>,
 }
@@ -319,18 +384,6 @@ impl tonic::service::Interceptor for AuthInterceptor {
         &mut self,
         mut request: tonic::Request<()>,
     ) -> std::result::Result<tonic::Request<()>, tonic::Status> {
-        if let Some(ref key) = self.api_key {
-            match format!("Bearer {}", key).parse() {
-                Ok(value) => {
-                    request.metadata_mut().insert("authorization", value);
-                }
-                // A key that cannot be encoded as a header is a configuration
-                // error; surface it instead of sending the request unauthenticated.
-                Err(_) => return Err(tonic::Status::invalid_argument(
-                    "api_key contains characters that cannot be sent in the authorization header",
-                )),
-            }
-        }
         if let Some(ref org) = self.organization_id {
             if let Ok(value) = org.parse() {
                 request.metadata_mut().insert("x-organization-id", value);
@@ -383,24 +436,8 @@ mod tests {
     }
 
     #[test]
-    fn auth_interceptor_sends_bearer_token() {
-        let mut auth = AuthInterceptor {
-            api_key: Some("secret-key".into()),
-            organization_id: None,
-        };
-        let req = auth
-            .call(tonic::Request::new(()))
-            .expect("interceptor failed");
-        assert_eq!(
-            req.metadata().get("authorization").unwrap(),
-            "Bearer secret-key"
-        );
-    }
-
-    #[test]
     fn auth_interceptor_sends_organization_id() {
         let mut auth = AuthInterceptor {
-            api_key: None,
             organization_id: Some("org-123".into()),
         };
         let req = auth
@@ -419,15 +456,24 @@ mod tests {
         assert!(req.metadata().get("x-organization-id").is_none());
     }
 
+    /// A key that cannot go in a header, or a key set twice, stops the
+    /// connection before any call: sending calls without it would hide the
+    /// mistake.
     #[test]
-    fn auth_interceptor_rejects_unencodable_key() {
-        // A newline cannot go in a header. Sending the request unauthenticated
-        // instead would hide a configuration error, so the call must fail.
-        let mut auth = AuthInterceptor {
-            api_key: Some("bad\nkey".into()),
-            organization_id: None,
-        };
-        assert!(auth.call(tonic::Request::new(())).is_err());
+    fn a_key_that_cannot_be_sent_is_refused_at_connect() {
+        let error =
+            Connection::lazy(ConnectOptions::new("http://localhost:1").with_api_key("bad\nkey"))
+                .unwrap_err();
+        assert!(matches!(error, crate::Error::Configuration(_)), "{error}");
+        assert!(!error.to_string().contains("bad"), "{error}");
+
+        let error = Connection::lazy(
+            ConnectOptions::new("http://localhost:1")
+                .with_api_key("key")
+                .with_api_key_file("/nowhere"),
+        )
+        .unwrap_err();
+        assert!(matches!(error, crate::Error::Configuration(_)), "{error}");
     }
 
     /// A connection made now reports an engine it cannot reach, naming the

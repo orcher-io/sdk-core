@@ -181,3 +181,127 @@ async fn a_refused_namespace_call_keeps_its_status() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A server that takes only the token in `valid`, refusing any other as
+/// unauthenticated before the call runs, as the engine's auth layer does.
+// tonic fixes an interceptor's error type as `Status`, so its size is not ours to choose.
+#[allow(clippy::result_large_err)]
+async fn checking_server(valid: Arc<Mutex<String>>) -> (SocketAddr, Seen) {
+    let seen: Seen = Arc::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let check = {
+        let seen = seen.clone();
+        move |req: Request<()>| {
+            let mut record = recorder(seen.clone());
+            let req = record(req)?;
+            let sent = req
+                .metadata()
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string);
+            if sent.as_deref() != Some(format!("Bearer {}", valid.lock().unwrap()).as_str()) {
+                return Err(Status::unauthenticated("ExpiredSignature"));
+            }
+            Ok(req)
+        }
+    };
+    let namespace = NamespaceServiceServer::with_interceptor(Refuse, check);
+    tokio::spawn(async move {
+        Server::builder()
+            .add_service(namespace)
+            .serve_with_incoming(TcpListenerStream::new(listener))
+            .await
+            .unwrap();
+    });
+    (addr, seen)
+}
+
+fn authorizations(seen: &Seen) -> Vec<Option<String>> {
+    seen.lock()
+        .unwrap()
+        .iter()
+        .map(|(a, _)| a.clone())
+        .collect()
+}
+
+/// A token the engine stops taking is renewed from the function and the
+/// refused call sent once more with the new one: the caller sees the call's
+/// own answer, not the refusal.
+#[tokio::test]
+async fn a_refused_token_is_renewed_from_the_function_and_the_call_sent_again() {
+    let valid = Arc::new(Mutex::new("token-1".to_string()));
+    let (addr, seen) = checking_server(valid.clone()).await;
+    let issued = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = issued.clone();
+    let client = Connection::lazy(
+        ConnectOptions::new(format!("http://{addr}")).with_api_key_provider(move || {
+            let n = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            async move { Ok(orcher_sdk_core::ApiKeyToken::new(format!("token-{n}"))) }
+        }),
+    )
+    .unwrap()
+    .namespace_client();
+
+    let first = client.get_namespace("payments").await.unwrap_err();
+    assert!(first.to_string().contains("recording server"), "{first}");
+
+    // The engine now takes only the next token.
+    *valid.lock().unwrap() = "token-2".to_string();
+    let second = client.get_namespace("payments").await.unwrap_err();
+    assert!(second.to_string().contains("recording server"), "{second}");
+    assert_eq!(
+        authorizations(&seen),
+        [
+            Some("Bearer token-1".to_string()),
+            Some("Bearer token-1".to_string()),
+            Some("Bearer token-2".to_string()),
+        ]
+    );
+}
+
+/// A token file replaced while the connection is open is sent from the
+/// first call the engine refuses the old one on.
+#[tokio::test]
+async fn a_replaced_token_file_is_read_when_the_old_token_is_refused() {
+    let dir = std::env::temp_dir().join(format!("orcher-key-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("token");
+    std::fs::write(&path, "file-token-1\n").unwrap();
+
+    let valid = Arc::new(Mutex::new("file-token-1".to_string()));
+    let (addr, seen) = checking_server(valid.clone()).await;
+    let client =
+        Connection::lazy(ConnectOptions::new(format!("http://{addr}")).with_api_key_file(&path))
+            .unwrap()
+            .namespace_client();
+    let _ = client.get_namespace("payments").await;
+
+    std::fs::write(&path, "file-token-2\n").unwrap();
+    *valid.lock().unwrap() = "file-token-2".to_string();
+    let answer = client.get_namespace("payments").await.unwrap_err();
+    assert!(answer.to_string().contains("recording server"), "{answer}");
+    assert_eq!(
+        authorizations(&seen).last().cloned().flatten().as_deref(),
+        Some("Bearer file-token-2")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A token file missing at start stops the connection there, naming the
+/// file, instead of every call failing later.
+#[test]
+fn a_missing_token_file_is_refused_at_start() {
+    let error = Connection::lazy(
+        ConnectOptions::new("http://localhost:1").with_api_key_file("/no/such/orcher-token"),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, orcher_sdk_core::Error::Configuration(_)),
+        "{error}"
+    );
+    assert!(
+        error.to_string().contains("/no/such/orcher-token"),
+        "{error}"
+    );
+}
