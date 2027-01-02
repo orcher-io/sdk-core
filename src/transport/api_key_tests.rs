@@ -488,3 +488,70 @@ async fn renewals_in_the_background_are_at_least_five_seconds_apart() {
         "asked {asked} times in a minute"
     );
 }
+
+/// Calls refused steadily, faster than the gap, still renew once every
+/// gap: a refusal turned away by the gap does not move it along.
+#[tokio::test(start_paused = true)]
+async fn steady_refusals_still_renew() {
+    for every in [1u64, 4, 6] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let credentials = Credentials::provider(move || {
+            let call = counted.fetch_add(1, Ordering::SeqCst);
+            async move { Ok(ApiKeyToken::new(if call < 2 { "old" } else { "new" })) }
+        });
+        let (_, generation) = credentials.header().await.unwrap();
+        let started = tokio::time::Instant::now();
+        let mut renewed = None;
+        for _ in 0..600 {
+            if credentials.refused(generation).await {
+                renewed = Some(started.elapsed());
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(every)).await;
+        }
+        let renewed = renewed.unwrap_or_else(|| panic!("refused every {every} s: never renewed"));
+        assert!(
+            renewed <= Duration::from_secs(12),
+            "every {every} s: {renewed:?}"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 3, "every {every} s");
+    }
+}
+
+/// A renewal whose runtime is gone before it ended leaves nothing behind:
+/// on a new runtime the function is asked again and the background starts
+/// again.
+#[test]
+fn a_renewal_whose_runtime_is_gone_is_started_again_on_the_next() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let credentials = Credentials::provider(move || {
+        let call = counted.fetch_add(1, Ordering::SeqCst);
+        async move {
+            if call == 0 {
+                std::future::pending::<()>().await;
+            }
+            Ok(ApiKeyToken::new("one").expiring_at(SystemTime::now() + Duration::from_secs(60)))
+        }
+    });
+    let runtime = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    };
+    let first = runtime();
+    first.block_on(async {
+        let _ = tokio::time::timeout(Duration::from_millis(50), credentials.header()).await;
+    });
+    drop(first);
+    assert!(credentials.inner.renewal.lock().is_none());
+    assert!(!credentials.inner.background.load(AtomicOrdering::SeqCst));
+
+    let second = runtime();
+    let (header, _) = second.block_on(credentials.header()).unwrap();
+    assert_eq!(sent(&header), "Bearer one");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(credentials.inner.background.load(AtomicOrdering::SeqCst));
+}

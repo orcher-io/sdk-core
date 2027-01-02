@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use crate::client::connection::{ClientChannel, Connection};
 use crate::error::{Error, Result};
+use crate::log_text::LogText;
 use crate::payload::seal::{open, seal};
 use crate::types::{
     ListWorkflowsOptions, SearchWorkflowsOptions, TaskExecutionInfo, WorkflowExecution,
@@ -368,7 +369,7 @@ impl WorkflowClient {
                         return Err(status);
                     }
                     debug!(
-                        message = %status.message(),
+                        message = %LogText(&status.message()),
                         pause_ms = pause.as_millis(),
                         "The engine cannot take the call now; sending it again"
                     );
@@ -510,8 +511,8 @@ impl WorkflowClient {
                             None => reconnect_backoff,
                         };
                         debug!(
-                            workflow_id = %workflow_id,
-                            error = %err,
+                            workflow_id = %LogText(&workflow_id),
+                            error = %LogText(&err),
                             pause_ms = pause.as_millis(),
                             "Lost the connection while waiting for a result; waiting again"
                         );
@@ -687,8 +688,8 @@ impl WorkflowClient {
                 Err(status) if status.code() == tonic::Code::Unimplemented => Found::NotAsked,
                 Err(status) => {
                     tracing::debug!(
-                        %namespace,
-                        %task_queue,
+                        namespace = %LogText(&namespace),
+                        task_queue = %LogText(&task_queue),
                         code = ?status.code(),
                         "Could not ask whether a worker polls the started workflow's queue"
                     );

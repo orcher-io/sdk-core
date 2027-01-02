@@ -25,6 +25,7 @@ use orcher_proto::orcher::v1::{
 
 use super::task::EagerTaskInjector;
 use super::{announce_shutdown, ShutdownHandle};
+use crate::log_text::LogText;
 
 /// Configuration for the workflow driver.
 #[derive(Clone)]
@@ -652,8 +653,8 @@ impl WorkflowDriver {
         );
         tracing::debug!(
             poller_count = poller_count,
-            namespace = %config.namespace,
-            task_queue = %config.task_queue,
+            namespace = %LogText(&config.namespace),
+            task_queue = %LogText(&config.task_queue),
             "Starting workflow driver pollers"
         );
 
@@ -703,7 +704,7 @@ impl WorkflowDriver {
             tokio::spawn(async move {
                 let mut poller_mut = poller;
                 if let Err(e) = poller_mut.poll_loop().await {
-                    tracing::error!(poller_id = poller_id, error = %e, "Workflow driver poller error");
+                    tracing::error!(poller_id = poller_id, error = %LogText(&e), "Workflow driver poller error");
                 }
             });
         }
@@ -813,9 +814,9 @@ impl WorkflowDriver {
     /// pollers have stopped).
     pub async fn run(&mut self) -> Result<()> {
         tracing::debug!(
-            namespace = %self.config.namespace,
-            task_queue = %self.config.task_queue,
-            identity = %self.config.identity,
+            namespace = %LogText(&self.config.namespace),
+            task_queue = %LogText(&self.config.task_queue),
+            identity = %LogText(&self.config.identity),
             "Starting workflow driver"
         );
 
@@ -854,8 +855,8 @@ impl WorkflowDriver {
                 if superseded {
                     let (workflow_id, run_id) = report.run();
                     tracing::warn!(
-                        workflow_id = %workflow_id,
-                        run_id = %run_id,
+                        workflow_id = %LogText(&workflow_id),
+                        run_id = %LogText(&run_id),
                         "Dropping the answer to an activation the engine handed out again while \
                          this worker ran it; the engine would not apply it"
                     );
@@ -1012,8 +1013,8 @@ impl WorkflowDriver {
                     match result {
                         Some(result) => {
                             tracing::debug!(
-                                workflow_id = %result.workflow_id,
-                                run_id = %result.run_id,
+                                workflow_id = %LogText(&result.workflow_id),
+                                run_id = %LogText(&result.run_id),
                                 "Received workflow result from language SDK"
                             );
                             outstanding = outstanding.saturating_sub(1);
@@ -1100,8 +1101,8 @@ impl WorkflowDriver {
         self.task_receiver.close();
         while let Ok(task) = self.task_receiver.try_recv() {
             tracing::warn!(
-                workflow_id = %task.client_workflow_id,
-                run_id = %task.execution.run_id,
+                workflow_id = %LogText(&task.client_workflow_id),
+                run_id = %LogText(&task.execution.run_id),
                 "Workflow activation received but never handed over; handing it back to the \
                  engine"
             );
@@ -1145,9 +1146,9 @@ impl WorkflowDriver {
         let stream_entry_id = task.stream_entry_id.clone();
 
         tracing::debug!(
-            workflow_id = %client_workflow_id,
-            run_id = %run_id,
-            workflow_type = %workflow_type,
+            workflow_id = %LogText(&client_workflow_id),
+            run_id = %LogText(&run_id),
+            workflow_type = %LogText(&workflow_type),
             "Driver received workflow task"
         );
 
@@ -1209,8 +1210,8 @@ impl WorkflowDriver {
                 Ok(result) => result,
                 Err(e) => {
                     tracing::error!(
-                        workflow_id = %client_workflow_id,
-                        error = %e,
+                        workflow_id = %LogText(&client_workflow_id),
+                        error = %LogText(&e),
                         "Replay validation failed"
                     );
                     return Some(unreplayable(format!("Replay validation failed: {}", e)));
@@ -1220,7 +1221,7 @@ impl WorkflowDriver {
 
         if !replay_result.success || replay_result.has_critical_violations() {
             tracing::error!(
-                workflow_id = %client_workflow_id,
+                workflow_id = %LogText(&client_workflow_id),
                 violations = replay_result.violations.len(),
                 "Replay failed with determinism violations"
             );
@@ -1237,8 +1238,8 @@ impl WorkflowDriver {
         // recovered.
         if self.work_sender.is_closed() {
             tracing::warn!(
-                workflow_id = %client_workflow_id,
-                run_id = %run_id,
+                workflow_id = %LogText(&client_workflow_id),
+                run_id = %LogText(&run_id),
                 "Language SDK stopped taking work; workflow activation not handed over, \
                  handing it back to the engine"
             );
@@ -1295,8 +1296,8 @@ impl WorkflowDriver {
             // The activation is lost with the channel, so it stays claimed
             // until the engine's claim timeout hands it out again.
             tracing::error!(
-                workflow_id = %client_workflow_id,
-                run_id = %run_id,
+                workflow_id = %LogText(&client_workflow_id),
+                run_id = %LogText(&run_id),
                 "Language SDK stopped taking work; workflow activation not handed over, it \
                  stays claimed until the engine's claim timeout"
             );
@@ -1443,8 +1444,8 @@ impl WorkflowDriver {
 
         if let Err(e) = validate_execution_result(&execution_result) {
             tracing::error!(
-                workflow_id = %client_workflow_id,
-                error = %e,
+                workflow_id = %LogText(&client_workflow_id),
+                error = %LogText(&e),
                 "Execution result validation failed"
             );
             if let Some(refused) = refuse(reported_divergence(
@@ -1466,8 +1467,8 @@ impl WorkflowDriver {
             if !violations.is_empty() {
                 for violation in &violations {
                     tracing::debug!(
-                        workflow_id = %client_workflow_id,
-                        run_id = %run_id,
+                        workflow_id = %LogText(&client_workflow_id),
+                        run_id = %LogText(&run_id),
                         step_id = violation.step_id.as_deref().unwrap_or_default(),
                         entry_id = violation.event_id,
                         "{}",
@@ -1575,9 +1576,9 @@ impl WorkflowDriver {
             attempt,
         );
         tracing::error!(
-            workflow_type = %workflow_type,
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
+            workflow_type = %LogText(&workflow_type),
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
             attempt,
             retry_in_ms = after.as_millis() as u64,
             failure_type = NON_DETERMINISM_FAILURE_TYPE,
@@ -1622,12 +1623,12 @@ impl WorkflowDriver {
             attempt,
         );
         tracing::error!(
-            workflow_type = %workflow_type,
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
+            workflow_type = %LogText(&workflow_type),
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
             attempt,
             retry_in_ms = after.as_millis() as u64,
-            %reason,
+            reason = %LogText(&reason),
             "The language SDK could not process the activation; it is not applied and is \
              handed back in {}",
             humanize(after),
@@ -1648,12 +1649,12 @@ impl WorkflowDriver {
     ) -> Report {
         self.forget_non_deterministic(&leftover.run_id);
         tracing::info!(
-            workflow_type = %workflow_type,
-            workflow_id = %leftover.workflow_id,
-            run_id = %leftover.run_id,
-            release = %from,
-            kind = %divergence.kind,
-            step_id = %divergence.step_id,
+            workflow_type = %LogText(&workflow_type),
+            workflow_id = %LogText(&leftover.workflow_id),
+            run_id = %LogText(&leftover.run_id),
+            release = %LogText(&from),
+            kind = %LogText(&divergence.kind),
+            step_id = %LogText(&divergence.step_id),
             "Run offered to move from release {from:?} not taken: this code does not replay its \
              history ({}). It stays with release {from:?}.",
             crate::log_text::one_line(&divergence.description),

@@ -30,6 +30,7 @@ const DEREGISTER_TIMEOUT: Duration = Duration::from_secs(5);
 const HEARTBEAT_RETRY: Duration = Duration::from_secs(1);
 
 use super::ShutdownHandle;
+use crate::log_text::LogText;
 
 /// Sets the registration a running [`ActorDriver`]'s heartbeats and polls
 /// name, when the actor service has registered the worker's handlers again.
@@ -347,8 +348,8 @@ impl ActorDriver {
         );
         tracing::debug!(
             poller_count = poller_count,
-            namespace = %config.namespace,
-            service_id = %config.service_id,
+            namespace = %LogText(&config.namespace),
+            service_id = %LogText(&config.service_id),
             "Starting actor driver pollers"
         );
 
@@ -393,7 +394,7 @@ impl ActorDriver {
             tokio::spawn(async move {
                 let mut poller_mut = poller;
                 if let Err(e) = poller_mut.poll_loop().await {
-                    tracing::error!(poller_id = poller_id, error = %e, "Actor driver poller error");
+                    tracing::error!(poller_id = poller_id, error = %LogText(&e), "Actor driver poller error");
                 }
             });
         }
@@ -468,9 +469,9 @@ impl ActorDriver {
     /// for the operations already handed over.
     pub async fn run(&mut self) -> Result<()> {
         tracing::info!(
-            namespace = %self.config.namespace,
-            service_id = %self.config.service_id,
-            identity = %self.config.identity,
+            namespace = %LogText(&self.config.namespace),
+            service_id = %LogText(&self.config.service_id),
+            identity = %LogText(&self.config.identity),
             enable_heartbeat = self.config.enable_heartbeat,
             heartbeat_interval_secs = self.config.heartbeat_interval.as_secs(),
             "Starting actor driver"
@@ -574,7 +575,7 @@ impl ActorDriver {
                                 self.handed_at.remove(&op_id);
                                 drop(self.credits.give_back(op_id.as_bytes()));
                                 tracing::error!(
-                                    operation_id = %op_id,
+                                    operation_id = %LogText(&op_id),
                                     "Failed to send actor work to language SDK"
                                 );
                             } else {
@@ -766,8 +767,8 @@ impl ActorDriver {
         match tokio::time::timeout(DEREGISTER_TIMEOUT, notice).await {
             Ok(Ok(response)) => {
                 tracing::info!(
-                    service_id = %self.config.service_id,
-                    %registration_id,
+                    service_id = %LogText(&self.config.service_id),
+                    registration_id = %LogText(&registration_id),
                     current = response.into_inner().ended,
                     "Actor handlers deregistered"
                 );
@@ -775,15 +776,15 @@ impl ActorDriver {
             }
             Ok(Err(e)) => {
                 tracing::warn!(
-                    service_id = %self.config.service_id,
-                    error = %e,
+                    service_id = %LogText(&self.config.service_id),
+                    error = %LogText(&e),
                     "Could not deregister the actor handlers; stopping without it"
                 );
                 false
             }
             Err(_) => {
                 tracing::warn!(
-                    service_id = %self.config.service_id,
+                    service_id = %LogText(&self.config.service_id),
                     "Deregistering the actor handlers took too long; stopping without it"
                 );
                 false
@@ -823,13 +824,13 @@ impl ActorDriver {
             Err(e) => {
                 if retry {
                     tracing::debug!(
-                        service_id = %self.config.service_id,
+                        service_id = %LogText(&self.config.service_id),
                         error = ?e,
                         "Heartbeat not sent again: channel not ready"
                     );
                 } else {
                     tracing::warn!(
-                        service_id = %self.config.service_id,
+                        service_id = %LogText(&self.config.service_id),
                         error = ?e,
                         "Heartbeat not sent: channel not ready; trying again shortly"
                     );
@@ -848,7 +849,7 @@ impl ActorDriver {
                 let response = response.into_inner();
                 if response.re_register {
                     tracing::warn!(
-                        service_id = %self.config.service_id,
+                        service_id = %LogText(&self.config.service_id),
                         "Server requested re-registration"
                     );
                     let _ = self
@@ -856,7 +857,7 @@ impl ActorDriver {
                         .try_send(ActorDriverEvent::ReRegistrationRequired);
                 }
                 tracing::debug!(
-                    service_id = %self.config.service_id,
+                    service_id = %LogText(&self.config.service_id),
                     retry,
                     "Heartbeat sent"
                 );
@@ -865,14 +866,14 @@ impl ActorDriver {
             Err(e) => {
                 if retry {
                     tracing::debug!(
-                        service_id = %self.config.service_id,
-                        error = %e,
+                        service_id = %LogText(&self.config.service_id),
+                        error = %LogText(&e),
                         "Heartbeat failed again"
                     );
                 } else {
                     tracing::error!(
-                        service_id = %self.config.service_id,
-                        error = %e,
+                        service_id = %LogText(&self.config.service_id),
+                        error = %LogText(&e),
                         "Heartbeat failed; trying again shortly"
                     );
                 }

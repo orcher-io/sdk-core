@@ -17,6 +17,7 @@ use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -144,7 +145,27 @@ struct Inner {
     /// Ends with the last clone a caller holds: stops the background and
     /// any renewal under way. A receiver keeps no sender alive.
     stop: tokio::sync::watch::Receiver<()>,
-    background: std::sync::Once,
+    /// Whether the background renewal runs.
+    background: AtomicBool,
+}
+
+/// Ends a renewal's turn: clears its slot and wakes the background.
+struct RenewalEnded(Arc<Inner>);
+
+impl Drop for RenewalEnded {
+    fn drop(&mut self) {
+        *self.0.renewal.lock() = None;
+        self.0.renewed.notify_one();
+    }
+}
+
+/// Marks the background as stopped when its task ends or is dropped.
+struct BackgroundRunning(Arc<Inner>);
+
+impl Drop for BackgroundRunning {
+    fn drop(&mut self) {
+        self.0.background.store(false, AtomicOrdering::SeqCst);
+    }
 }
 
 #[derive(Default)]
@@ -222,7 +243,7 @@ impl Credentials {
                 renewal: parking_lot::Mutex::new(None),
                 renewed: tokio::sync::Notify::new(),
                 stop,
-                background: std::sync::Once::new(),
+                background: AtomicBool::new(false),
             }),
             alive: Some(Arc::new(alive)),
         }
@@ -336,8 +357,9 @@ impl Credentials {
             return false;
         }
         let under_way = self.inner.renewal.lock().clone();
-        if let Some(renewal) = under_way {
+        let waited = if let Some(renewal) = under_way {
             renewal.await;
+            true
         } else {
             let recent = {
                 let state = self.inner.state.lock();
@@ -351,9 +373,14 @@ impl Credentials {
             if !recent {
                 self.renewal().await;
             }
-        }
+            !recent
+        };
         let mut state = self.inner.state.lock();
-        state.refusal_answered_at = Some(Instant::now());
+        // Only a renewal a refused call waited for moves the gap: refusals
+        // turned away by it must not hold off the next one for good.
+        if waited {
+            state.refusal_answered_at = Some(Instant::now());
+        }
         state.generation != generation
     }
 
@@ -370,14 +397,16 @@ impl Credentials {
         };
         let mut stop = self.inner.stop.clone();
         let task = tokio::spawn(async move {
+            // Clears the slot however the task ends: done, cancelled, or
+            // dropped with the runtime it ran on, so later callers start a
+            // new renewal instead of waiting on a finished one.
+            let _ended = RenewalEnded(Arc::clone(&renewing.inner));
             tokio::select! {
                 _ = renewing.fetch_and_store() => {}
                 // The last clone was dropped: a function still running is
                 // cancelled and holds nothing up.
                 _ = stop.changed() => {}
             }
-            *renewing.inner.renewal.lock() = None;
-            renewing.inner.renewed.notify_one();
         });
         let renewal = async move {
             let _ = task.await;
@@ -504,7 +533,9 @@ impl Credentials {
         one_line(&text).into_owned()
     }
 
-    /// Starts renewing in the background, once, for a source that renews.
+    /// Starts renewing in the background, for a source that renews, unless
+    /// it runs already: started again on another runtime once the one it
+    /// ran on is gone.
     /// Outside a Tokio runtime nothing starts: renewal then happens only
     /// when a call is refused.
     fn start_background(&self) {
@@ -517,10 +548,20 @@ impl Credentials {
         let Some(alive) = &self.alive else {
             return;
         };
-        self.inner.background.call_once(|| {
+        if self
+            .inner
+            .background
+            .compare_exchange(false, true, AtomicOrdering::SeqCst, AtomicOrdering::SeqCst)
+            .is_ok()
+        {
             let weak = Arc::downgrade(&self.inner);
-            runtime.spawn(renew_in_background(weak, alive.subscribe()));
-        });
+            let running = BackgroundRunning(Arc::clone(&self.inner));
+            let stop = alive.subscribe();
+            runtime.spawn(async move {
+                let _running = running;
+                renew_in_background(weak, stop).await;
+            });
+        }
     }
 
     /// How long until the next renewal in the background, from the state.
