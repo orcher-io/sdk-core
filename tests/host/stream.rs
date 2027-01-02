@@ -644,7 +644,7 @@ async fn a_token_renewed_while_the_session_is_open_is_used_when_it_reopens() {
                 let n = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                 async move {
                     Ok(orcher_sdk_core::ApiKeyToken::new(format!("token-{n}"))
-                        .expiring_at(std::time::SystemTime::now() + Duration::from_millis(1500)))
+                        .expiring_at(std::time::SystemTime::now() + Duration::from_secs(6)))
                 }
             }),
         Registrations::new([] as [&str; 0], ["charge"], [] as [&str; 0]),
@@ -653,11 +653,18 @@ async fn a_token_renewed_while_the_session_is_open_is_used_when_it_reopens() {
     .unwrap();
     eventually("the first hello", || engine.script().hellos.len() == 1).await;
 
-    // Renewed in the background after about 1.2 s; the session stays open.
-    eventually("a renewal", || {
-        issued.load(std::sync::atomic::Ordering::SeqCst) >= 2
-    })
-    .await;
+    // Renewed in the background after about 5 s (80% of its life, and
+    // never sooner than 5 s after the last); the session stays open.
+    for _ in 0..1_000 {
+        if issued.load(std::sync::atomic::Ordering::SeqCst) >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        issued.load(std::sync::atomic::Ordering::SeqCst) >= 2,
+        "no renewal"
+    );
     assert_eq!(engine.script().hellos.len(), 1, "the open session was kept");
 
     engine.script().session_credential_ends = 1;

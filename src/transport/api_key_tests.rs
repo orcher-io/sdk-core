@@ -92,7 +92,7 @@ async fn a_token_file_is_read_at_start_and_again_when_refused() {
     std::fs::rename(path.with_extension("new"), &path).unwrap();
     // Within five seconds of the last refusal, no renewal.
     assert!(!credentials.refused(generation).await);
-    credentials.inner.state.lock().refused_at = None;
+    credentials.inner.state.lock().refusal_answered_at = None;
     assert!(credentials.refused(generation).await);
     let (header, newer) = credentials.header().await.unwrap();
     assert_eq!(sent(&header), "Bearer second-token");
@@ -111,7 +111,7 @@ async fn a_file_that_goes_missing_keeps_the_old_token_and_never_an_empty_one() {
             None => std::fs::remove_file(&path).unwrap(),
             Some(contents) => std::fs::write(&path, contents).unwrap(),
         }
-        credentials.inner.state.lock().refused_at = None;
+        credentials.inner.state.lock().refusal_answered_at = None;
         assert!(!credentials.refused(generation).await);
         let (header, _) = credentials.header().await.unwrap();
         assert_eq!(sent(&header), "Bearer good-token");
@@ -366,4 +366,125 @@ fn nothing_formatted_shows_a_token() {
     }
     let header = key.current().unwrap().0;
     assert!(!format!("{header:?}").contains("tok-secret"));
+}
+
+/// A call whose deadline is shorter than the function does not cut the
+/// function short: the renewal runs on its own, and the calls after it get
+/// its token. The function is asked once.
+#[tokio::test(start_paused = true)]
+async fn a_call_that_gives_up_does_not_cancel_the_renewal() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let credentials = Credentials::provider(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        async {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            Ok(ApiKeyToken::new("slow"))
+        }
+    });
+    let mut got = 0;
+    for _ in 0..100 {
+        if tokio::time::timeout(Duration::from_secs(1), credentials.header())
+            .await
+            .is_ok()
+        {
+            got += 1;
+        }
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(got, 98, "all but the two calls before the token arrived");
+}
+
+/// Calls refused while a slow renewal is under way all take its outcome:
+/// the function is asked once, and no call waits past that one renewal.
+#[tokio::test(start_paused = true)]
+async fn calls_refused_together_share_a_slow_failed_renewal() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let credentials = Credentials::provider(move || {
+        let call = counted.fetch_add(1, Ordering::SeqCst);
+        async move {
+            if call > 0 {
+                std::future::pending::<()>().await;
+            }
+            Ok(ApiKeyToken::new("one"))
+        }
+    });
+    let (_, generation) = credentials.header().await.unwrap();
+    let started = tokio::time::Instant::now();
+    let refusals: Vec<_> = (0..20)
+        .map(|_| {
+            let credentials = credentials.clone();
+            tokio::spawn(async move { credentials.refused(generation).await })
+        })
+        .collect();
+    for refusal in refusals {
+        assert!(!refusal.await.unwrap());
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "one renewal for all 20");
+    assert!(started.elapsed() <= API_KEY_PROVIDER_TIMEOUT + Duration::from_millis(1));
+}
+
+/// A function that panics is a failed renewal: renewing goes on.
+#[tokio::test(start_paused = true)]
+async fn a_function_that_panics_is_a_failed_renewal() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let credentials = Credentials::provider(move || {
+        let call = counted.fetch_add(1, Ordering::SeqCst);
+        if call == 1 {
+            panic!("the function panics while it is called");
+        }
+        async move {
+            if call == 2 {
+                panic!("the function panics while it runs");
+            }
+            Ok(ApiKeyToken::new(format!("t{call}"))
+                .expiring_at(SystemTime::now() + Duration::from_secs(100)))
+        }
+    });
+    credentials.header().await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3600)).await;
+    let asked = calls.load(Ordering::SeqCst);
+    // About one renewal every 80 s after the two failures.
+    assert!(asked > 30, "renewing stopped after {asked} calls");
+    let (header, _) = credentials.header().await.unwrap();
+    assert_ne!(sent(&header), "Bearer t0");
+}
+
+/// An expiry too far ahead to hold in a duration is unknown, not a panic.
+#[test]
+fn an_expiry_out_of_range_is_unknown() {
+    for exp in ["1e30", "1e19", "-1", "1.8e308", "18446744073709551616"] {
+        use base64::Engine;
+        let claims =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(format!("{{\"exp\":{exp}}}"));
+        let token = format!("e30.{claims}.sig");
+        let taken = take(ApiKeyToken::new(token), "file").unwrap();
+        assert!(taken.life.is_none(), "{exp}");
+        let key = Credentials::key(format!("e30.{claims}.sig"));
+        key.prepare().unwrap();
+    }
+}
+
+/// Tokens that look nearly expired, as with a fast local clock, are
+/// renewed no more than once every five seconds.
+#[tokio::test(start_paused = true)]
+async fn renewals_in_the_background_are_at_least_five_seconds_apart() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let credentials = Credentials::provider(move || {
+        let call = counted.fetch_add(1, Ordering::SeqCst);
+        async move {
+            Ok(ApiKeyToken::new(format!("t{call}"))
+                .expiring_at(SystemTime::now() + Duration::from_millis(50)))
+        }
+    });
+    credentials.header().await.unwrap();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let asked = calls.load(Ordering::SeqCst);
+    assert!(
+        (12..=14).contains(&asked),
+        "asked {asked} times in a minute"
+    );
 }

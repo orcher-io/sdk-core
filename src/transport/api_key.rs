@@ -41,9 +41,13 @@ pub(crate) const REFUSED_RENEWAL_GAP: Duration = Duration::from_secs(5);
 /// How often a token file is checked for a new token, at the least.
 pub(crate) const FILE_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 
-/// The least wait before asking again after a renewal handed back the same
-/// token.
-const SAME_TOKEN_WAIT: Duration = Duration::from_secs(5);
+/// The least wait between two renewals in the background, whatever the
+/// token says: one that looks nearly expired (a fast local clock, a short
+/// life) must not make core ask without pause.
+const LEAST_SCHEDULED_WAIT: Duration = Duration::from_secs(5);
+
+/// How a function's panic is reported.
+const PANICKED: &str = "the API key provider panicked";
 
 /// A failed renewal is tried again after this, doubling up to
 /// [`LAST_RETRY`].
@@ -123,11 +127,23 @@ enum Source {
     Provider(Arc<Provider>),
 }
 
+/// A renewal under way, which every caller that needs its outcome waits on.
+/// It runs in a task of its own, so a caller that gives up (a call's
+/// deadline) does not cut it short: a function that rotates a one-time
+/// refresh token always finishes its turn.
+type Renewal = futures::future::Shared<futures::future::BoxFuture<'static, ()>>;
+
 struct Inner {
     source: Source,
     state: parking_lot::Mutex<State>,
-    /// One renewal at a time: callers that find one under way wait for it.
-    renewing: tokio::sync::Mutex<()>,
+    /// The renewal under way, if one is.
+    renewal: parking_lot::Mutex<Option<Renewal>>,
+    /// Wakes the background when a renewal ended, so it times the next one
+    /// from what that renewal brought.
+    renewed: tokio::sync::Notify,
+    /// Ends with the last clone a caller holds: stops the background and
+    /// any renewal under way. A receiver keeps no sender alive.
+    stop: tokio::sync::watch::Receiver<()>,
     background: std::sync::Once,
 }
 
@@ -142,10 +158,8 @@ struct State {
     generation: u64,
     /// When the last renewal ended, successful or not.
     renewed_at: Option<Instant>,
-    /// When the last renewal asked for by a refused call started.
-    refused_at: Option<Instant>,
-    /// The last renewal handed back the token already held.
-    same_again: bool,
+    /// When the last renewal a refused call waited for ended.
+    refusal_answered_at: Option<Instant>,
     /// Renewals failed in a row.
     failures: u32,
     /// Why the last renewal failed, while it keeps failing.
@@ -200,14 +214,17 @@ impl Credentials {
     }
 
     fn from_source(source: Source) -> Self {
+        let (alive, stop) = tokio::sync::watch::channel(());
         Self {
             inner: Arc::new(Inner {
                 source,
                 state: parking_lot::Mutex::new(State::default()),
-                renewing: tokio::sync::Mutex::new(()),
+                renewal: parking_lot::Mutex::new(None),
+                renewed: tokio::sync::Notify::new(),
+                stop,
                 background: std::sync::Once::new(),
             }),
-            alive: Some(Arc::new(tokio::sync::watch::channel(()).0)),
+            alive: Some(Arc::new(alive)),
         }
     }
 
@@ -266,7 +283,18 @@ impl Credentials {
         if let Some(found) = self.current() {
             return Ok(found);
         }
-        self.renew(0, false).await;
+        // No token yet. While renewals fail, a call does not ask more often
+        // than the background would.
+        let throttled = {
+            let state = self.inner.state.lock();
+            state.failing.is_some()
+                && state
+                    .renewed_at
+                    .is_some_and(|at| at.elapsed() < retry_wait(state.failures))
+        };
+        if !throttled {
+            self.renewal().await;
+        }
         self.current().ok_or_else(|| {
             let why = self
                 .inner
@@ -296,8 +324,10 @@ impl Credentials {
 
     /// A call sent with the token of `generation` was refused as
     /// unauthenticated: renew, unless a renewal since has already replaced
-    /// that token or one asked for by a refusal started less than
-    /// [`REFUSED_RENEWAL_GAP`] ago. Calls refused at once share one renewal.
+    /// that token, or one a refused call waited for ended less than
+    /// [`REFUSED_RENEWAL_GAP`] ago. Every
+    /// call refused while a renewal is under way takes its outcome, so calls
+    /// refused at once share one renewal.
     ///
     /// Returns whether there is now a different token, so the call may be
     /// sent again with it.
@@ -305,54 +335,57 @@ impl Credentials {
         if !self.renews() {
             return false;
         }
-        if self.inner.state.lock().generation != generation {
-            return true;
+        let under_way = self.inner.renewal.lock().clone();
+        if let Some(renewal) = under_way {
+            renewal.await;
+        } else {
+            let recent = {
+                let state = self.inner.state.lock();
+                if state.generation != generation {
+                    return true;
+                }
+                state
+                    .refusal_answered_at
+                    .is_some_and(|at| at.elapsed() < REFUSED_RENEWAL_GAP)
+            };
+            if !recent {
+                self.renewal().await;
+            }
         }
-        self.renew_after_refusal(generation).await;
-        self.inner.state.lock().generation != generation
+        let mut state = self.inner.state.lock();
+        state.refusal_answered_at = Some(Instant::now());
+        state.generation != generation
     }
 
-    async fn renew_after_refusal(&self, generation: u64) {
-        let _turn = self.inner.renewing.lock().await;
-        {
-            let mut state = self.inner.state.lock();
-            if state.generation != generation {
-                return;
-            }
-            if state
-                .refused_at
-                .is_some_and(|at| at.elapsed() < REFUSED_RENEWAL_GAP)
-            {
-                return;
-            }
-            state.refused_at = Some(Instant::now());
+    /// The renewal under way, or a new one started now.
+    fn renewal(&self) -> Renewal {
+        use futures::FutureExt;
+        let mut slot = self.inner.renewal.lock();
+        if let Some(renewal) = slot.as_ref() {
+            return renewal.clone();
         }
-        self.fetch_and_store().await;
-    }
-
-    /// Renew now, unless another renewal replaced the token of `generation`
-    /// while this one waited for its turn. A call waiting for a first token
-    /// (`scheduled` false) does not ask more often than the background does
-    /// while renewals fail.
-    async fn renew(&self, generation: u64, scheduled: bool) {
-        let _turn = self.inner.renewing.lock().await;
-        {
-            let state = self.inner.state.lock();
-            if state.generation != generation {
-                return;
+        let renewing = Credentials {
+            inner: Arc::clone(&self.inner),
+            alive: None,
+        };
+        let mut stop = self.inner.stop.clone();
+        let task = tokio::spawn(async move {
+            tokio::select! {
+                _ = renewing.fetch_and_store() => {}
+                // The last clone was dropped: a function still running is
+                // cancelled and holds nothing up.
+                _ = stop.changed() => {}
             }
-            // While renewals fail, callers waiting for a first token do not
-            // ask more often than the background would.
-            if !scheduled
-                && state.failing.is_some()
-                && state
-                    .renewed_at
-                    .is_some_and(|at| at.elapsed() < retry_wait(state.failures))
-            {
-                return;
-            }
+            *renewing.inner.renewal.lock() = None;
+            renewing.inner.renewed.notify_one();
+        });
+        let renewal = async move {
+            let _ = task.await;
         }
-        self.fetch_and_store().await;
+        .boxed()
+        .shared();
+        *slot = Some(renewal.clone());
+        renewal
     }
 
     async fn fetch_and_store(&self) {
@@ -365,7 +398,27 @@ impl Credentials {
                     .unwrap_or_else(|e| Err(format!("the file could not be read: {e}")))
             }
             Source::Provider(provider) => {
-                match tokio::time::timeout(API_KEY_PROVIDER_TIMEOUT, provider()).await {
+                use futures::FutureExt;
+                use std::panic::AssertUnwindSafe;
+                // A function that panics is a failed renewal, not the end of
+                // renewing: the next is tried as after any failure.
+                let call = std::panic::catch_unwind(AssertUnwindSafe(|| provider()));
+                let answered = match call {
+                    Ok(future) => {
+                        tokio::time::timeout(
+                            API_KEY_PROVIDER_TIMEOUT,
+                            AssertUnwindSafe(future).catch_unwind(),
+                        )
+                        .await
+                    }
+                    Err(_) => Ok(Err(Box::new(()) as Box<dyn std::any::Any + Send>)),
+                };
+                let answered = match answered {
+                    Ok(Ok(answer)) => Ok(answer),
+                    Ok(Err(_)) => Ok(Err(PANICKED.to_string())),
+                    Err(elapsed) => Err(elapsed),
+                };
+                match answered {
                     Ok(Ok(token)) => Ok(token),
                     Ok(Err(why)) => Err(format!(
                         "the API key provider failed: {}",
@@ -403,7 +456,6 @@ impl Credentials {
             .current
             .as_ref()
             .is_some_and(|held| held.secret == token.secret);
-        state.same_again = same;
         if same {
             // Keep the generation, so no refused call is sent again with the
             // token it was refused with; take the new expiry.
@@ -484,15 +536,15 @@ impl Credentials {
             let at = spread(life.mul_f64(0.8));
             Some(at.saturating_sub(token.received.elapsed()))
         });
-        let mut wait = match (by_expiry, file) {
+        let wait = match (by_expiry, file) {
             (Some(wait), true) => Some(wait.min(FILE_CHECK_INTERVAL)),
             (None, true) => Some(FILE_CHECK_INTERVAL),
             (wait, false) => wait,
         };
-        if state.same_again && !file {
-            wait = wait.map(|wait| wait.max(SAME_TOKEN_WAIT));
-        }
-        wait
+        let since = state
+            .renewed_at
+            .map_or(LEAST_SCHEDULED_WAIT, |at| at.elapsed());
+        wait.map(|wait| wait.max(LEAST_SCHEDULED_WAIT.saturating_sub(since)))
     }
 }
 
@@ -504,9 +556,10 @@ async fn renew_in_background(inner: Weak<Inner>, mut stop: tokio::sync::watch::R
         else {
             return;
         };
+        // Held while waiting: the background ends when the last caller's
+        // clone is dropped (`stop`), whoever holds the state.
         let wait = credentials.next_wait();
-        let generation = credentials.inner.state.lock().generation;
-        drop(credentials);
+        let renewed = credentials.inner.renewed.notified();
         let sleep = async {
             match wait {
                 Some(wait) => tokio::time::sleep(wait).await,
@@ -516,17 +569,19 @@ async fn renew_in_background(inner: Weak<Inner>, mut stop: tokio::sync::watch::R
         };
         tokio::select! {
             _ = sleep => {}
+            // A renewal a call asked for ended: time the next from it.
+            _ = renewed => continue,
             // The last clone was dropped.
             _ = stop.changed() => return,
         }
-        let Some(credentials) = inner
+        let Some(renewal) = inner
             .upgrade()
-            .map(|inner| Credentials { inner, alive: None })
+            .map(|inner| Credentials { inner, alive: None }.renewal())
         else {
             return;
         };
         tokio::select! {
-            _ = credentials.renew(generation, true) => {}
+            _ = renewal => {}
             _ = stop.changed() => return,
         }
     }
@@ -631,8 +686,9 @@ fn jwt_expiry(token: &str) -> Option<SystemTime> {
     let claims: serde_json::Value = serde_json::from_slice(&claims).ok()?;
     let exp = claims.get("exp")?.as_f64()?;
     (exp.is_finite() && exp > 0.0)
-        .then(|| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs_f64(exp)))
+        .then(|| Duration::try_from_secs_f64(exp).ok())
         .flatten()
+        .and_then(|after| SystemTime::UNIX_EPOCH.checked_add(after))
 }
 
 impl fmt::Debug for Credentials {
