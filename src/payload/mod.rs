@@ -42,6 +42,7 @@ pub mod codec;
 pub mod converter;
 pub mod seal;
 
+use crate::log_text::LogText;
 pub use seal::PayloadSeal;
 
 /// Why JSON could not be read as `T`, by the kind of error, the type and the
@@ -59,7 +60,7 @@ pub(crate) fn read_failure_of(type_name: Option<&str>, error: &serde_json::Error
     use serde_json::error::Category;
     tracing::debug!(
         type_name = type_name.unwrap_or("a value"),
-        %error,
+        error = %LogText(&error),
         "JSON could not be read"
     );
     let mut text = match error.classify() {

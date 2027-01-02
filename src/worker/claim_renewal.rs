@@ -57,6 +57,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tonic::Code;
 
+use crate::log_text::LogText;
 use crate::protocol::Command as StepCommand;
 use crate::transport::channel::ChannelManager;
 use crate::worker::governor::Credits;
@@ -418,8 +419,8 @@ async fn renew(inner: Arc<Inner>, batch: Vec<(Vec<u8>, Checkpoint, Duration)>, s
                     continue;
                 }
                 tracing::warn!(
-                    workflow_id = %checkpoint.workflow_id,
-                    run_id = %checkpoint.run_id,
+                    workflow_id = %LogText(&checkpoint.workflow_id),
+                    run_id = %LogText(&checkpoint.run_id),
                     code = ?code,
                     "The engine no longer holds this activation's claim for this worker: it was \
                      handed out again, and its answer will be dropped when the workflow code \
@@ -431,8 +432,8 @@ async fn renew(inner: Arc<Inner>, batch: Vec<(Vec<u8>, Checkpoint, Duration)>, s
             }
             Code::DeadlineExceeded => {
                 tracing::warn!(
-                    workflow_id = %checkpoint.workflow_id,
-                    run_id = %checkpoint.run_id,
+                    workflow_id = %LogText(&checkpoint.workflow_id),
+                    run_id = %LogText(&checkpoint.run_id),
                     "The activation has run longer than the engine lets one run; its claim is \
                      no longer renewed and runs out with its term"
                 );
@@ -441,8 +442,8 @@ async fn renew(inner: Arc<Inner>, batch: Vec<(Vec<u8>, Checkpoint, Duration)>, s
             }
             Code::Unimplemented => {
                 tracing::info!(
-                    workflow_id = %checkpoint.workflow_id,
-                    run_id = %checkpoint.run_id,
+                    workflow_id = %LogText(&checkpoint.workflow_id),
+                    run_id = %LogText(&checkpoint.run_id),
                     "The engine does not renew activation claims; this activation's claim runs \
                      out with its term"
                 );
@@ -451,8 +452,8 @@ async fn renew(inner: Arc<Inner>, batch: Vec<(Vec<u8>, Checkpoint, Duration)>, s
             }
             Code::InvalidArgument | Code::PermissionDenied | Code::Unauthenticated => {
                 tracing::warn!(
-                    workflow_id = %checkpoint.workflow_id,
-                    run_id = %checkpoint.run_id,
+                    workflow_id = %LogText(&checkpoint.workflow_id),
+                    run_id = %LogText(&checkpoint.run_id),
                     code = ?code,
                     "The engine refused this activation's checkpoint; its claim is no longer \
                      renewed"

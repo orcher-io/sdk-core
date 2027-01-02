@@ -19,6 +19,7 @@ use crate::worker::poll::polling::{PollerConfig, TaskExecutionPoller, TaskExecut
 use orcher_proto::orcher::v1::PollTaskExecutionResponse;
 
 use super::{announce_shutdown, ShutdownHandle};
+use crate::log_text::LogText;
 
 /// Convert an eagerly returned `PollTaskExecutionResponse` into a `TaskWork`.
 ///
@@ -588,8 +589,8 @@ impl TaskDriver {
         );
         tracing::debug!(
             poller_count = poller_count,
-            namespace = %config.namespace,
-            task_queue = %config.task_queue,
+            namespace = %LogText(&config.namespace),
+            task_queue = %LogText(&config.task_queue),
             "Starting task driver pollers"
         );
 
@@ -634,7 +635,7 @@ impl TaskDriver {
             tokio::spawn(async move {
                 let mut poller_mut = poller;
                 if let Err(e) = poller_mut.poll_loop().await {
-                    tracing::error!(poller_id = poller_id, error = %e, "Task driver poller error");
+                    tracing::error!(poller_id = poller_id, error = %LogText(&e), "Task driver poller error");
                 }
             });
         }
@@ -762,7 +763,7 @@ impl TaskDriver {
     fn start_session_poller(&self, session_queue: String) {
         let Some(task_sender) = self.task_sender.clone() else {
             tracing::info!(
-                session_queue = %session_queue,
+                session_queue = %LogText(&session_queue),
                 "Task driver shutting down; not polling the new session queue"
             );
             return;
@@ -782,8 +783,8 @@ impl TaskDriver {
                 }
                 Err(e) => {
                     tracing::error!(
-                        session_queue = %session_queue,
-                        error = %e,
+                        session_queue = %LogText(&session_queue),
+                        error = %LogText(&e),
                         "Failed to add session queue poller"
                     );
                     queues.remove(&session_queue);
@@ -818,9 +819,9 @@ impl TaskDriver {
     /// both its result sender and its work receiver.
     pub async fn run(&mut self) -> Result<()> {
         tracing::debug!(
-            namespace = %self.config.namespace,
-            task_queue = %self.config.task_queue,
-            identity = %self.config.identity,
+            namespace = %LogText(&self.config.namespace),
+            task_queue = %LogText(&self.config.task_queue),
+            identity = %LogText(&self.config.identity),
             "Starting task driver"
         );
 
@@ -982,7 +983,7 @@ impl TaskDriver {
                             // it carries, which is still handed over.
                             if self.session_queues.remove(&queue) {
                                 tracing::info!(
-                                    session_queue = %queue,
+                                    session_queue = %LogText(&queue),
                                     "Last session on the queue ended; its poller stops"
                                 );
                             }
@@ -1065,8 +1066,8 @@ impl TaskDriver {
             workflow_id: task.client_workflow_id.clone(),
         };
         tracing::debug!(
-            task_id = %ids.task_id,
-            workflow_id = %ids.workflow_id,
+            task_id = %LogText(&ids.task_id),
+            workflow_id = %LogText(&ids.workflow_id),
             "Handing task to language SDK"
         );
         // The task is heartbeated from here until its result is sent. If the
@@ -1084,8 +1085,8 @@ impl TaskDriver {
             // The language SDK dropped its work receiver after the room was
             // reserved.
             tracing::error!(
-                task_id = %ids.task_id,
-                workflow_id = %ids.workflow_id,
+                task_id = %LogText(&ids.task_id),
+                workflow_id = %LogText(&ids.workflow_id),
                 "Language SDK stopped taking work; task not handed over, it waits out its \
                  timeouts"
             );
@@ -1103,8 +1104,8 @@ impl TaskDriver {
         self.task_receiver.close();
         while let Ok(task) = self.task_receiver.try_recv() {
             tracing::error!(
-                task_id = %task.task_id,
-                workflow_id = %task.client_workflow_id,
+                task_id = %LogText(&task.task_id),
+                workflow_id = %LogText(&task.client_workflow_id),
                 "Task received but never handed over; it waits out its start-to-close timeout"
             );
             drop(self.credits.give_back(&task.task_token));
@@ -1249,20 +1250,20 @@ async fn run_session_poller(
     running: tokio::sync::watch::Receiver<bool>,
 ) {
     tracing::debug!(
-        session_queue = %session_queue,
+        session_queue = %LogText(&session_queue),
         "Started session queue poller"
     );
     if let Err(e) = poller.poll_loop().await {
         tracing::error!(
-            session_queue = %session_queue,
-            error = %e,
+            session_queue = %LogText(&session_queue),
+            error = %LogText(&e),
             "Session queue poller error"
         );
     }
     queues.poller_ended(&session_queue);
     drop(poller);
     drop(running);
-    tracing::debug!(session_queue = %session_queue, "Session queue poller stopped");
+    tracing::debug!(session_queue = %LogText(&session_queue), "Session queue poller stopped");
 }
 
 #[cfg(test)]

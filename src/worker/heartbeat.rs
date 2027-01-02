@@ -44,6 +44,7 @@ use tonic::Code;
 
 pub use tokio_util::sync::CancellationToken;
 
+use crate::log_text::LogText;
 use crate::transport::channel::{Breaker, ChannelManager};
 use crate::worker::poll::completion::{note_connection_failure, Caller};
 use crate::worker::poll::polling::TaskExecutionTask;
@@ -345,8 +346,8 @@ impl TaskHeartbeats {
         };
         if !beat.cancel.is_cancelled() {
             tracing::info!(
-                task_id = %beat.task_id,
-                workflow_id = %beat.workflow_id,
+                task_id = %LogText(&beat.task_id),
+                workflow_id = %LogText(&beat.workflow_id),
                 "The engine asked the task to stop; cancelling it"
             );
             beat.cancel.cancel();
@@ -430,8 +431,8 @@ impl TaskHeartbeats {
                     // recorded meanwhile.
                     beat.pending.lock().get_or_insert(details);
                     tracing::debug!(
-                    task_id = %beat.task_id,
-                    workflow_id = %beat.workflow_id,
+                    task_id = %LogText(&beat.task_id),
+                    workflow_id = %LogText(&beat.workflow_id),
                     code = ?code,
                         "The task's last heartbeat details were not recorded"
                     );
@@ -508,8 +509,8 @@ async fn beat_until_finished(registry: Arc<Registry>, beat: Arc<Beat>) {
                     continue;
                 }
                 tracing::debug!(
-                    task_id = %beat.task_id,
-                    workflow_id = %beat.workflow_id,
+                    task_id = %LogText(&beat.task_id),
+                    workflow_id = %LogText(&beat.workflow_id),
                     "Task let go of with no result; no longer heartbeating it"
                 );
                 break;
@@ -550,8 +551,8 @@ async fn beat_until_finished(registry: Arc<Registry>, beat: Arc<Beat>) {
                 *beat.sent.lock() = details;
                 if cancel_requested && !beat.cancel.is_cancelled() {
                     tracing::info!(
-                        task_id = %beat.task_id,
-                        workflow_id = %beat.workflow_id,
+                        task_id = %LogText(&beat.task_id),
+                        workflow_id = %LogText(&beat.workflow_id),
                         "The engine asked the task to stop; cancelling it"
                     );
                     beat.cancel.cancel();
@@ -562,8 +563,8 @@ async fn beat_until_finished(registry: Arc<Registry>, beat: Arc<Beat>) {
             // alive, and the task should stop.
             Err(code) if matches!(code, Code::FailedPrecondition | Code::NotFound) => {
                 tracing::info!(
-                    task_id = %beat.task_id,
-                    workflow_id = %beat.workflow_id,
+                    task_id = %LogText(&beat.task_id),
+                    workflow_id = %LogText(&beat.workflow_id),
                     code = ?code,
                     "The engine no longer runs this task attempt; cancelling it"
                 );
@@ -801,7 +802,7 @@ async fn send_together(
     {
         tracing::error!(
             heartbeats = batch.len(),
-            error = %e,
+            error = %LogText(&e),
             "Task heartbeats not sent: their details could not be sealed"
         );
         return Err(Code::Internal);
@@ -860,7 +861,7 @@ async fn send_together(
                 tracing::debug!(
                     heartbeats = batch.len(),
                     code = ?status.code(),
-                    error = %status.message(),
+                    error = %LogText(&status.message()),
                     "Task heartbeats failed"
                 );
             }
@@ -883,10 +884,10 @@ async fn send_together(
                 Code::Ok => Ok(answer.cancel_requested),
                 code => {
                     tracing::debug!(
-                        task_id = %submission.task_id,
-                        workflow_id = %submission.workflow_id,
+                        task_id = %LogText(&submission.task_id),
+                        workflow_id = %LogText(&submission.workflow_id),
                         code = ?code,
-                        error = %answer.refused_message,
+                        error = %LogText(&answer.refused_message),
                         "Task heartbeat refused"
                     );
                     Err(code)
@@ -905,8 +906,8 @@ async fn send_one(
         Ok(connected) => connected,
         Err(_) => {
             tracing::debug!(
-                task_id = %submission.task_id,
-                workflow_id = %submission.workflow_id,
+                task_id = %LogText(&submission.task_id),
+                workflow_id = %LogText(&submission.workflow_id),
                 "No connection for a task heartbeat; trying again with the next"
             );
             return Err(Code::Unavailable);
@@ -925,9 +926,9 @@ async fn send_one(
         crate::wire::seal::seal_heartbeat(context.caller.payload_seal.as_ref(), &mut body)
     {
         tracing::error!(
-            task_id = %submission.task_id,
-            workflow_id = %submission.workflow_id,
-            error = %e,
+            task_id = %LogText(&submission.task_id),
+            workflow_id = %LogText(&submission.workflow_id),
+            error = %LogText(&e),
             "Task heartbeat not sent: its details could not be sealed"
         );
         return Err(Code::Internal);
@@ -949,10 +950,10 @@ async fn send_one(
             let status = crate::transport::clarify(status);
             note_connection_failure(&context.channel_manager, &status, generation);
             tracing::debug!(
-                task_id = %submission.task_id,
-                workflow_id = %submission.workflow_id,
+                task_id = %LogText(&submission.task_id),
+                workflow_id = %LogText(&submission.workflow_id),
                 code = ?status.code(),
-                error = %status.message(),
+                error = %LogText(&status.message()),
                 "Task heartbeat failed"
             );
             Err(status.code())

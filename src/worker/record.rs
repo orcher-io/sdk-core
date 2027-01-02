@@ -26,6 +26,7 @@ use std::sync::OnceLock;
 
 use prost::Message;
 
+use crate::log_text::LogText;
 use orcher_proto::orcher::v1::{
     CompleteWorkflowExecutionRequest, FailWorkflowExecutionRequest, PollWorkflowExecutionResponse,
 };
@@ -145,7 +146,7 @@ fn recording_dir() -> Option<&'static Path> {
         }
         let dir = PathBuf::from(dir);
         tracing::warn!(
-            dir = %dir.display(),
+            dir = %LogText(&dir.display()),
             "Recording every workflow activation and answer, with their payloads ({RECORD_ACTIVATIONS_ENV})"
         );
         Some(dir)
@@ -220,7 +221,7 @@ fn write(workflow_id: &str, run_id: &str, kind: &str, message: &impl Message) {
     let written = std::fs::create_dir_all(&run_dir)
         .and_then(|()| std::fs::write(&file, message.encode_to_vec()));
     if let Err(error) = written {
-        tracing::warn!(file = %file.display(), %error, "Could not record a workflow activation message");
+        tracing::warn!(file = %LogText(&file.display()), error = %LogText(&error), "Could not record a workflow activation message");
     }
 }
 
