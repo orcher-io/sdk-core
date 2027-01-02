@@ -2093,7 +2093,6 @@ async fn a_pollers_hand_back_is_retried_while_it_runs() {
         "default",
         "w",
         None,
-        None,
         leftover("wf-poller", "act1.po"),
         Persist::Retried {
             retry: &retry,
@@ -2113,7 +2112,6 @@ async fn a_pollers_hand_back_is_retried_while_it_runs() {
         client,
         "default",
         "w",
-        None,
         None,
         leftover("wf-poller", "act1.po"),
         Persist::Once(Duration::from_secs(2)),
@@ -3752,19 +3750,4 @@ async fn an_activation_without_a_claim_term_is_not_renewed() {
         .expect("the driver stops")
         .unwrap()
         .unwrap();
-}
-
-#[test]
-fn a_callers_debug_output_hides_its_api_key() {
-    let caller = Caller {
-        namespace: "payments".to_string(),
-        identity: "worker-1".to_string(),
-        api_key: Some("secret-key".to_string()),
-        organization_id: None,
-        protocol_version: 1,
-        payload_seal: None,
-    };
-    let shown = format!("{caller:?}");
-    assert!(!shown.contains("secret-key"), "{shown}");
-    assert!(shown.contains("payments"));
 }

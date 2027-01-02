@@ -836,7 +836,6 @@ async fn send_together(
                 .map_err(|_| Code::Unavailable)?;
             let mut request = crate::transport::credentials::credentialed_request(
                 body,
-                context.caller.api_key.as_deref(),
                 context.caller.organization_id.as_deref(),
             );
             request.set_timeout(shortest);
@@ -935,7 +934,6 @@ async fn send_one(
     }
     let mut request = crate::transport::credentials::credentialed_request(
         body,
-        context.caller.api_key.as_deref(),
         context.caller.organization_id.as_deref(),
     );
     request.set_timeout(submission.period.min(MAX_CALL_TIMEOUT));

@@ -115,7 +115,7 @@ pub struct TaskDriverConfig {
     /// API key for server authentication (optional).
     ///
     /// When set, all gRPC requests include an `authorization: Bearer <key>` header.
-    pub api_key: Option<String>,
+    pub api_key: Option<crate::Credentials>,
 
     /// TLS configuration for secure connections (optional).
     pub tls_config: Option<crate::transport::TlsConfig>,
@@ -552,6 +552,7 @@ impl TaskDriver {
         }
         .with_connect_timeout(config.connect_timeout)
         .with_wire_metrics(std::sync::Arc::clone(&config.wire))
+        .with_credentials(config.api_key.clone())
         .with_max_message_bytes(config.max_message_bytes);
 
         // Channels to and from the language SDK.

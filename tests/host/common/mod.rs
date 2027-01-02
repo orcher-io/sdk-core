@@ -132,6 +132,11 @@ pub struct Script {
     pub session_evictions: Vec<String>,
     /// Ask the open session to move this many times, one after the other.
     pub session_moves: u32,
+    /// End the open session this many times as UNAUTHENTICATED, as the
+    /// engine does when the credential it opened with is no longer good.
+    pub session_credential_ends: u32,
+    /// The authorization header each session opened with.
+    pub session_authorizations: Vec<String>,
     /// Resume a session a hello names; otherwise every one is new.
     pub resumes_sessions: bool,
     /// The tasks handed back on sessions, by token.
@@ -966,6 +971,13 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
         if !self.script().serves_sessions {
             return Err(Status::unimplemented("sessions are not served"));
         }
+        let authorization = request
+            .metadata()
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        self.script().session_authorizations.push(authorization);
         let mut inbound = request.into_inner();
         let (out, outbound) = tokio::sync::mpsc::unbounded_channel();
         let engine = self.clone();
@@ -1066,6 +1078,11 @@ impl orcher_proto::orcher::v1::worker_session_server::WorkerSession for Engine {
                     _ = tick.tick() => {}
                 }
                 let mut script = engine.script();
+                if script.session_credential_ends > 0 && !script.hellos.is_empty() {
+                    script.session_credential_ends -= 1;
+                    let _ = out.send(Err(Status::unauthenticated("ExpiredSignature")));
+                    return;
+                }
                 if script.session_moves > 0 && !script.hellos.is_empty() {
                     script.session_moves -= 1;
                     let _ = out.send(Ok(EngineMessage {

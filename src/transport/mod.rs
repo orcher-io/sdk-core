@@ -2,6 +2,8 @@
 //! worker call carries, and the message size limits every client and worker
 //! applies.
 
+pub mod api_key;
+pub mod authorized;
 pub mod channel;
 pub mod credentials;
 pub(crate) mod cut;

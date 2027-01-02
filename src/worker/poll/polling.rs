@@ -137,6 +137,96 @@ pub(crate) fn unexpected_poll_error_backoff(consecutive_errors: u32) -> Duration
 }
 use tokio::sync::mpsc;
 
+/// Logs a failed poll, unless it is a refused credential, which the poll
+/// loop reports once ([`CredentialRefusals`]).
+fn log_poll_error(e: &tonic::Status, poller: &str) {
+    if matches!(
+        e.code(),
+        tonic::Code::Unauthenticated | tonic::Code::PermissionDenied
+    ) {
+        tracing::debug!(
+            error = %crate::log_text::LogText(e),
+            code = ?e.code(),
+            "{poller} poll refused the credential"
+        );
+    } else {
+        tracing::warn!(
+            error = %crate::log_text::LogText(e),
+            code = ?e.code(),
+            "{poller} poll gRPC error"
+        );
+    }
+}
+
+/// Up to a second at random, so pollers refused at once do not retry in
+/// step.
+fn poll_jitter() -> Duration {
+    use rand::Rng;
+    Duration::from_millis(rand::thread_rng().gen_range(0..1_000))
+}
+
+/// How a poller answers the engine refusing the worker's credential
+/// (UNAUTHENTICATED or PERMISSION_DENIED): one warning naming the engine's
+/// reason, then polls that wait from two seconds, doubling to a minute, with
+/// only debug lines while refused, and one info line once a poll is
+/// answered again. A renewed token is on the next poll: the channel puts the
+/// current one on each call, and renews it when a call is refused.
+#[derive(Debug, Default)]
+pub(crate) struct CredentialRefusals {
+    in_a_row: u32,
+}
+
+impl CredentialRefusals {
+    const FIRST_WAIT: Duration = Duration::from_secs(2);
+    const LAST_WAIT: Duration = Duration::from_secs(60);
+
+    /// The wait before the next poll, if `error` is a refused credential.
+    pub(crate) fn refused(&mut self, error: &Error, poller: &str) -> Option<Duration> {
+        let Error::Status(status) = error else {
+            return None;
+        };
+        let code = status.code();
+        if !matches!(
+            code,
+            crate::error::Code::Unauthenticated | crate::error::Code::PermissionDenied
+        ) {
+            return None;
+        }
+        self.in_a_row = self.in_a_row.saturating_add(1);
+        let doublings = self.in_a_row.saturating_sub(1).min(5);
+        let wait = Self::FIRST_WAIT
+            .saturating_mul(1 << doublings)
+            .min(Self::LAST_WAIT);
+        let reason = crate::log_text::one_line(status.message()).into_owned();
+        if self.in_a_row == 1 {
+            tracing::warn!(
+                code = ?code,
+                "The engine refused the worker's credential: {reason}. {poller} polls wait \
+                 and retry with a growing interval"
+            );
+        } else {
+            tracing::debug!(
+                code = ?code,
+                refusals = self.in_a_row,
+                retry_in_ms = wait.as_millis(),
+                "{poller} poll refused the credential again: {reason}"
+            );
+        }
+        Some(wait)
+    }
+
+    /// A poll was answered: the credential is good again, if it was not.
+    pub(crate) fn accepted(&mut self, poller: &str) {
+        if self.in_a_row > 0 {
+            tracing::info!(
+                refusals = self.in_a_row,
+                "The engine accepts the worker's credential again; {poller} polls go on"
+            );
+            self.in_a_row = 0;
+        }
+    }
+}
+
 use crate::error::{Error, Result};
 use crate::types::WorkflowExecution;
 use orcher_proto::orcher::v1::{
@@ -195,7 +285,7 @@ pub struct PollerConfig {
     ///
     /// When set, the poller sends an `authorization: Bearer <key>` header in
     /// every gRPC request.
-    pub api_key: Option<String>,
+    pub api_key: Option<crate::Credentials>,
 
     /// TLS for the poller's own connection.
     ///
@@ -608,6 +698,7 @@ impl WorkflowExecutionPoller {
             config.tls_config.as_ref(),
             config.connect_timeout,
             &config.wire,
+            config.api_key.as_ref(),
         )
         .await?;
 
@@ -753,7 +844,6 @@ impl WorkflowExecutionPoller {
                 client,
                 &config.namespace,
                 &config.identity,
-                config.api_key.as_deref(),
                 config.organization_id.as_deref(),
                 leftover,
                 crate::worker::lifecycle::Persist::Retried {
@@ -838,6 +928,7 @@ impl WorkflowExecutionPoller {
         // Errors the status table does not know: counted so the retry backs
         // off, reset by the next successful poll.
         let mut consecutive_errors: u32 = 0;
+        let mut refusals = CredentialRefusals::default();
 
         // Resolves once the driver has stopped taking activations.
         let driver_gone = self.task_sender.clone();
@@ -875,6 +966,7 @@ impl WorkflowExecutionPoller {
                     self.config.tls_config.as_ref(),
                     self.config.connect_timeout,
                     &self.config.wire,
+                    self.config.api_key.as_ref(),
                 )
                 .await
                 .map_err(|e| {
@@ -992,6 +1084,7 @@ impl WorkflowExecutionPoller {
                     self.consecutive_idle_polls = 0;
                     self.consecutive_timeouts = 0;
                     consecutive_errors = 0;
+                    refusals.accepted("Workflow");
                     self.last_poll_worked = true;
 
                     // Each activation spends one of the credits the poll was
@@ -1074,6 +1167,7 @@ impl WorkflowExecutionPoller {
                     tracing::trace!("No workflow execution work available (timeout)");
                     // An empty answer is still an answer: the path works again.
                     consecutive_errors = 0;
+                    refusals.accepted("Workflow");
                     self.consecutive_idle_polls = self.consecutive_idle_polls.saturating_add(1);
                     self.last_poll_worked = false;
                     if let Some(scaler) = &self.scaler {
@@ -1136,6 +1230,8 @@ impl WorkflowExecutionPoller {
 
                         // Sleep briefly so the loop does not spin the CPU.
                         self.pause(Duration::from_millis(500)).await;
+                    } else if let Some(wait) = refusals.refused(&e, "Workflow") {
+                        self.pause(wait + poll_jitter()).await;
                     } else if e.is_retryable() {
                         tracing::warn!(
                             error = %e,
@@ -1243,7 +1339,6 @@ impl WorkflowExecutionPoller {
             self.client.clone(),
             &self.config.namespace,
             &self.config.identity,
-            self.config.api_key.as_deref(),
             self.config.organization_id.as_deref(),
             crate::worker::lifecycle::Leftover {
                 workflow_id: task.execution.workflow_id,
@@ -1361,11 +1456,7 @@ impl WorkflowExecutionPoller {
                 }
                 Err(e) => {
                     let e = crate::transport::clarify(e);
-                    tracing::warn!(
-                        error_code = ?e.code(),
-                        error_message = %e.message(),
-                        "Workflow poll gRPC error"
-                    );
+                    log_poll_error(&e, "Workflow");
                     return Err(Error::Status(crate::wire::status::status(e)));
                 }
             }
@@ -1393,13 +1484,6 @@ impl WorkflowExecutionPoller {
             }
         }
 
-        // Authorization header, if an API key is configured.
-        if let Some(ref key) = self.config.api_key {
-            if let Ok(value) = format!("Bearer {}", key).parse() {
-                request.metadata_mut().insert("authorization", value);
-            }
-        }
-
         // How much this poller can receive, so the engine fails what will
         // not fit rather than handing it out to be refused here.
         crate::transport::limits::state_receive_limit(&mut request, self.config.max_message_bytes);
@@ -1420,12 +1504,7 @@ impl WorkflowExecutionPoller {
             // A message over the size limit is said as such, not as tonic's
             // "decoded message length too large".
             let e = crate::transport::clarify(e);
-            tracing::warn!(
-                error_code = ?e.code(),
-                error_message = %e.message(),
-                elapsed_ms = elapsed.as_millis(),
-                "Workflow poll gRPC error"
-            );
+            log_poll_error(&e, "Workflow");
             Error::Status(crate::wire::status::status(e))
         })?;
 
@@ -1571,11 +1650,6 @@ impl WorkflowExecutionPoller {
                 call.metadata_mut().insert("x-organization-id", value);
             }
         }
-        if let Some(ref key) = self.config.api_key {
-            if let Ok(value) = format!("Bearer {}", key).parse() {
-                call.metadata_mut().insert("authorization", value);
-            }
-        }
         crate::transport::limits::state_receive_limit(&mut call, self.config.max_message_bytes);
         self.client
             .clone()
@@ -1689,7 +1763,6 @@ impl WorkflowExecutionPoller {
                 client,
                 &config.namespace,
                 &config.identity,
-                config.api_key.as_deref(),
                 config.organization_id.as_deref(),
                 leftover,
                 crate::worker::lifecycle::Persist::Retried {
@@ -1799,6 +1872,7 @@ impl TaskExecutionPoller {
             config.tls_config.as_ref(),
             config.connect_timeout,
             &config.wire,
+            config.api_key.as_ref(),
         )
         .await?;
 
@@ -1922,6 +1996,7 @@ impl TaskExecutionPoller {
         let mut consecutive_timeouts: u32 = 0;
         let mut cooloff_until: Option<std::time::Instant> = None;
         let mut iteration_count: u64 = 0;
+        let mut refusals = CredentialRefusals::default();
 
         // Resolves once the driver has stopped taking tasks.
         let driver_gone = self.task_sender.clone();
@@ -2058,6 +2133,7 @@ impl TaskExecutionPoller {
                     }
                     consecutive_idle_polls = 0;
                     consecutive_timeouts = 0;
+                    refusals.accepted("Task");
                     self.last_poll_worked = true;
 
                     // Each task spends one of the credits the poll was made
@@ -2112,6 +2188,7 @@ impl TaskExecutionPoller {
 
                     // The poll answered, even with no work: reset the timeout count.
                     consecutive_timeouts = 0;
+                    refusals.accepted("Task");
 
                     // Count idle polls and enter cool-off after too many.
                     consecutive_idle_polls = consecutive_idle_polls.saturating_add(1);
@@ -2177,6 +2254,10 @@ impl TaskExecutionPoller {
 
                         // Sleep briefly so the loop does not spin the CPU.
                         self.pause(Duration::from_millis(500)).await;
+                    } else if let Some(wait) = refusals.refused(&e, "Task") {
+                        consecutive_idle_polls = 0;
+                        consecutive_timeouts = 0;
+                        self.pause(wait + poll_jitter()).await;
                     } else {
                         tracing::warn!(
                             error = %e,
@@ -2346,7 +2427,7 @@ impl TaskExecutionPoller {
                 }
                 Err(e) => {
                     let e = crate::transport::clarify(e);
-                    tracing::warn!(error = %e, code = ?e.code(), "Task poll gRPC error");
+                    log_poll_error(&e, "Task");
                     return Err(Error::Status(crate::wire::status::status(e)));
                 }
             }
@@ -2368,13 +2449,6 @@ impl TaskExecutionPoller {
         if let Some(ref org_id) = self.config.organization_id {
             if let Ok(value) = org_id.parse() {
                 request.metadata_mut().insert("x-organization-id", value);
-            }
-        }
-
-        // Authorization header, if an API key is configured.
-        if let Some(ref key) = self.config.api_key {
-            if let Ok(value) = format!("Bearer {}", key).parse() {
-                request.metadata_mut().insert("authorization", value);
             }
         }
 
@@ -2405,7 +2479,7 @@ impl TaskExecutionPoller {
                         return Error::timeout("poll task execution");
                     }
                     let e = crate::transport::clarify(e);
-                    tracing::warn!(error = %e, code = ?e.code(), "Task poll gRPC error");
+                    log_poll_error(&e, "Task");
                     Error::Status(crate::wire::status::status(e))
                 })?;
 
@@ -2472,7 +2546,6 @@ impl TaskExecutionPoller {
                 }),
                 ..Default::default()
             },
-            self.config.api_key.as_deref(),
             self.config.organization_id.as_deref(),
         );
         request.set_timeout(REFUSAL_TIMEOUT);
@@ -2506,11 +2579,6 @@ fn stamp_poll<T>(request: &mut tonic::Request<T>, config: &PollerConfig) {
             request.metadata_mut().insert("x-organization-id", value);
         }
     }
-    if let Some(ref key) = config.api_key {
-        if let Ok(value) = format!("Bearer {}", key).parse() {
-            request.metadata_mut().insert("authorization", value);
-        }
-    }
     crate::transport::limits::state_receive_limit(request, config.max_message_bytes);
 }
 
@@ -2538,7 +2606,7 @@ pub struct ActorPollerConfig {
     pub organization_id: Option<String>,
 
     /// API key for server authentication.
-    pub api_key: Option<String>,
+    pub api_key: Option<crate::Credentials>,
 
     /// TLS for the poller's own connection; see `PollerConfig::tls_config`.
     pub tls_config: Option<crate::transport::TlsConfig>,
@@ -2697,6 +2765,7 @@ impl ActorOperationPoller {
             config.tls_config.as_ref(),
             config.connect_timeout,
             &config.wire,
+            config.api_key.as_ref(),
         )
         .await?;
 
@@ -2883,6 +2952,7 @@ impl ActorOperationPoller {
         // Errors the status table does not know: counted so the retry backs
         // off, reset by the next successful poll.
         let mut consecutive_errors: u32 = 0;
+        let mut refusals = CredentialRefusals::default();
 
         loop {
             if *self.shutdown.borrow() {
@@ -2905,6 +2975,7 @@ impl ActorOperationPoller {
                     self.config.tls_config.as_ref(),
                     self.config.connect_timeout,
                     &self.config.wire,
+                    self.config.api_key.as_ref(),
                 )
                 .await
                 .map_err(|e| {
@@ -3005,6 +3076,7 @@ impl ActorOperationPoller {
                     self.consecutive_idle_polls = 0;
                     self.consecutive_timeouts = 0;
                     consecutive_errors = 0;
+                    refusals.accepted("Actor");
                     self.last_poll_worked = true;
 
                     tracing::debug!(count = operations.len(), "Received actor operations");
@@ -3032,6 +3104,7 @@ impl ActorOperationPoller {
                     self.last_poll_worked = false;
                     // No work, but an answer: the path to the server works.
                     consecutive_errors = 0;
+                    refusals.accepted("Actor");
                     self.consecutive_idle_polls = self.consecutive_idle_polls.saturating_add(1);
                     if let Some(scaler) = &self.scaler {
                         scaler.idle(self.index);
@@ -3083,6 +3156,8 @@ impl ActorOperationPoller {
                         }
 
                         tokio::time::sleep(Duration::from_millis(500)).await;
+                    } else if let Some(wait) = refusals.refused(&e, "Actor") {
+                        tokio::time::sleep(wait + poll_jitter()).await;
                     } else if e.is_retryable() {
                         tracing::warn!(
                             error = %e,
@@ -3135,12 +3210,6 @@ impl ActorOperationPoller {
         if let Some(ref org_id) = self.config.organization_id {
             if let Ok(value) = org_id.parse() {
                 request.metadata_mut().insert("x-organization-id", value);
-            }
-        }
-
-        if let Some(ref key) = self.config.api_key {
-            if let Ok(value) = format!("Bearer {}", key).parse() {
-                request.metadata_mut().insert("authorization", value);
             }
         }
 
@@ -3205,7 +3274,6 @@ impl ActorOperationPoller {
                 error_code: crate::wire::seal::PAYLOAD_UNREADABLE.to_string(),
                 ..Default::default()
             },
-            self.config.api_key.as_deref(),
             self.config.organization_id.as_deref(),
         );
         request.set_timeout(REFUSAL_TIMEOUT);
@@ -3238,6 +3306,36 @@ impl ActorOperationPoller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A refused credential waits from two seconds, doubling to a minute,
+    /// and starts again from two once a poll is answered; other errors are
+    /// not its to handle.
+    #[test]
+    fn refused_credentials_back_off_and_start_again_once_accepted() {
+        let mut refusals = CredentialRefusals::default();
+        let refused = Error::Status(crate::wire::status::status(tonic::Status::unauthenticated(
+            "ExpiredSignature",
+        )));
+        let waits: Vec<u64> = (0..8)
+            .map(|_| refusals.refused(&refused, "Task").unwrap().as_secs())
+            .collect();
+        assert_eq!(waits, [2, 4, 8, 16, 32, 60, 60, 60]);
+        refusals.accepted("Task");
+        assert_eq!(
+            refusals.refused(&refused, "Task"),
+            Some(Duration::from_secs(2))
+        );
+
+        let denied = Error::Status(crate::wire::status::status(
+            tonic::Status::permission_denied("no"),
+        ));
+        assert!(refusals.refused(&denied, "Task").is_some());
+        let down = Error::Status(crate::wire::status::status(tonic::Status::unavailable(
+            "down",
+        )));
+        assert_eq!(refusals.refused(&down, "Task"), None);
+        assert_eq!(refusals.refused(&Error::timeout("poll"), "Task"), None);
+    }
 
     /// The retry delay after an unclassified error doubles from two seconds
     /// and settles at thirty, and keeps returning a delay however high the

@@ -134,6 +134,9 @@ pub use client::{
     ActorClient, ConnectOptions, Connection, NamespaceClient, ProtocolClient, StartWorkflowOpts,
     WorkflowClient, WorkflowHandle,
 };
+pub use transport::api_key::{
+    ApiKeyFuture, ApiKeyToken, Credentials, API_KEY_PROVIDER_TIMEOUT, MAX_API_KEY_BYTES,
+};
 pub use transport::TlsConfig;
 
 // Errors.

@@ -175,10 +175,7 @@ impl Host {
                 "the worker registered no workflow, task or actor to run".to_string(),
             ));
         }
-        crate::transport::plaintext::check_credential_transport(
-            &config.connection.url,
-            config.connection.api_key.is_some(),
-        )?;
+        config.connection.checked_credentials()?;
         // One worker's wire measurements, shared by all its connections.
         let wire = WireMetrics::new();
         // What the worker is running and has run, counted by the drivers and
@@ -853,7 +850,7 @@ fn stream_connect(config: &HostConfig, wire: &Arc<WireMetrics>) -> crate::worker
         server_url: config.connection.url.clone(),
         tls: config.connection.tls.clone(),
         connect_timeout: config.connection.connect_timeout,
-        api_key: config.connection.api_key.clone(),
+        api_key: config.connection.credentials_to_send(),
         organization_id: config.connection.organization_id.clone(),
         max_message_bytes: config.connection.max_message_bytes,
         wire: Arc::clone(wire),
@@ -933,7 +930,6 @@ struct StreamWriter {
     >,
     namespace: String,
     identity: String,
-    api_key: Option<String>,
     organization_id: Option<String>,
     seal: Option<crate::payload::PayloadSeal>,
     /// The worker session, on the stream transport: writes go on it while
@@ -960,6 +956,7 @@ impl StreamWriter {
             config.connection.tls.as_ref(),
             config.connection.connect_timeout,
             wire,
+            config.connection.credentials_to_send().as_ref(),
         )
         .await?;
         let max = config.connection.max_message_bytes;
@@ -972,7 +969,6 @@ impl StreamWriter {
                 .max_encoding_message_size(max),
             namespace: config.connection.namespace.clone(),
             identity: config.identity.clone(),
-            api_key: config.connection.api_key.clone(),
             organization_id: config.connection.organization_id.clone(),
             seal: config.connection.payload_seal.clone(),
             session,
@@ -1045,7 +1041,6 @@ impl StreamWriter {
                 crate::worker::session::Sent::Unary => {
                     let call = crate::transport::credentialed_request(
                         request.clone(),
-                        self.api_key.as_deref(),
                         self.organization_id.as_deref(),
                     );
                     self.client

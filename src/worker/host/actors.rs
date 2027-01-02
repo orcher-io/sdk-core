@@ -114,7 +114,6 @@ impl StateScope {
 #[derive(Clone)]
 pub(crate) struct ActorService {
     client: ActorServiceClient<crate::transport::instrument::WireChannel>,
-    api_key: Option<String>,
     organization_id: Option<String>,
     /// The worker's namespace, named on every call: actors, their state and
     /// their registrations are the namespace's own.
@@ -145,6 +144,7 @@ impl ActorService {
             config.connection.tls.as_ref(),
             config.connection.connect_timeout,
             wire,
+            config.connection.credentials_to_send().as_ref(),
         )
         .await?;
         let max = config.connection.max_message_bytes;
@@ -152,7 +152,6 @@ impl ActorService {
             client: ActorServiceClient::new(channel)
                 .max_decoding_message_size(max)
                 .max_encoding_message_size(max),
-            api_key: config.connection.api_key.clone(),
             organization_id: config.connection.organization_id.clone(),
             namespace: config.connection.namespace.clone(),
             seal: config.connection.payload_seal.clone(),
@@ -199,11 +198,7 @@ impl ActorService {
     }
 
     fn request<T>(&self, body: T) -> tonic::Request<T> {
-        credentialed_request(
-            body,
-            self.api_key.as_deref(),
-            self.organization_id.as_deref(),
-        )
+        credentialed_request(body, self.organization_id.as_deref())
     }
 
     /// Ends `registration_id`, so the actor service routes the handlers'
