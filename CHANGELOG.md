@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.30.3](https://github.com/orcher-io/sdk-core/compare/v0.30.2...v0.30.3) (2027-01-02)
+
+
+### Features
+
+* **client:** warn when a workflow is started on a queue no worker polls ([#319](https://github.com/orcher-io/sdk-core/issues/319)) ([815a3c8](https://github.com/orcher-io/sdk-core/commit/815a3c820f80860d66aa2af3dc4769a23163131d))
+
+
+### Bug Fixes
+
+* **worker:** keep a log line one line ([#321](https://github.com/orcher-io/sdk-core/issues/321)) ([c593e60](https://github.com/orcher-io/sdk-core/commit/c593e60f2cc19463fc84bcd66ddef4f3329502cb))
+* **worker:** keep log lines one line in their fields too ([#322](https://github.com/orcher-io/sdk-core/issues/322)) ([c639115](https://github.com/orcher-io/sdk-core/commit/c639115987887f9d8673b079061cf033f92cf652))
+
 ## [0.30.2](https://github.com/orcher-io/sdk-core/compare/v0.30.1...v0.30.2) (2027-01-01)
 
 
