@@ -76,7 +76,7 @@ pub struct WorkerRegistrationConfig {
     /// It must match the key the pollers send: a server that requires a key
     /// rejects registration without one, and registration failures are only
     /// logged.
-    pub api_key: Option<String>,
+    pub api_key: Option<crate::Credentials>,
 
     /// Organization sent as `x-organization-id`, matching the pollers.
     pub organization_id: Option<String>,
@@ -226,7 +226,8 @@ impl WorkerRegistrationDriver {
             None => ChannelManager::new(config.server_url.clone()),
         }
         .with_connect_timeout(config.connect_timeout)
-        .with_wire_metrics(std::sync::Arc::clone(&config.wire));
+        .with_wire_metrics(std::sync::Arc::clone(&config.wire))
+        .with_credentials(config.api_key.clone());
         let (shutdown_sender, shutdown) = tokio::sync::watch::channel(false);
 
         let mut driver = Self {
@@ -281,7 +282,6 @@ impl WorkerRegistrationDriver {
         let response = client
             .register_worker(credentialed_request(
                 request,
-                self.config.api_key.as_deref(),
                 self.config.organization_id.as_deref(),
             ))
             .await
@@ -416,7 +416,6 @@ impl WorkerRegistrationDriver {
             client
                 .worker_heartbeat(credentialed_request(
                     request,
-                    self.config.api_key.as_deref(),
                     self.config.organization_id.as_deref(),
                 ))
                 .await
@@ -481,7 +480,6 @@ impl WorkerRegistrationDriver {
         client
             .deregister_worker(credentialed_request(
                 request,
-                self.config.api_key.as_deref(),
                 self.config.organization_id.as_deref(),
             ))
             .await
@@ -520,10 +518,9 @@ mod tests {
     }
 
     #[test]
-    fn registration_carries_the_same_credentials_as_polling() {
-        let request = credentialed_request((), Some("orch_abc"), Some("org_123"));
+    fn registration_carries_the_same_organization_as_polling() {
+        let request = credentialed_request((), Some("org_123"));
         let md = request.metadata();
-        assert_eq!(md.get("authorization").unwrap(), "Bearer orch_abc");
         assert_eq!(md.get("x-organization-id").unwrap(), "org_123");
     }
 }

@@ -91,7 +91,7 @@ pub struct ActorDriverConfig {
     pub organization_id: Option<String>,
 
     /// API key for server authentication (optional).
-    pub api_key: Option<String>,
+    pub api_key: Option<crate::Credentials>,
 
     /// Whether to send heartbeats. Defaults to `true`.
     pub enable_heartbeat: bool,
@@ -319,6 +319,7 @@ impl ActorDriver {
         }
         .with_connect_timeout(config.connect_timeout)
         .with_wire_metrics(std::sync::Arc::clone(&config.wire))
+        .with_credentials(config.api_key.clone())
         .with_max_message_bytes(config.max_message_bytes);
 
         // Channels to and from the language SDK.
@@ -722,7 +723,6 @@ impl ActorDriver {
     fn credentialed<T>(&self, body: T) -> tonic::Request<T> {
         crate::transport::credentials::credentialed_request(
             body,
-            self.config.api_key.as_deref(),
             self.config.organization_id.as_deref(),
         )
     }

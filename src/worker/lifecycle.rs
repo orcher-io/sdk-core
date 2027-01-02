@@ -119,7 +119,6 @@ pub(crate) async fn announce_shutdown(
             .map_err(|e| Status::unavailable(format!("{e:?}")))?;
         let mut request = crate::transport::credentials::credentialed_request(
             body,
-            caller.api_key.as_deref(),
             caller.organization_id.as_deref(),
         );
         request.set_timeout(timeout);
@@ -293,7 +292,6 @@ pub(crate) async fn release_on(
     mut client: ExecutionServiceClient<crate::transport::instrument::WireChannel>,
     namespace: &str,
     identity: &str,
-    api_key: Option<&str>,
     organization_id: Option<&str>,
     leftover: Leftover,
     persist: Persist<'_>,
@@ -329,11 +327,8 @@ pub(crate) async fn release_on(
             break;
         }
         attempt += 1;
-        let mut request = crate::transport::credentials::credentialed_request(
-            body.clone(),
-            api_key,
-            organization_id,
-        );
+        let mut request =
+            crate::transport::credentials::credentialed_request(body.clone(), organization_id);
         request.set_timeout(remaining);
         match tokio::time::timeout(remaining, client.release_workflow_execution(request)).await {
             Ok(Ok(_)) => {

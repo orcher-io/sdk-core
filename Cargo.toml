@@ -51,6 +51,9 @@ uuid = { version = "1.0", features = ["v4", "serde"] }
 
 # Utilities
 bytes = "1.0"
+# The request body read ahead, so a call refused for its token can be sent
+# again with a renewed one.
+http-body = "1"
 futures = "0.3"
 
 # Compression (for codec module)

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tonic::transport::{Channel, Endpoint};
 
 use crate::observability::WireMetrics;
+use crate::transport::authorized::Authorized;
 use crate::transport::instrument::{Instrumented, WireChannel};
 
 /// TLS configuration for gRPC connections.
@@ -127,6 +128,8 @@ pub struct ChannelManager {
     max_message_bytes: usize,
     // Where the calls on this manager's channel are recorded.
     wire: Arc<WireMetrics>,
+    /// Put on every call as it is sent.
+    credentials: Option<crate::Credentials>,
 }
 
 struct State {
@@ -193,6 +196,7 @@ impl ChannelManager {
             tls_config: None,
             max_message_bytes: crate::transport::limits::default_max_message_bytes(),
             wire: WireMetrics::new(),
+            credentials: None,
         }
     }
 
@@ -207,6 +211,13 @@ impl ChannelManager {
     /// own unless given these.
     pub fn with_wire_metrics(mut self, wire: Arc<WireMetrics>) -> Self {
         self.wire = wire;
+        self
+    }
+
+    /// Sends every call on this manager's channel with the current token of
+    /// `credentials`.
+    pub(crate) fn with_credentials(mut self, credentials: Option<crate::Credentials>) -> Self {
+        self.credentials = credentials;
         self
     }
 
@@ -342,7 +353,10 @@ impl ChannelManager {
     ) -> std::result::Result<(WireChannel, u64), Unconnected> {
         let (channel, generation) = self.raw_connection(breaker).await?;
         Ok((
-            Instrumented::new(channel, Arc::clone(&self.wire)),
+            Instrumented::new(
+                Authorized::new(channel, self.credentials.clone()),
+                Arc::clone(&self.wire),
+            ),
             generation,
         ))
     }
@@ -571,10 +585,16 @@ pub async fn connect_channel(
     tls: Option<&TlsConfig>,
     connect_timeout: Duration,
     wire: &Arc<WireMetrics>,
+    credentials: Option<&crate::Credentials>,
 ) -> Result<WireChannel> {
     connect_raw_channel(server_url, tls, connect_timeout)
         .await
-        .map(|channel| Instrumented::new(channel, Arc::clone(wire)))
+        .map(|channel| {
+            Instrumented::new(
+                Authorized::new(channel, credentials.cloned()),
+                Arc::clone(wire),
+            )
+        })
 }
 
 /// [`connect_channel`], before its calls are measured.
@@ -698,6 +718,7 @@ mod connect_tests {
             None,
             Duration::from_secs(5),
             &WireMetrics::new(),
+            None,
         )
         .await
         .expect_err("must fail");
@@ -714,9 +735,15 @@ mod connect_tests {
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         let url = format!("http://127.0.0.1:{port}");
-        let err = connect_channel(&url, None, Duration::from_secs(5), &WireMetrics::new())
-            .await
-            .expect_err("must fail");
+        let err = connect_channel(
+            &url,
+            None,
+            Duration::from_secs(5),
+            &WireMetrics::new(),
+            None,
+        )
+        .await
+        .expect_err("must fail");
         assert!(err.to_string().contains(&url), "{err}");
     }
 }

@@ -78,7 +78,6 @@ pub(crate) async fn send(
                 .map_err(|_| Code::Unavailable)?;
             let mut request = crate::transport::credentials::credentialed_request(
                 body,
-                caller.api_key.as_deref(),
                 caller.organization_id.as_deref(),
             );
             request.set_timeout(timeout);

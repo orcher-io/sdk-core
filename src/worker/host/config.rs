@@ -323,6 +323,31 @@ impl HostConfig {
         self
     }
 
+    /// Sends the token `credentials` holds on every connection, renewed as
+    /// it says; see [`crate::Credentials`].
+    pub fn with_credentials(mut self, credentials: crate::Credentials) -> Self {
+        self.connection.credentials = Some(credentials);
+        self
+    }
+
+    /// Sends the token in the file at `path`, read again when it changes;
+    /// see [`crate::Credentials::file`].
+    pub fn with_api_key_file(self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.with_credentials(crate::Credentials::file(path))
+    }
+
+    /// Sends the token `provider` hands over, asked again before it
+    /// expires; see [`crate::Credentials::provider`].
+    pub fn with_api_key_provider<F, Fut>(self, provider: F) -> Self
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = std::result::Result<crate::ApiKeyToken, String>>
+            + Send
+            + 'static,
+    {
+        self.with_credentials(crate::Credentials::provider(provider))
+    }
+
     /// Names `organization_id` on every connection.
     pub fn with_organization_id(mut self, organization_id: impl Into<String>) -> Self {
         self.connection.organization_id = Some(organization_id.into());
@@ -486,7 +511,7 @@ impl HostConfig {
             strict_determinism: false,
             poller_count: self.workflow_pollers.max(1),
             organization_id: self.connection.organization_id.clone(),
-            api_key: self.connection.api_key.clone(),
+            api_key: self.connection.credentials_to_send(),
             tls_config: self.connection.tls.clone(),
             connect_timeout: self.connection.connect_timeout,
             version_id: self.version_id.clone(),
@@ -513,7 +538,7 @@ impl HostConfig {
             heartbeat_interval: TASK_HEARTBEAT_INTERVAL,
             poller_count: self.task_pollers.max(1),
             organization_id: self.connection.organization_id.clone(),
-            api_key: self.connection.api_key.clone(),
+            api_key: self.connection.credentials_to_send(),
             tls_config: self.connection.tls.clone(),
             connect_timeout: self.connection.connect_timeout,
             version_id: self.version_id.clone(),
@@ -536,7 +561,7 @@ impl HostConfig {
             poll_timeout: ACTOR_POLL_TIMEOUT,
             poller_count: self.actor_pollers.max(1),
             organization_id: self.connection.organization_id.clone(),
-            api_key: self.connection.api_key.clone(),
+            api_key: self.connection.credentials_to_send(),
             enable_heartbeat: true,
             heartbeat_interval: self.heartbeat_interval,
             registration_id,
@@ -593,7 +618,7 @@ impl HostConfig {
             version_id: self.version_id.clone(),
             tls_config: self.connection.tls.clone(),
             connect_timeout: self.connection.connect_timeout,
-            api_key: self.connection.api_key.clone(),
+            api_key: self.connection.credentials_to_send(),
             organization_id: self.connection.organization_id.clone(),
             protocol_version: self.protocol_version,
             ..WorkerRegistrationConfig::default()
@@ -699,7 +724,10 @@ mod tests {
             &actor.api_key,
             &registration.api_key,
         ] {
-            assert_eq!(api_key.as_deref(), Some("key"));
+            assert_eq!(
+                api_key.as_ref().and_then(|key| key.sent_now()).as_deref(),
+                Some("Bearer key")
+            );
         }
         for org in [
             &workflow.organization_id,

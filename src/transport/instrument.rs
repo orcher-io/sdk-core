@@ -9,11 +9,12 @@ use std::time::Instant;
 use tonic::codegen::{http, Service};
 use tonic::transport::Channel;
 
+use super::authorized::Authorized;
 use crate::observability::{CallOutcome, WireMetrics};
 
-/// The channel every client of a worker uses: a [`Channel`] whose calls are
-/// recorded in the worker's [`WireMetrics`].
-pub type WireChannel = Instrumented<Channel>;
+/// The channel every client uses: a [`Channel`] whose calls carry the
+/// connection's current API key and are recorded in its [`WireMetrics`].
+pub type WireChannel = Instrumented<Authorized<Channel>>;
 
 /// Wraps a gRPC transport so each call's method, latency and outcome are
 /// recorded.

@@ -522,6 +522,7 @@ pub(crate) async fn open(connect: &Connect, hello: &Hello) -> Result<Opened, Ref
         connect.tls.as_ref(),
         connect.connect_timeout,
         &connect.wire,
+        connect.api_key.as_ref(),
     )
     .await
     .map_err(Refused::Failed)?;
@@ -544,11 +545,8 @@ pub(crate) async fn open(connect: &Connect, hello: &Hello) -> Result<Opened, Ref
                 .map(|message| (message.encode(), outbound))
         },
     ));
-    let mut request = crate::transport::credentialed_request(
-        outbound,
-        connect.api_key.as_deref(),
-        connect.organization_id.as_deref(),
-    );
+    let mut request =
+        crate::transport::credentialed_request(outbound, connect.organization_id.as_deref());
     crate::transport::limits::state_receive_limit(&mut request, connect.max_message_bytes);
     let refused = |status: tonic::Status| {
         if status.code() == tonic::Code::Unimplemented {

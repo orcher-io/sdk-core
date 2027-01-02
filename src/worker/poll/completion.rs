@@ -325,7 +325,6 @@ enum Unary<Resp> {
 pub(crate) struct Caller {
     pub(crate) namespace: String,
     pub(crate) identity: String,
-    pub(crate) api_key: Option<String>,
     pub(crate) organization_id: Option<String>,
     /// Reported on workflow completions and failures; see
     /// [`crate::worker_protocol`].
@@ -340,10 +339,6 @@ impl std::fmt::Debug for Caller {
         f.debug_struct("Caller")
             .field("namespace", &self.namespace)
             .field("identity", &self.identity)
-            .field(
-                "api_key",
-                &crate::transport::credentials::redacted(&self.api_key),
-            )
             .field("organization_id", &self.organization_id)
             .field("protocol_version", &self.protocol_version)
             .field("payload_seal", &self.payload_seal)
@@ -356,7 +351,6 @@ impl From<&WorkflowDriverConfig> for Caller {
         Self {
             namespace: config.namespace.clone(),
             identity: config.identity.clone(),
-            api_key: config.api_key.clone(),
             organization_id: config.organization_id.clone(),
             protocol_version: config.protocol_version,
             payload_seal: config.payload_seal.clone(),
@@ -369,7 +363,6 @@ impl From<&TaskDriverConfig> for Caller {
         Self {
             namespace: config.namespace.clone(),
             identity: config.identity.clone(),
-            api_key: config.api_key.clone(),
             organization_id: config.organization_id.clone(),
             // Task and actor reports carry no protocol version.
             protocol_version: crate::WORKER_PROTOCOL_VERSION,
@@ -383,7 +376,6 @@ impl From<&ActorDriverConfig> for Caller {
         Self {
             namespace: config.namespace.clone(),
             identity: config.identity.clone(),
-            api_key: config.api_key.clone(),
             organization_id: config.organization_id.clone(),
             // Task and actor reports carry no protocol version.
             protocol_version: crate::WORKER_PROTOCOL_VERSION,
@@ -929,7 +921,6 @@ impl Completer {
     fn credentialed<T>(&self, body: T) -> tonic::Request<T> {
         let mut request = crate::transport::credentials::credentialed_request(
             body,
-            self.caller.api_key.as_deref(),
             self.caller.organization_id.as_deref(),
         );
         // What this worker can receive, which bounds the tasks the engine

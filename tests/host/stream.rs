@@ -621,3 +621,68 @@ async fn a_worker_returns_to_the_stream_after_an_outage() {
     eventually("the completion", || !engine.script().completed.is_empty()).await;
     host.shutdown().await;
 }
+
+/// A token renewed while the session is open does not close it; when the
+/// engine ends the session because the old token is no longer good, it is
+/// opened again, and resumed, with the renewed one.
+#[tokio::test]
+async fn a_token_renewed_while_the_session_is_open_is_used_when_it_reopens() {
+    let engine = Engine::default();
+    {
+        let mut script = engine.script();
+        script.serves_sessions = true;
+        script.resumes_sessions = true;
+    }
+    let addr = engine.serve().await;
+    let issued = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = issued.clone();
+    let host = Host::start(
+        HostConfig::new(format!("http://{addr}"), "orders")
+            .with_shutdown_grace(Duration::from_millis(300))
+            .with_transport(Transport::Stream)
+            .with_api_key_provider(move || {
+                let n = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                async move {
+                    Ok(orcher_sdk_core::ApiKeyToken::new(format!("token-{n}"))
+                        .expiring_at(std::time::SystemTime::now() + Duration::from_secs(6)))
+                }
+            }),
+        Registrations::new([] as [&str; 0], ["charge"], [] as [&str; 0]),
+    )
+    .await
+    .unwrap();
+    eventually("the first hello", || engine.script().hellos.len() == 1).await;
+
+    // Renewed in the background after about 5 s (80% of its life, and
+    // never sooner than 5 s after the last); the session stays open.
+    for _ in 0..1_000 {
+        if issued.load(std::sync::atomic::Ordering::SeqCst) >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        issued.load(std::sync::atomic::Ordering::SeqCst) >= 2,
+        "no renewal"
+    );
+    assert_eq!(engine.script().hellos.len(), 1, "the open session was kept");
+
+    engine.script().session_credential_ends = 1;
+    for _ in 0..1_000 {
+        if engine.script().hellos.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    {
+        let script = engine.script();
+        assert!(script.hellos.len() >= 2, "the session was not opened again");
+        assert_eq!(script.hellos[1].resume_session_id, "session-1");
+        assert_eq!(script.session_authorizations[0], "Bearer token-1");
+        assert_ne!(
+            script.session_authorizations[1], "Bearer token-1",
+            "reopened with the old token"
+        );
+    }
+    host.shutdown().await;
+}
