@@ -52,6 +52,22 @@ fn connection(options: proto::ConnectOptions) -> Result<ConnectOptions> {
     if let Some(api_key) = non_empty(options.api_key) {
         connect = connect.with_api_key(api_key);
     }
+    match (
+        non_empty(options.api_key_file),
+        non_empty(options.api_key_provider),
+    ) {
+        (Some(_), Some(_)) => {
+            return Err(Error::Configuration(
+                "ConnectOptions names both an api_key_file and an api_key_provider: name one"
+                    .into(),
+            ))
+        }
+        (Some(path), None) => connect = connect.with_api_key_file(path),
+        (None, Some(provider)) => {
+            connect = connect.with_credentials(super::api_keys::credentials(provider))
+        }
+        (None, None) => {}
+    }
     if let Some(organization_id) = non_empty(options.organization_id) {
         connect = connect.with_organization_id(organization_id);
     }

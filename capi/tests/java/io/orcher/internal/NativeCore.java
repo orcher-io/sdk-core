@@ -19,6 +19,8 @@ final class NativeCore {
     static native void cancel(long runtime, long id);
     static native int logNext(long runtime, long id);
     static native int logLevel(int level);
+    static native int apiKeyNext(long runtime, long id);
+    static native int apiKeyAnswer(byte[] answer);
 
     static native int hostStart(long runtime, long id, byte[] options);
 

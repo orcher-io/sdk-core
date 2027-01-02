@@ -281,3 +281,43 @@ fn a_connection_checks_a_started_workflows_queue_unless_told_not_to() {
     .unwrap();
     assert!(!off.task_queue_check);
 }
+
+/// A token file or a function of the SDK reaches the connection as its
+/// credentials; naming both is refused.
+#[test]
+fn a_token_file_or_function_becomes_the_credentials() {
+    let file = connect_options(
+        &host::ConnectOptions {
+            api_key_file: "/run/token".into(),
+            ..connection()
+        }
+        .encode_to_vec(),
+    )
+    .unwrap();
+    assert!(format!("{:?}", file.credentials).contains("/run/token"));
+    assert!(file.api_key.is_none());
+
+    let function = connect_options(
+        &host::ConnectOptions {
+            api_key_provider: "vault".into(),
+            ..connection()
+        }
+        .encode_to_vec(),
+    )
+    .unwrap();
+    assert!(format!("{:?}", function.credentials).contains("provider"));
+
+    let both = connect_options(
+        &host::ConnectOptions {
+            api_key_file: "/run/token".into(),
+            api_key_provider: "vault".into(),
+            ..connection()
+        }
+        .encode_to_vec(),
+    );
+    assert!(matches!(both, Err(Error::Configuration(_))), "{both:?}");
+    assert!(connect_options(&connection().encode_to_vec())
+        .unwrap()
+        .credentials
+        .is_none());
+}

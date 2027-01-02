@@ -596,3 +596,75 @@ fn recorded_activations_are_replayed_without_a_runtime() {
     };
     assert_eq!(status, ORCHER_OK);
 }
+
+/// A worker whose tokens come from a function of the language asks for one
+/// through `orcher_api_key_next`, is answered with `orcher_api_key_answer`,
+/// and works with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_is_asked_of_the_language_and_the_worker_runs_with_it() {
+    let engine = Engine::default();
+    engine.script().tasks.push_back(task("charge_0", "token-1"));
+    let addr = engine.serve().await;
+    tokio::task::spawn_blocking(move || {
+        let mut lib = Lib::new();
+        let pull = lib.id();
+        assert_eq!(unsafe { orcher_api_key_next(lib.runtime, pull) }, 0);
+
+        let mut options = options(format!("http://{addr}"));
+        options.connection.as_mut().unwrap().api_key_provider = "vault".into();
+        let start = lib.id();
+        let encoded = options.encode_to_vec();
+        assert_eq!(
+            unsafe { orcher_host_start(lib.runtime, start, encoded.as_ptr(), encoded.len()) },
+            0
+        );
+
+        // The language's function is asked by name, and answers.
+        let (status, bytes, _) = lib.result(pull);
+        assert_eq!(status, ORCHER_OK);
+        let request = host::ApiKeyRequest::decode(bytes.as_slice()).unwrap();
+        assert_eq!(request.provider, "vault");
+        let answer = host::ApiKeyAnswer {
+            request_id: request.request_id,
+            token: "from-vault".into(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        assert_eq!(
+            unsafe { orcher_api_key_answer(answer.as_ptr(), answer.len()) },
+            0
+        );
+        assert_eq!(
+            unsafe { orcher_api_key_answer([0xff, 0xff].as_ptr(), 2) },
+            -1
+        );
+
+        let (status, _, handle) = lib.result(start);
+        assert_eq!(status, ORCHER_OK);
+        let id = lib.id();
+        assert_eq!(unsafe { orcher_host_next_task(handle, id) }, 0);
+        let (status, bytes, _) = lib.result(id);
+        assert_eq!(status, ORCHER_OK);
+        let assignment = host::TaskAssignment::decode(bytes.as_slice()).unwrap();
+        assert_eq!(assignment.token, b"token-1");
+        let outcome = host::TaskOutcome {
+            token: assignment.token,
+            result: Some(host::task_outcome::Result::Value(Payload::default())),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let id = lib.id();
+        assert_eq!(
+            unsafe { orcher_host_complete_task(handle, id, outcome.as_ptr(), outcome.len()) },
+            0
+        );
+        assert_eq!(lib.result(id).0, ORCHER_OK);
+
+        let stop = lib.id();
+        assert_eq!(unsafe { orcher_host_shutdown(handle, stop) }, 0);
+        assert_eq!(lib.result(stop).0, ORCHER_OK);
+        unsafe { orcher_host_free(handle) };
+    })
+    .await
+    .unwrap();
+}

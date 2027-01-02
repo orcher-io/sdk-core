@@ -412,6 +412,35 @@ pub extern "system" fn Java_io_orcher_internal_NativeCore_logLevel(
 }
 
 // ============================================================================
+// Tokens from the language's function
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_io_orcher_internal_NativeCore_apiKeyNext(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    runtime: jlong,
+    id: jlong,
+) -> jint {
+    crate::orcher_api_key_next(runtime as *const OrcherRuntime, id as u64)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_io_orcher_internal_NativeCore_apiKeyAnswer(
+    env: *mut JNIEnv,
+    _class: jclass,
+    answer: jbyteArray,
+) -> jint {
+    guarded(-1, || {
+        let Some(answer) = bytes_in(env, answer) else {
+            return -1;
+        };
+        let (ptr, len) = as_c(&answer);
+        crate::orcher_api_key_answer(ptr, len)
+    })
+}
+
+// ============================================================================
 // Replaying recorded activations: the status, the answer in answer[0]
 // ============================================================================
 

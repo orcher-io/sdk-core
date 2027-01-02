@@ -418,6 +418,47 @@ pub extern "C" fn orcher_log_level(level: i32) -> i32 {
 }
 
 // ============================================================================
+// Tokens from the language's function
+// ============================================================================
+
+/// The next token core asks the language for, as request `id`: an encoded
+/// `orcher.host.v1.ApiKeyRequest`, once a connection whose
+/// `ConnectOptions.api_key_provider` names a function of the language needs
+/// a token. Process-wide, like the log records: one pull at a time is
+/// enough, re-issued after each request. The language answers with
+/// `orcher_api_key_answer`. -1 for a NULL runtime, 0 once queued.
+#[no_mangle]
+pub unsafe extern "C" fn orcher_api_key_next(runtime: *const OrcherRuntime, id: u64) -> i32 {
+    if runtime.is_null() {
+        return -1;
+    }
+    (*runtime).shared.spawn(id, "orcher_api_key_next", async {
+        (
+            ORCHER_OK,
+            orcher_sdk_core::encoded_api_keys::next_request().await,
+            std::ptr::null_mut(),
+        )
+    });
+    0
+}
+
+/// The language's answer to a token request: an encoded
+/// `orcher.host.v1.ApiKeyAnswer`, copied before this returns. 0 once taken
+/// (an answer to a request no longer waiting is dropped), -1 for bytes that
+/// are no answer.
+#[no_mangle]
+pub unsafe extern "C" fn orcher_api_key_answer(answer: *const u8, len: usize) -> i32 {
+    let bytes = take(answer, len);
+    catch_unwind(|| orcher_sdk_core::encoded_api_keys::answer(&bytes)).map_or(-1, |taken| {
+        if taken.is_ok() {
+            0
+        } else {
+            -1
+        }
+    })
+}
+
+// ============================================================================
 // The host
 // ============================================================================
 

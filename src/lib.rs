@@ -139,6 +139,17 @@ pub use transport::api_key::{
 };
 pub use transport::TlsConfig;
 
+/// Tokens from a function in a language SDK that loads this crate as a
+/// library (`ConnectOptions.api_key_provider`): the language takes each
+/// encoded `orcher.host.v1.ApiKeyRequest` with [`next_request`] and hands
+/// back an encoded `orcher.host.v1.ApiKeyAnswer` with [`answer`].
+///
+/// [`next_request`]: encoded_api_keys::next_request
+/// [`answer`]: encoded_api_keys::answer
+pub mod encoded_api_keys {
+    pub use crate::wire::api_keys::{answer, next_request};
+}
+
 // Errors.
 pub use error::{Error, Result, TaskFailure};
 pub use error_code::ErrorCode;

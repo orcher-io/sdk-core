@@ -41,6 +41,19 @@ public final class Smoke {
         }
         check(n == 1 && ids[0] == 99 && statuses[0] == 2, "the log pull cancelled");
 
+        // Tokens: a pull waits until cancelled; an answer nobody waits for
+        // is dropped, and bytes that are no answer are refused.
+        check(NativeCore.apiKeyNext(0, 1) == -1, "no runtime, no token pull");
+        check(NativeCore.apiKeyNext(runtime, 98) == 0, "the token pull queued");
+        NativeCore.cancel(runtime, 98);
+        n = 0;
+        for (int i = 0; i < 100 && n == 0; i++) {
+            n = NativeCore.poll(runtime, ids, statuses, handles, data, 100);
+        }
+        check(n == 1 && ids[0] == 98 && statuses[0] == 2, "the token pull cancelled");
+        check(NativeCore.apiKeyAnswer(null) == 0, "an empty answer is dropped");
+        check(NativeCore.apiKeyAnswer(GARBAGE) == -1, "garbage is no answer");
+
         // Nothing finished: nothing written.
         data[0] = new byte[] {1};
         check(NativeCore.poll(runtime, ids, statuses, handles, data, 20) == 0, "an empty poll");

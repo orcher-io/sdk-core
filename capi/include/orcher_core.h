@@ -139,6 +139,17 @@ int32_t orcher_log_next(const OrcherRuntime *runtime, uint64_t id);
  * or -1 for a number that is no level. */
 int32_t orcher_log_level(int32_t level);
 
+/* Tokens from a function of the language, for a connection whose
+ * ConnectOptions.api_key_provider names it. Process-wide, like the log
+ * records: orcher_api_key_next completes ORCHER_OK with an encoded
+ * orcher.host.v1.ApiKeyRequest when core needs a token; keep one pull running
+ * and re-issue it after each request. Answer each request with an encoded
+ * orcher.host.v1.ApiKeyAnswer naming its request_id, within 10 seconds; a
+ * later answer is dropped. orcher_api_key_answer copies the bytes and returns
+ * 0, or -1 for bytes that are no answer. */
+int32_t orcher_api_key_next(const OrcherRuntime *runtime, uint64_t id);
+int32_t orcher_api_key_answer(const uint8_t *answer, size_t len);
+
 /* The client. Connects on its first call. */
 int64_t orcher_client_connect(const OrcherRuntime *runtime, const uint8_t *options,
                               size_t len, OrcherClient **client,
