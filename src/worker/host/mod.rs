@@ -46,6 +46,7 @@ use crate::worker::{
 use crate::{Error, Result};
 use tokio::task::JoinHandle;
 
+use crate::log_text::LogText;
 pub use crate::worker::session::Transport;
 pub use actors::{ActorHandler, StateScope, StateValue};
 pub use config::{HostConfig, WorkBudget};
@@ -280,7 +281,7 @@ impl Host {
             let stop = driver.shutdown_handle();
             let running = tokio::spawn(async move {
                 if let Err(error) = driver.run().await {
-                    tracing::warn!(%error, "The task driver ended with an error");
+                    tracing::warn!(error = %LogText(&error), "The task driver ended with an error");
                 }
             });
             stops.drivers.push(("task", stop, running));
@@ -331,7 +332,7 @@ impl Host {
             let stop = driver.shutdown_handle();
             let running = tokio::spawn(async move {
                 if let Err(error) = driver.run().await {
-                    tracing::warn!(%error, "The workflow driver ended with an error");
+                    tracing::warn!(error = %LogText(&error), "The workflow driver ended with an error");
                 }
             });
             stops.drivers.push(("workflow", stop, running));
@@ -406,7 +407,7 @@ impl Host {
             let mut driver = driver.with_completion_retry(config.completion_retry());
             let running = tokio::spawn(async move {
                 if let Err(error) = driver.run().await {
-                    tracing::warn!(%error, "The actor driver ended with an error");
+                    tracing::warn!(error = %LogText(&error), "The actor driver ended with an error");
                 }
             });
             stops.drivers.push(("actor", stop, running));
@@ -450,7 +451,7 @@ impl Host {
                 let stop = registration.shutdown_handle();
                 let running = tokio::spawn(async move {
                     if let Err(error) = registration.run().await {
-                        tracing::warn!(%error, "Worker registration ended with an error");
+                        tracing::warn!(error = %LogText(&error), "Worker registration ended with an error");
                     }
                 });
                 stops.registration = Some((stop, running));
@@ -464,7 +465,7 @@ impl Host {
         };
 
         tracing::info!(
-            identity = %config.identity,
+            identity = %LogText(&config.identity),
             workflows = needed.workflows,
             tasks = needed.tasks,
             actors = needed.actors,
@@ -839,7 +840,7 @@ impl Host {
                 .is_err()
             {
                 tracing::warn!(
-                    identity = %self.inner.config.identity,
+                    identity = %LogText(&self.inner.config.identity),
                     "Worker registration did not stop in time"
                 );
             }
@@ -878,7 +879,7 @@ fn register_on_fallback(
             let mut registration = match WorkerRegistrationDriver::new(config.clone()).await {
                 Ok(registration) => registration.with_metrics(Arc::clone(&load)),
                 Err(error) => {
-                    tracing::warn!(%error, "The worker could not be registered after falling back to polling");
+                    tracing::warn!(error = %LogText(&error), "The worker could not be registered after falling back to polling");
                     return;
                 }
             };
@@ -888,7 +889,7 @@ fn register_on_fallback(
             let back = tokio::select! {
                 ended = registration.run() => {
                     if let Err(error) = ended {
-                        tracing::warn!(%error, "Worker registration ended with an error");
+                        tracing::warn!(error = %LogText(&error), "Worker registration ended with an error");
                     }
                     return;
                 }
@@ -897,7 +898,7 @@ fn register_on_fallback(
             };
             handle.shutdown();
             if let Err(error) = registration.run().await {
-                tracing::warn!(%error, "Worker registration ended with an error");
+                tracing::warn!(error = %LogText(&error), "Worker registration ended with an error");
             }
             if !back {
                 return;

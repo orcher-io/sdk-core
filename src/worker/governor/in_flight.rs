@@ -3,6 +3,7 @@
 use std::future::Future;
 
 use super::SlotPermit;
+use crate::log_text::LogText;
 
 /// The reports being sent, each from its own task.
 pub(crate) struct InFlight {
@@ -53,7 +54,7 @@ impl InFlight {
     pub(crate) fn reaped(&self, finished: std::result::Result<(), tokio::task::JoinError>) {
         if let Err(e) = finished {
             if e.is_panic() {
-                tracing::error!(error = %e, "Sending {} panicked", self.what);
+                tracing::error!(error = %LogText(&e), "Sending {} panicked", self.what);
             }
         }
     }
@@ -81,7 +82,7 @@ impl InFlight {
             while let Some(finished) = set.join_next().await {
                 if let Err(e) = finished {
                     if e.is_panic() {
-                        tracing::error!(error = %e, "Sending {what} panicked");
+                        tracing::error!(error = %LogText(&e), "Sending {what} panicked");
                     }
                 }
             }

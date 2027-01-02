@@ -140,6 +140,7 @@ impl std::fmt::Debug for WorkerRegistrationConfig {
     }
 }
 
+use crate::log_text::LogText;
 /// Registration authenticates exactly as polling and reporting do; see
 /// [`crate::transport::credentials::credentialed_request`]. Re-exported here for
 /// callers that import it from this module.
@@ -240,8 +241,8 @@ impl WorkerRegistrationDriver {
         // Best-effort; `send_heartbeat` retries while unregistered.
         if let Err(e) = driver.register().await {
             tracing::warn!(
-                service_id = %driver.config.service_id,
-                error = %e,
+                service_id = %LogText(&driver.config.service_id),
+                error = %LogText(&e),
                 "Initial worker registration failed — will retry on heartbeat"
             );
         }
@@ -289,8 +290,8 @@ impl WorkerRegistrationDriver {
 
         if response.success {
             tracing::debug!(
-                service_id = %self.config.service_id,
-                registration_id = %response.registration_id,
+                service_id = %LogText(&self.config.service_id),
+                registration_id = %LogText(&response.registration_id),
                 "Worker registered successfully"
             );
             self.registration_id = Some(response.registration_id);
@@ -312,7 +313,7 @@ impl WorkerRegistrationDriver {
     /// not returned.
     pub async fn run(&mut self) -> Result<()> {
         tracing::debug!(
-            service_id = %self.config.service_id,
+            service_id = %LogText(&self.config.service_id),
             heartbeat_interval_secs = self.config.heartbeat_interval.as_secs(),
             "Starting worker registration heartbeat loop"
         );
@@ -326,7 +327,7 @@ impl WorkerRegistrationDriver {
                 _ = self.shutdown.changed() => {
                     if *self.shutdown.borrow_and_update() {
                         tracing::info!(
-                            service_id = %self.config.service_id,
+                            service_id = %LogText(&self.config.service_id),
                             "Worker registration driver shutdown requested"
                         );
                         break;
@@ -342,12 +343,12 @@ impl WorkerRegistrationDriver {
         match tokio::time::timeout(DEREGISTER_TIMEOUT, self.deregister()).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::warn!(
-                service_id = %self.config.service_id,
-                error = %e,
+                service_id = %LogText(&self.config.service_id),
+                error = %LogText(&e),
                 "Failed to deregister worker on shutdown"
             ),
             Err(_) => tracing::warn!(
-                service_id = %self.config.service_id,
+                service_id = %LogText(&self.config.service_id),
                 timeout_secs = DEREGISTER_TIMEOUT.as_secs(),
                 "Worker deregistration timed out on shutdown"
             ),
@@ -364,8 +365,8 @@ impl WorkerRegistrationDriver {
                 // Not registered yet: register instead of heartbeating.
                 if let Err(e) = self.register().await {
                     tracing::warn!(
-                        service_id = %self.config.service_id,
-                        error = %e,
+                        service_id = %LogText(&self.config.service_id),
+                        error = %LogText(&e),
                         "Re-registration attempt failed"
                     );
                 }
@@ -403,8 +404,8 @@ impl WorkerRegistrationDriver {
                     Ok(ch) => ch,
                     Err(e) => {
                         tracing::warn!(
-                            service_id = %self.config.service_id,
-                            error = %e,
+                            service_id = %LogText(&self.config.service_id),
+                            error = %LogText(&e),
                             "Failed to get channel for heartbeat"
                         );
                         return;
@@ -426,28 +427,28 @@ impl WorkerRegistrationDriver {
                 let resp = response.into_inner();
                 if resp.re_register {
                     tracing::warn!(
-                        service_id = %self.config.service_id,
+                        service_id = %LogText(&self.config.service_id),
                         "Server requested re-registration"
                     );
                     self.registration_id = None;
                     if let Err(e) = self.register().await {
                         tracing::warn!(
-                            service_id = %self.config.service_id,
-                            error = %e,
+                            service_id = %LogText(&self.config.service_id),
+                            error = %LogText(&e),
                             "Re-registration failed"
                         );
                     }
                 } else {
                     tracing::debug!(
-                        service_id = %self.config.service_id,
+                        service_id = %LogText(&self.config.service_id),
                         "Worker heartbeat sent"
                     );
                 }
             }
             Err(e) => {
                 tracing::warn!(
-                    service_id = %self.config.service_id,
-                    error = %e,
+                    service_id = %LogText(&self.config.service_id),
+                    error = %LogText(&e),
                     "Worker heartbeat failed"
                 );
                 let mut mgr = self.channel_manager.lock().await;
@@ -487,7 +488,7 @@ impl WorkerRegistrationDriver {
             .map_err(|e| Error::Connection(format!("DeregisterWorker RPC failed: {}", e)))?;
 
         tracing::info!(
-            service_id = %self.config.service_id,
+            service_id = %LogText(&self.config.service_id),
             "Worker deregistered successfully"
         );
         Ok(())

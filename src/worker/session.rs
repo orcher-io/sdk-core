@@ -52,6 +52,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::log_text::LogText;
 use crate::observability::WireMetrics;
 use crate::transport::TlsConfig;
 use crate::wire::session::{
@@ -613,7 +614,7 @@ impl Session {
                     self.fallen_back.send_replace(false);
                     if resumed {
                         tracing::info!(
-                            %session_id,
+                            session_id = %LogText(&session_id),
                             "Worker session resumed: the work it held carries on"
                         );
                     } else {
@@ -624,7 +625,7 @@ impl Session {
                             );
                         }
                         tracing::info!(
-                            %session_id,
+                            session_id = %LogText(&session_id),
                             "Worker session open: the engine pushes work on it"
                         );
                     }
@@ -658,10 +659,10 @@ impl Session {
                 }
                 Err(Refused::Failed(error)) => {
                     if retry.is_some() {
-                        tracing::debug!(%error, "The worker session could not be opened again");
+                        tracing::debug!(error = %LogText(&error), "The worker session could not be opened again");
                         retry = retry.map(|wait| (wait * 2).min(RETRY_AT_MOST));
                     } else {
-                        tracing::warn!(%error, "The worker session could not be opened");
+                        tracing::warn!(error = %LogText(&error), "The worker session could not be opened");
                         failures += 1;
                     }
                 }
@@ -719,7 +720,7 @@ impl Session {
                         return;
                     }
                     Err(error) => {
-                        tracing::warn!(%error, "The worker session failed");
+                        tracing::warn!(error = %LogText(&error), "The worker session failed");
                         return;
                     }
                 },
@@ -793,7 +794,7 @@ impl Session {
                 // Not yet sent by the engine; a cancelled operation is
                 // stopped as a polled one is.
                 tracing::debug!(
-                    %operation_id,
+                    operation_id = %LogText(&operation_id),
                     "The engine asked on the worker session to cancel an actor operation"
                 );
             }
@@ -1027,7 +1028,7 @@ impl<T> StreamSource<T> {
 /// the claim is released.
 fn dropped(task_queue: &str) {
     tracing::debug!(
-        %task_queue,
+        task_queue = %LogText(&task_queue),
         "Dropping an item pushed on a worker session that ended"
     );
 }
